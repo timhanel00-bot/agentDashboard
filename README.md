@@ -8,6 +8,12 @@ Agents run in [terok](https://github.com/terok-ai/terok) task containers with Cl
 Codex, OpenCode or the Claude API. A built-in fake runtime (scripted replies) lets you try
 everything without terok.
 
+Agents can also work on HPC clusters and GPU hosts through a
+[computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway: tick a target on an
+agent's card and it gets that target's tools (shell, files, Slurm jobs) as an MCP server. The
+dashboard grants and revokes that access per agent; see
+[docs/compute-bridge.md](docs/compute-bridge.md).
+
 Status: alpha, built for one user on one Linux machine. See [SECURITY.md](SECURITY.md).
 
 ## Requirements
