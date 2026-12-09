@@ -1,0 +1,9 @@
+name: CI fix
+description: Reads failed CI jobs, finds the causes and briefs Workers who fix them; a separate Reviewer reviews; publishes the approved fixes through the host.
+icon: hammer
+colour: red
+order: 50
+capabilities: [repos.manage, tasks.spawn, channels.manage]
+# Hands parts of the work to general coding workers, never to more CI fix agents.
+spawns: [worker]
+skills: [network-messaging, repo-workflow, repo-control]

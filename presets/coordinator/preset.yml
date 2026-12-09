@@ -1,0 +1,7 @@
+name: Coordinator
+description: Keeps a team in step by messaging every agent in its scope, channel or not. Changes nothing itself.
+icon: workflow
+colour: cyan
+order: 14
+coordinator: true
+skills: [network-messaging]

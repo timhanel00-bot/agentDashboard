@@ -1,0 +1,17 @@
+# Example ~/.config/computeMCP-gateway/config.toml for the agentDashboard compute bridge.
+# Copy this folder there, replace every REPLACE_* value, then start the gateway.
+# The dashboard adds and removes its own [clients.agentdash-*] blocks below; leave them alone.
+include = ["systems/hal.toml", "systems/rosi.toml"]
+
+[server]
+listen = "127.0.0.1"
+port = 2222
+# Required: the dashboard enrolls one client per ticked (agent, target) and approves exactly
+# that request itself, so a click in the dashboard is the approval.
+allow_enrollment = true
+
+# The operator client: its token is in operator.token next to this file (`--bootstrap` writes
+# both). The dashboard uses it to approve its own enrollments and to revoke them.
+[clients.admin]
+targets = ["*"]
+label = "operator"

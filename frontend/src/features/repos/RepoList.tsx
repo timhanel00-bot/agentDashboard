@@ -1,0 +1,430 @@
+/** The repos of the project, grouped by level, with their branches and the publish form. */
+import { useEffect, useState } from 'react';
+import type { GraphNode } from '../../api/types';
+import { useDashboard } from '../../app/store';
+import { Badge, Button, Checkbox, confirmAction, EmptyState, ErrorText, Row, Section, Select, Spinner, Stack, TextInput } from '../../ui';
+import { andReload, defaultTarget, reposApi, useRepos } from './api';
+import { localApi } from '../localdev/api';
+import { LinkedText } from './Requests';
+import { RepoShares } from './Shares';
+import type { Branch, Branches, PublishPolicy, PublishRequest, Repo } from './types';
+
+const POLICY_OPTIONS = [
+  { value: 'ask', label: 'Ask me before publishing' },
+  { value: 'auto', label: 'Publish at once (protected and forced still ask)' },
+];
+
+function when(iso: string | null): string {
+  return iso ? new Date(iso).toLocaleString() : 'never';
+}
+
+/** The groups of the project, sorted by name. */
+export function useGroups(): GraphNode[] {
+  const nodes = useDashboard((s) => s.nodes);
+  return Object.values(nodes)
+    .filter((n) => n.kind === 'group')
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function PublishForm({ repo, branch, onDone }: { repo: Repo; branch: Branch; onDone: () => void }) {
+  const [target, setTarget] = useState(defaultTarget(branch.name));
+  const [force, setForce] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [result, setResult] = useState<PublishRequest | null>(null);
+  return (
+    <Stack gap={1}>
+      <Row>
+        <TextInput aria-label="Target branch" placeholder="target branch" value={target} onChange={(e) => setTarget(e.target.value)} />
+        <Checkbox label="force" checked={force} onChange={setForce} />
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={busy || !target.trim()}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              setResult(await andReload(() => reposApi.publish(repo.id, { branch: branch.name, target: target.trim(), force })));
+            } catch (e) {
+              setError(e);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Publish to {repo.name}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onDone}>
+          Close
+        </Button>
+      </Row>
+      <ErrorText error={error} />
+      {result && (
+        <>
+          <Row>
+            <Badge tone={result.status === 'published' ? 'success' : result.status === 'failed' ? 'danger' : 'warning'}>{result.status}</Badge>
+            {result.error && <span className="ad-error">{result.error}</span>}
+          </Row>
+          {result.output && <LinkedText text={result.output} />}
+        </>
+      )}
+    </Stack>
+  );
+}
+
+function ExportForm({ repo, branch, onDone }: { repo: Repo; branch: Branch; onDone: () => void }) {
+  const [name, setName] = useState(defaultTarget(branch.name));
+  const [force, setForce] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [done, setDone] = useState<string | null>(null);
+  return (
+    <Stack gap={1}>
+      <Row>
+        <TextInput aria-label="Local branch" placeholder="local branch" value={name} onChange={(e) => setName(e.target.value)} />
+        <Checkbox label="force" checked={force} onChange={setForce} />
+        <Checkbox label="open in CLion" checked={open} onChange={setOpen} />
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={busy || !name.trim()}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              const r = await andReload(() => localApi.exportBranch(repo.id, branch.name, { name: name.trim(), force, open }));
+              setDone(`${r.branch} = ${r.sha.slice(0, 8)} in ${r.local_path}${r.opened ? ', opened' : ''}`);
+            } catch (e) {
+              setError(e);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Export to local
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onDone}>
+          Close
+        </Button>
+      </Row>
+      <ErrorText error={error} />
+      {done && <div className="sh-muted">Exported: {done}</div>}
+    </Stack>
+  );
+}
+
+function AgentBranchRow({ repo, branch }: { repo: Repo; branch: Branch }) {
+  const agent = useDashboard((s) => (branch.agent ? (s.nodes[branch.agent] as GraphNode | undefined) : undefined));
+  const [open, setOpen] = useState<'publish' | 'export' | null>(null);
+  return (
+    <li className="rp-branch" data-testid={`branch-${branch.name}`}>
+      <Row>
+        <code>{branch.name}</code>
+        <span className="sh-muted">{agent?.name ?? branch.agent ?? ''}</span>
+        <span className="rp-subject">{branch.subject}</span>
+        <span className="sh-spacer" />
+        {!open && (
+          <>
+            <Button size="sm" variant="ghost" onClick={() => setOpen('export')}>
+              Export…
+            </Button>
+            <Button size="sm" onClick={() => setOpen('publish')}>
+              Publish…
+            </Button>
+          </>
+        )}
+      </Row>
+      {open === 'publish' && <PublishForm repo={repo} branch={branch} onDone={() => setOpen(null)} />}
+      {open === 'export' && <ExportForm repo={repo} branch={branch} onDone={() => setOpen(null)} />}
+    </li>
+  );
+}
+
+function BranchList({ repo }: { repo: Repo }) {
+  const version = useRepos((s) => s.version);
+  const [branches, setBranches] = useState<Branches | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    let live = true;
+    reposApi.branches(repo.id).then(
+      (b) => live && (setBranches(b), setError(null)),
+      (e: unknown) => live && setError(e),
+    );
+    return () => {
+      live = false;
+    };
+  }, [repo.id, version]);
+  if (error) return <ErrorText error={error} />;
+  if (!branches) return <Spinner />;
+  return (
+    <div className="rp-branches">
+      <div className="rp-subtitle">Upstream branches</div>
+      {branches.upstream.length === 0 ? (
+        <div className="sh-muted">None yet.</div>
+      ) : (
+        <ul className="sh-entries">
+          {branches.upstream.map((b) => (
+            <li key={b.ref}>
+              <code>{b.name}</code> <span className="sh-muted">{b.sha.slice(0, 8)}</span> {b.subject}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="rp-subtitle">Agent branches</div>
+      {branches.agents.length === 0 ? (
+        <div className="sh-muted">No agent has handed in work yet.</div>
+      ) : (
+        <ul className="sh-entries">
+          {branches.agents.map((b) => (
+            <AgentBranchRow key={b.ref} repo={repo} branch={b} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ProtectedEditor({ repo, save }: { repo: Repo; save: (protectedBranches: string[]) => void }) {
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const value = draft.trim();
+    if (!value || repo.protected.includes(value)) return;
+    save([...repo.protected, value]);
+    setDraft('');
+  };
+  return (
+    <Row className="rp-protected">
+      <span className="sh-muted">Protected branches:</span>
+      {repo.protected.length === 0 && <span className="sh-muted">none</span>}
+      {repo.protected.map((p) => (
+        <Badge key={p}>
+          {p}{' '}
+          <button type="button" className="rp-chip-x" aria-label={`Unprotect ${p}`} onClick={() => save(repo.protected.filter((x) => x !== p))}>
+            ✕
+          </button>
+        </Badge>
+      ))}
+      <TextInput
+        aria-label={`Protect a branch of ${repo.name}`}
+        className="rp-protect-input"
+        placeholder="main, release/*"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && add()}
+      />
+      <Button size="sm" variant="ghost" disabled={!draft.trim()} onClick={add}>
+        Add
+      </Button>
+    </Row>
+  );
+}
+
+function CiProjectEditor({ repo, save, busy }: { repo: Repo; save: (project: string | null) => void; busy: boolean }) {
+  const [draft, setDraft] = useState(repo.ci_project ?? '');
+  useEffect(() => setDraft(repo.ci_project ?? ''), [repo.ci_project]);
+  return (
+    <Row>
+      <span className="sh-muted">CI project:</span>
+      <TextInput
+        aria-label={`CI project of ${repo.name}`}
+        placeholder="owner/name of the upstream whose CI counts (GitLab or GitHub; empty: the URL's project)"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && save(draft.trim() || null)}
+      />
+      <Button size="sm" variant="ghost" disabled={busy || draft.trim() === (repo.ci_project ?? '')} onClick={() => save(draft.trim() || null)}>
+        Save
+      </Button>
+    </Row>
+  );
+}
+
+function LocalPathEditor({ repo, save, busy }: { repo: Repo; save: (path: string | null) => void; busy: boolean }) {
+  const [draft, setDraft] = useState(repo.local_path ?? '');
+  const [found, setFound] = useState<string[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => setDraft(repo.local_path ?? ''), [repo.local_path]);
+  return (
+    <Stack gap={1}>
+      <Row>
+        <span className="sh-muted">Local checkout:</span>
+        <TextInput
+          aria-label={`Local checkout of ${repo.name}`}
+          placeholder="/home/you/src/repo (exports land here)"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && save(draft.trim() || null)}
+        />
+        <Button size="sm" variant="ghost" disabled={busy || draft.trim() === (repo.local_path ?? '')} onClick={() => save(draft.trim() || null)}>
+          Save
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={async () => {
+            setError(null);
+            try {
+              setFound((await localApi.candidates(repo.id)).map((c) => c.path));
+            } catch (e) {
+              setError(e);
+            }
+          }}
+        >
+          Detect
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={async () => {
+            setError(null);
+            try {
+              await localApi.openRepo(repo.id);
+            } catch (e) {
+              setError(e);
+            }
+          }}
+        >
+          Open in CLion
+        </Button>
+      </Row>
+      {found && (
+        <Row>
+          {found.length === 0 && <span className="sh-muted">No checkout of this repo found.</span>}
+          {found.map((p) => (
+            <Button key={p} size="sm" variant="ghost" onClick={() => (setDraft(p), setFound(null), save(p))}>
+              {p}
+            </Button>
+          ))}
+        </Row>
+      )}
+      <ErrorText error={error} />
+    </Stack>
+  );
+}
+
+function RepoRow({ repo }: { repo: Repo }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await andReload(fn);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <li className="sh-row" data-testid={`repo-${repo.name}`}>
+      <Row>
+        <button type="button" className="rp-toggle" aria-expanded={open} onClick={() => setOpen(!open)} title="Show branches">
+          {open ? '▾' : '▸'} <strong>{repo.name}</strong>
+        </button>
+        <Badge tone={repo.status === 'ready' ? 'success' : repo.status === 'error' ? 'danger' : 'warning'}>{repo.status}</Badge>
+        <span className="sh-muted">default {repo.default_branch}</span>
+        <span className="sh-spacer" />
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy || repo.status === 'cloning'}
+          onClick={() =>
+            void run(async () => {
+              // A failed fetch answers the repo with `error` set: show it at once.
+              const fresh = await reposApi.fetch(repo.id);
+              useRepos.setState((s) => ({ repos: s.repos.map((r) => (r.id === fresh.id ? fresh : r)) }));
+            })
+          }
+        >
+          Fetch
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          aria-label={`Remove ${repo.name}`}
+          onClick={async () => {
+            const ok = await confirmAction({
+              title: `Remove ${repo.name}?`,
+              body: 'Deletes the mirror on this machine, with the branches agents handed in. The repository on the forge is not touched.',
+              confirmLabel: 'Remove',
+              danger: true,
+            });
+            if (ok) void run(() => reposApi.remove(repo.id));
+          }}
+        >
+          Remove
+        </Button>
+      </Row>
+      <div className="sh-muted sh-path">{repo.url}</div>
+      {repo.error && (
+        <div className="ad-error">
+          {repo.status === 'error' ? 'Clone failed' : 'Last fetch failed'}: {repo.error}
+        </div>
+      )}
+      <div className="sh-muted">Last fetch: {when(repo.last_fetch_at)}</div>
+      <Row>
+        <span className="sh-muted">Publishing:</span>
+        <Select
+          aria-label={`Publish policy of ${repo.name}`}
+          value={repo.publish}
+          disabled={busy}
+          options={POLICY_OPTIONS}
+          onChange={(e) => void run(() => reposApi.update(repo.id, { publish: e.target.value as PublishPolicy }))}
+        />
+      </Row>
+      <ProtectedEditor repo={repo} save={(p) => void run(() => reposApi.update(repo.id, { protected: p }))} />
+      <LocalPathEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { local_path: p }))} />
+      <CiProjectEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { ci_project: p }))} />
+      <RepoShares repo={repo} />
+      <ErrorText error={error} />
+      {open && <BranchList repo={repo} />}
+    </li>
+  );
+}
+
+/** Repos by level: top level, then each group by name. `levels` limits which levels are shown. */
+export function RepoList({ levels }: { levels?: (string | null)[] }) {
+  const repos = useRepos((s) => s.repos);
+  const groups = useGroups();
+  const shown = (level: string | null) => !levels || levels.includes(level);
+  const sections: { level: string | null; title: string }[] = [
+    { level: null, title: 'Top level of the project' },
+    ...groups.map((g) => ({ level: g.id, title: `Group ${g.name}` })),
+  ].filter((s) => shown(s.level));
+  // Repos whose group is gone still show, under their level id.
+  const known = new Set(sections.map((s) => s.level));
+  for (const r of repos) {
+    if (!known.has(r.level) && shown(r.level)) {
+      known.add(r.level);
+      sections.push({ level: r.level, title: `Level ${r.level}` });
+    }
+  }
+  return (
+    <>
+      {sections.map(({ level, title }) => {
+        const items = repos.filter((r) => r.level === level);
+        if (!items.length && level !== null) return null;
+        return (
+          <Section key={level ?? ''} title={title}>
+            {items.length === 0 ? (
+              <EmptyState>No repository at this level.</EmptyState>
+            ) : (
+              <ul className="sh-list">
+                {items.map((r) => (
+                  <RepoRow key={r.id} repo={r} />
+                ))}
+              </ul>
+            )}
+          </Section>
+        );
+      })}
+    </>
+  );
+}

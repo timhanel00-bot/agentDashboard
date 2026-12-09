@@ -1,0 +1,233 @@
+.ad-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.ad-shell__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--header-height);
+  padding: 0 var(--space-3);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+.ad-shell__title {
+  font-size: var(--font-size-lg);
+}
+.ad-shell__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.ad-shell__palette {
+  width: var(--palette-width);
+  flex: none;
+  overflow: auto;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+}
+.ad-shell__canvas {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+.ad-shell__inspector {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: var(--inspector-width);
+  flex: none;
+  min-height: 0;
+  background: var(--color-surface);
+  border-left: 1px solid var(--color-border);
+}
+/* The inspector's resize handle sits on its left border; dragging it left widens the inspector. */
+.ad-shell__inspector-handle.ad-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  margin: 0;
+}
+.ad-inspector {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.ad-inspector__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.ad-inspector__model {
+  margin-top: calc(-1 * var(--space-1));
+  color: var(--color-text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+.ad-inspector__name {
+  font-size: var(--font-size-lg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-inspector__actions {
+  flex-wrap: wrap;
+}
+
+.ad-inspector__error {
+  margin-top: var(--space-2);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm, 4px);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.ad-inspector__error {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.ad-advanced > summary {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.ad-advanced[open] > summary {
+  margin-bottom: var(--space-2);
+}
+
+/* Project tabs (PLAN.md 11.3) */
+.ad-ptabs {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  min-height: 34px;
+  padding: var(--space-1) var(--space-3) 0;
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  overflow-x: auto;
+}
+.ad-ptabs__list {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.ad-ptabs__tab {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 220px;
+  margin-bottom: -1px;
+  padding: 0 var(--space-1);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  color: var(--color-text-muted);
+}
+.ad-ptabs__tab:hover {
+  background: var(--color-surface);
+}
+.ad-ptabs__tab--active {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.ad-ptabs__tab--drop {
+  box-shadow: inset 2px 0 0 var(--color-accent);
+}
+.ad-ptabs__label {
+  overflow: hidden;
+  padding: 6px var(--space-2);
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ad-ptabs__icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.ad-ptabs__icon:hover {
+  background: var(--color-surface-2, var(--color-surface));
+  color: var(--color-text);
+}
+.ad-ptabs__end {
+  padding: 0 var(--space-2) 4px;
+}
+.ad-ptabs__new {
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+.ad-ptabs__rename {
+  width: 160px;
+  height: 26px;
+  margin: 3px 0;
+  padding: 2px 6px;
+}
+.ad-project__binding {
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+
+/* terok vault (vault.tsx): the header indicator and the recovery row under a failed start. */
+.ad-vault-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-warning);
+  font-size: var(--font-size-sm);
+}
+.ad-vault-recovery {
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+/* EditableName: the name field while renaming inline. */
+.ad-editable-name__input {
+  width: 100%;
+  min-width: 80px;
+  max-width: none;
+  padding: 0 4px;
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+/* The inspector header name: looks like text, shows it can be edited on hover. */
+.ad-editable-name {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 4px;
+  margin-left: -4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm, 4px);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.ad-editable-name:hover,
+.ad-editable-name:focus-visible {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-2);
+}

@@ -1,0 +1,308 @@
+/** Inspector "Settings" tab of an agent: every editable field, saved with one PATCH. */
+import { useMemo, useState } from 'react';
+import { api, unwrap } from '../../api/client';
+import { isAgent, type AgentNode, type GraphNode } from '../../api/types';
+import { SchemaFields } from '../../app/CreateAgentDialog';
+import { useDashboard } from '../../app/store';
+import { Button, Checkbox, ErrorText, Field, Section, Select, TextArea, TextInput } from '../../ui';
+import { ModelPicker } from '../models/ModelPicker';
+import { applyModel, CLAUDE_API } from '../models/catalogue';
+import {
+  CAPABILITIES,
+  CHANGE_CAPABILITIES,
+  MANAGER_CAPABILITIES,
+  draftOf,
+  patchOf,
+  reachText,
+  roleOf,
+  roleText,
+  runtimeLock,
+  scopeOf,
+  validate,
+  type AgentDraft,
+} from './settings';
+
+const LIVE = new Set(['starting', 'idle', 'working', 'waiting', 'blocked']);
+
+export function AgentSettings({ node }: { node: GraphNode }) {
+  if (!isAgent(node)) return null;
+  return <AgentForm key={node.id} node={node} />;
+}
+
+function AgentForm({ node }: { node: AgentNode }) {
+  const runtimes = useDashboard((s) => s.runtimes);
+  const nodes = useDashboard((s) => s.nodes);
+  const scope = useMemo(() => scopeOf(node.id, nodes), [node.id, nodes]);
+  const [draft, setDraft] = useState<AgentDraft>(() => draftOf(node));
+  const [error, setError] = useState<unknown>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [modelNote, setModelNote] = useState<string | null>(null);
+  const patch = useMemo(() => patchOf(node, draft), [node, draft]);
+  const dirty = Object.keys(patch).length > 0;
+
+  // Follow server-side changes while the user has not edited anything.
+  const [baseline, setBaseline] = useState(node);
+  if (baseline !== node) {
+    setBaseline(node);
+    if (!Object.keys(patchOf(baseline, draft)).length) setDraft(draftOf(node));
+  }
+
+  const update = (p: Partial<AgentDraft>) => {
+    setSaved(false);
+    setDraft((d) => ({ ...d, ...p }));
+  };
+  const runtime = runtimes.find((r) => r.name === draft.runtime);
+  const live = LIVE.has(node.state);
+  const switchProvider = live && draft.agent_cli !== (node.session_cli ?? node.agent_cli);
+  const locked = runtimeLock(node, live);
+  const role = roleOf(draft);
+  const extraCaps = draft.capabilities.filter((c) => !CAPABILITIES.some((k) => k.id === c));
+
+  const save = async () => {
+    const problem = validate(draft);
+    if (problem) return setError(problem);
+    setError(null);
+    setSaving(true);
+    try {
+      if (dirty)
+        await unwrap(api.PATCH('/api/nodes/{node_id}', { params: { path: { node_id: node.id } }, body: patch }));
+      setSaved(true);
+      setModelNote(await applyModel(node.id, live, patch, switchProvider));
+    } catch (err) {
+      setError(err);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleCap = (cap: string, on: boolean) =>
+    update({ capabilities: on ? [...new Set([...draft.capabilities, cap])] : draft.capabilities.filter((c) => c !== cap) });
+
+  return (
+    <form
+      className="ad-settings"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!saving && (dirty || switchProvider)) void save();
+      }}
+      onKeyDown={(e) => {
+        // Ctrl/Cmd+Enter saves from a text area too.
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !saving && (dirty || switchProvider)) {
+          e.preventDefault();
+          void save();
+        }
+      }}
+    >
+      <div className="ad-settings__body">
+        <Section title="Agent">
+          <Field label="Name">
+            {(id) => <TextInput id={id} value={draft.name} onChange={(e) => update({ name: e.target.value })} />}
+          </Field>
+          <Field label="Role instructions" hint="Prepended to the network and skill instructions on every start.">
+            {(id) => (
+              <TextArea
+                id={id}
+                rows={7}
+                value={draft.role_instructions}
+                onChange={(e) => update({ role_instructions: e.target.value })}
+              />
+            )}
+          </Field>
+        </Section>
+
+        <Section title="Runtime">
+          <details className="ad-advanced">
+            <summary>Advanced: runtime kind (the project settings decide where agents run)</summary>
+          <Field label="Runtime" hint={locked ?? (runtime?.detail || undefined)}>
+            {(id) => (
+              <Select
+                id={id}
+                value={draft.runtime}
+                disabled={locked !== null}
+                onChange={(e) => update({ runtime: e.target.value, runtime_options: {} })}
+                options={(runtimes.length ? runtimes : [{ name: draft.runtime, label: draft.runtime, available: true }]).map(
+                  (r) => ({ value: r.name, label: r.available ? r.label : `${r.label} (unavailable)` }),
+                )}
+              />
+            )}
+          </Field>
+          {runtime && (
+            <SchemaFields
+              schema={runtime.options_schema}
+              value={draft.runtime_options}
+              onChange={(runtime_options) => update({ runtime_options })}
+            />
+          )}
+          </details>
+          <ModelPicker
+            value={{ agent_cli: draft.agent_cli, model: draft.model || null, effort: draft.effort || null }}
+            providerAllowed={locked && node.runtime !== 'terok' ? (id) => id !== CLAUDE_API : undefined}
+            onChange={(c) =>
+              update({
+                ...(c.agent_cli !== undefined && { agent_cli: c.agent_cli }),
+                ...(c.agent_cli === CLAUDE_API && draft.runtime !== 'terok' && { runtime: 'terok', runtime_options: {} }),
+                ...(c.model !== undefined && { model: c.model ?? '' }),
+                ...(c.effort !== undefined && { effort: c.effort ?? '' }),
+              })
+            }
+            hint={
+              live
+                ? switchProvider
+                  ? 'Switching opens a new provider session when the agent is idle. Earlier chat stays visible.'
+                  : locked ?? 'Applied to the running session when its CLI allows it, else at the next start.'
+                : locked ?? undefined
+            }
+          />
+          {modelNote && <p className="ad-muted ad-settings__role-note">{modelNote}</p>}
+          <Checkbox
+            label="Unrestricted (skip the CLI's permission prompts)"
+            checked={draft.unrestricted}
+            onChange={(unrestricted) => update({ unrestricted })}
+          />
+        </Section>
+
+        <Section title="Wake timer">
+          <Field label="Interval (seconds)" hint="0 turns the timer off. Wakes only while idle, never stacked.">
+            {(id) => (
+              <TextInput
+                id={id}
+                type="number"
+                min={0}
+                step={1}
+                value={String(draft.wake_interval_s)}
+                onChange={(e) => update({ wake_interval_s: e.target.value === '' ? 0 : Number(e.target.value) })}
+              />
+            )}
+          </Field>
+          {draft.wake_interval_s > 0 && (
+            <Field label="Wake prompt">
+              {(id) => (
+                <TextArea id={id} rows={3} value={draft.wake_prompt} onChange={(e) => update({ wake_prompt: e.target.value })} />
+              )}
+            </Field>
+          )}
+        </Section>
+
+        <Section title="Session">
+          <Checkbox
+            label="Auto-compaction"
+            checked={draft.autocompact_enabled}
+            onChange={(autocompact_enabled) => update({ autocompact_enabled })}
+          />
+          {draft.autocompact_enabled && (
+            <Field label="Compact above (% of context)">
+              {(id) => (
+                <TextInput
+                  id={id}
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={String(draft.autocompact_percent)}
+                  onChange={(e) => update({ autocompact_percent: Number(e.target.value) })}
+                />
+              )}
+            </Field>
+          )}
+        </Section>
+
+        <Section title="Role">
+          <Checkbox
+            label={
+              <span>
+                Coordinator <span className="ad-muted">· may message every node in its scope, changes nothing</span>
+              </span>
+            }
+            checked={draft.coordinator || draft.manager}
+            disabled={draft.manager}
+            onChange={(coordinator) => update({ coordinator })}
+          />
+          <Checkbox
+            label={
+              <span>
+                Manager <span className="ad-muted">· also creates, edits, deletes, starts and stops nodes in its scope</span>
+              </span>
+            }
+            checked={draft.manager}
+            onChange={(manager) => update({ manager })}
+          />
+          {node.parent === null && (
+            <Checkbox
+              label={
+                <span>
+                  Reaches other projects{' '}
+                  <span className="ad-muted">
+                    · sees the other projects in `anet peers` and may open a channel to their nodes (messages only)
+                  </span>
+                </span>
+              }
+              checked={draft.cross_project}
+              onChange={(cross_project) => update({ cross_project })}
+            />
+          )}
+          <p className="ad-settings__role" data-testid="role-text">
+            {roleText(role, scope)} {reachText(scope)}
+          </p>
+          <p className="ad-muted ad-settings__role-note">
+            You may switch these on and off for any agent. Agents: a coordinator or manager may make an agent a
+            coordinator; only a manager may make one a manager, and only below its own level. Only you can make a
+            top-level manager.
+          </p>
+        </Section>
+
+        <Section title="Capabilities">
+          {role === 'manager' && (
+            <p className="ad-muted ad-settings__role-note">
+              As a manager it also holds {MANAGER_CAPABILITIES.join(', ')} by its role, within its scope.
+            </p>
+          )}
+          {role === 'coordinator' && (
+            <p className="ad-muted ad-settings__role-note">
+              As a coordinator it never uses the capabilities that change things ({CHANGE_CAPABILITIES.join(', ')}),
+              even when ticked here.
+            </p>
+          )}
+          <div className="ad-settings__caps">
+            {CAPABILITIES.map((c) => (
+              <Checkbox
+                key={c.id}
+                label={
+                  <span className="ad-settings__cap">
+                    <code>{c.id}</code>
+                    <span className="ad-muted">{c.label}</span>
+                  </span>
+                }
+                checked={draft.capabilities.includes(c.id)}
+                onChange={(on) => toggleCap(c.id, on)}
+              />
+            ))}
+            {extraCaps.map((c) => (
+              <Checkbox key={c} label={<code>{c}</code>} checked onChange={(on) => toggleCap(c, on)} />
+            ))}
+          </div>
+        </Section>
+      </div>
+
+      <div className="ad-settings__footer" data-dirty={dirty || undefined}>
+        <ErrorText error={error} />
+        <div className="ad-row">
+          <span className="ad-muted ad-settings__status">{dirty ? 'Unsaved changes' : saved ? 'Saved' : 'Up to date'}</span>
+          <span className="ad-spacer" />
+          <Button
+            size="sm"
+            disabled={!dirty || saving}
+            onClick={() => {
+              setDraft(draftOf(node));
+              setError(null);
+            }}
+          >
+            Revert
+          </Button>
+          <Button size="sm" variant="primary" type="submit" disabled={(!dirty && !switchProvider) || saving}>
+            {switchProvider ? (dirty ? 'Save and switch provider' : 'Switch provider') : 'Save'}
+          </Button>
+        </div>
+      </div>
+    </form>
+  );
+}

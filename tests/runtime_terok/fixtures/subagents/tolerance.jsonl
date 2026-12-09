@@ -1,0 +1,18 @@
+{"note": "Hand-written edge cases, not from a live run: an AIR-form update the ACP models do not know, a subagent_update without title/state and with an unknown field, an update under an unannounced session, an unknown work state, a missing sessionId, a loose session_message, a malformed toolResponse. The parent's own text before and after must survive."}
+{"dir": "send", "msg": {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": 1, "clientCapabilities": {"subagents": {}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "id": 0, "result": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}, "_meta": {"steering": {"supported": true}}}}}
+{"dir": "send", "msg": {"jsonrpc": "2.0", "id": 1, "method": "session/new", "params": {"cwd": "/workspace", "mcpServers": []}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "id": 1, "result": {"sessionId": "root-1"}}}
+{"dir": "send", "msg": {"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {"sessionId": "root-1", "prompt": [{"type": "text", "text": "launch two background agents, one of which launches its own agent; then a foreground one"}]}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "before"}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "subagent_spawned", "subagentSessionId": "air-1", "name": "AIR form"}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "subagent_update", "sessionId": "child-x", "futureField": {"a": 1}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child-x", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "x works"}, "extra": true}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child-unknown", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "stray"}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "subagent_update", "sessionId": "child-x", "state": {"state": "someday"}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "subagent_update"}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "session_message", "messageId": "m1", "content": [{"type": "text", "text": "loose"}]}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "tool_call_update", "toolCallId": "toolu_Z", "status": "completed", "content": [{"type": "content", "content": {"type": "text", "text": "no launch seen"}}], "_meta": {"claudeCode": {"toolName": "Agent", "toolResponse": "not a dict"}}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "after"}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "root-1", "update": {"sessionUpdate": "subagent_update", "sessionId": "child-x", "state": {"state": "unknown"}}}}}
+{"dir": "recv", "msg": {"jsonrpc": "2.0", "id": 2, "result": {"stopReason": "end_turn"}}}

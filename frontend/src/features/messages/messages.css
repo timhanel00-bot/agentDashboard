@@ -1,0 +1,145 @@
+.ad-messages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
+.ad-messages__filters > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.ad-messages__rejections {
+  font-size: var(--font-size-sm);
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+
+.ad-messages__rejections ul {
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
+.ad-msg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.ad-msg {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ad-msg--out {
+  border-left: 3px solid var(--color-accent);
+}
+
+.ad-msg__head,
+.ad-msg__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.ad-msg__who {
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+}
+
+.ad-msg__time,
+.ad-msg__reply {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+}
+
+.ad-msg__time {
+  margin-left: auto;
+}
+
+.ad-msg__body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-md);
+}
+
+.ad-msg__body--clamped {
+  display: -webkit-box;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ad-msg-list--compact .ad-msg {
+  padding: var(--space-1) var(--space-2);
+}
+
+.ad-msg-list__end {
+  height: 0;
+}
+
+.ad-msg-composer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.ad-msg-composer__reply {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+
+/* Files on a message (PLAN.md 11.9); also used by the chat's message list. */
+.ad-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+}
+.ad-attachments__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.ad-attachments__item a {
+  overflow: hidden;
+  color: var(--color-accent);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-attachments__size,
+.ad-attachments__expired {
+  color: var(--color-text-faint);
+}
+.ad-attachments__expired {
+  text-decoration: line-through;
+}

@@ -1,0 +1,33 @@
+MIGRATIONS = [
+    """
+    CREATE TABLE repos (
+        id TEXT PRIMARY KEY,
+        project TEXT NOT NULL,
+        name TEXT NOT NULL,
+        data TEXT NOT NULL,
+        UNIQUE (project, name)
+    );
+    CREATE TABLE repo_requests (
+        id TEXT PRIMARY KEY,
+        repo TEXT NOT NULL,
+        project TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE INDEX repo_requests_project ON repo_requests(project, created_at);
+    CREATE TABLE repo_agents (
+        repo TEXT NOT NULL,
+        agent TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        PRIMARY KEY (repo, agent),
+        UNIQUE (repo, slug)
+    );
+    """,
+    """
+    CREATE TABLE repo_shares (
+        id TEXT PRIMARY KEY,
+        repo TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+    """,
+]

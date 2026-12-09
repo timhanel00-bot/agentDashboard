@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Start agentDashboard on 127.0.0.1:8737 (API + built frontend).
+#   bin/agentDashboard            serve
+#   bin/agentDashboard --dev      backend with reload; run `npm --prefix frontend run dev` beside it
+#   bin/agentDashboard --port N   other port
+set -euo pipefail
+VENV="${AGENT_DASHBOARD_VENV:-${XDG_DATA_HOME:-$HOME/.local/share}/agentDashboard/venv}"
+if [[ ! -x "$VENV/bin/python" ]]; then
+    echo "virtualenv missing at $VENV: run 'make setup' in the project folder" >&2
+    exit 1
+fi
+export PYTHONDONTWRITEBYTECODE=1
+exec "$VENV/bin/python" -m agent_dashboard "$@"

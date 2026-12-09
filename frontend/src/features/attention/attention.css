@@ -1,0 +1,94 @@
+.ad-attention-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-warning);
+  color: var(--color-on-warning);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  line-height: 1;
+}
+.ad-attention {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ad-attention__item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.ad-attention__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+.ad-attention__item[data-kind='error'] .ad-attention__icon {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+.ad-attention__item[data-kind='question'] .ad-attention__icon,
+.ad-attention__item[data-kind='permission'] .ad-attention__icon {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.ad-attention__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ad-attention__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+.ad-attention__kind {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.ad-attention__agent {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ad-attention__agent:hover:not(:disabled) {
+  text-decoration: underline;
+}
+.ad-attention__agent:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+.ad-attention__time {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.ad-attention__summary {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

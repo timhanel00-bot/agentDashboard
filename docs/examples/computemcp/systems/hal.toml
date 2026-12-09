@@ -1,0 +1,18 @@
+# A GPU host without a scheduler: the gateway builds a container on the host and dials it.
+# ssh_targets names an alias of the gateway user's ~/.ssh/config (HostName, User, IdentityFile).
+[targets.hal]
+ssh_targets = ["hal"]
+user = "REPLACE_SSH_USER"
+client_key = "~/.ssh/computemcp_container"
+host_key_sha256 = "SHA256:REPLACE_WITH_THE_HOST_KEY_FINGERPRINT"
+host_key_algorithms = ["ssh-ed25519"]
+
+[targets.hal.bundle]
+source = "computemcp-container"
+deploy-dir = "$HOME/computemcp/bundle"
+
+[targets.hal.container]
+runtime = "docker"
+storage-root = "/REPLACE/scratch/dir/computemcp"
+image = "ubuntu:24.04"
+gpus = ["nvidia"]
