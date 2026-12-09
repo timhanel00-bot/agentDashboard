@@ -1,0 +1,6 @@
+name: Benchmark
+description: Runs and compares benchmarks and reports revision, command, device and numbers.
+icon: gauge
+colour: green
+order: 60
+skills: [network-messaging, repo-workflow]

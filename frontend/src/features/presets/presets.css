@@ -1,0 +1,70 @@
+/* Presets feature (WP-D). */
+.pr-list,
+.pr-ops {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.pr-ops {
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+.pr-item {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.pr-muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.pr-spacer {
+  flex: 1;
+}
+
+.pr-pre {
+  max-height: 420px;
+  overflow: auto;
+  padding: var(--space-2);
+  background: var(--color-surface-2);
+  border-radius: var(--radius-sm);
+  white-space: pre-wrap;
+  font-size: var(--font-size-sm);
+}
+
+.pr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.pr-table th,
+.pr-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.pr-args {
+  word-break: break-all;
+}
+
+/* Capabilities and skills that come with the role, not from the preset file. */
+.pr-role > * {
+  border-style: dashed;
+}
+.pr-role__mark {
+  opacity: 0.75;
+  font-style: italic;
+}

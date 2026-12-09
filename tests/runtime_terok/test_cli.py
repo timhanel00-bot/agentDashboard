@@ -1,0 +1,87 @@
+"""TerokCli subprocess plumbing, with stand-in helper scripts instead of terok."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+from agent_dashboard.runtime.terok.cli import HELPER, TerokCli, TerokError, find_terok_python
+
+
+def script(tmp_path: Path, body: str) -> Path:
+    path = tmp_path / "helper.py"
+    path.write_text("import sys, json, os\n" + body)
+    return path
+
+
+async def test_call_returns_result_and_streams_progress(tmp_path):
+    helper = script(
+        tmp_path,
+        "print('building', file=sys.stderr, flush=True)\n"
+        "os.system('echo child-noise 1>&2')\n"
+        "print(json.dumps({'ok': True, 'result': {'args': sys.argv[1:]}}))\n",
+    )
+    lines: list[str] = []
+    cli = TerokCli(Path(sys.executable), helper=helper)
+    result = await cli.call("new", "proj", "name", progress=lines.append)
+    assert result == {"args": ["new", "proj", "name"]}
+    assert lines == ["building", "child-noise"]
+
+
+async def test_call_raises_terok_error(tmp_path):
+    cli = TerokCli(
+        Path(sys.executable),
+        helper=script(tmp_path, "print(json.dumps({'ok': False, 'error': 'Vault locked'}))"),
+    )
+    with pytest.raises(TerokError, match="Vault locked"):
+        await cli.call("start", "p", "t")
+
+
+async def test_call_without_json_reports_stderr_tail(tmp_path):
+    cli = TerokCli(
+        Path(sys.executable),
+        helper=script(tmp_path, "print('Traceback: boom', file=sys.stderr); sys.exit(3)"),
+    )
+    with pytest.raises(TerokError, match="boom"):
+        await cli.call("status", "p", "t")
+
+
+async def test_call_timeout(tmp_path):
+    cli = TerokCli(
+        Path(sys.executable), helper=script(tmp_path, "import time; time.sleep(5)"), timeout=0.3
+    )
+    with pytest.raises(TerokError, match="timed out"):
+        await cli.call("start", "p", "t")
+
+
+async def test_real_helper_keeps_stdout_clean():
+    """The real helper (without terok) answers in one JSON line even for unknown commands."""
+    cli = TerokCli(Path(sys.executable))
+    assert cli.helper == HELPER
+    with pytest.raises(TerokError, match="unknown command"):
+        await cli.call("no-such-command")
+
+
+def test_find_terok_python(monkeypatch, tmp_path):
+    monkeypatch.setenv("TEROK_PYTHON", "")
+    assert find_terok_python() is None
+    monkeypatch.setenv("TEROK_PYTHON", sys.executable)
+    assert find_terok_python() == Path(sys.executable)
+    monkeypatch.delenv("TEROK_PYTHON")
+    launcher = tmp_path / "terok"
+    launcher.write_text(f"#!{sys.executable} -E\nprint('x')\n")
+    launcher.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert find_terok_python() == Path(sys.executable)
+
+
+def test_acp_argv_puts_shared_bin_on_path():
+    argv = TerokCli(Path("python"), podman="podman").acp_argv(
+        "proj-cli-t1", "terok-claude-acp", {"AGENT_DASHBOARD_BIN": "/agentdash/bin"}
+    )
+    assert argv[:5] == ["podman", "exec", "-i", "-w", "/workspace"]
+    assert ["-e", "AGENT_DASHBOARD_BIN=/agentdash/bin"] == argv[5:7]
+    assert argv[7] == "proj-cli-t1" and argv[-1] == "terok-claude-acp"
+    assert argv[8:10] == ["sh", "-c"] and "AGENT_DASHBOARD_BIN" in argv[10]

@@ -1,0 +1,168 @@
+"""Models of the repos feature (PLAN.md 11.10, HTTP contract table)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from agent_dashboard.domain.base import DomainModel
+
+PublishPolicy = Literal["ask", "auto"]
+RepoStatus = Literal["cloning", "ready", "error"]
+PublishStatus = Literal["pending", "published", "rejected", "failed"]
+
+
+ShareForm = Literal["mirror", "checkout"]
+
+
+class ShareLevel(DomainModel):
+    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+
+    kind: Literal["project", "group", "agent"]
+    # Project id, group id or agent id.
+    id: str
+
+
+class RepoShare(DomainModel):
+    """A repo shared at a level other than its home (PLAN.md 11.10). The id is the id of the
+    share entry in the sharing service (``/api/shares``), which shows it like any file share."""
+
+    id: str
+    repo_id: str
+    level: ShareLevel
+    # mirror: the bare repo (agents there also see it in `anet repo list`); checkout: a
+    # read-only working tree of ``ref``.
+    form: ShareForm
+    # Branch of the mirror (checkout only; default: the default branch).
+    ref: str | None = None
+    # Folder name at ``/agentdash/links/<level>/<name>``.
+    name: str
+    # Agent id, or null for the user.
+    created_by: str | None = None
+    # Path below the shared folder.
+    path: str = ""
+    # The commit the checkout shows; null for a mirror.
+    sha: str | None = None
+
+
+class RepoShareCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    level: ShareLevel
+    form: ShareForm = "checkout"
+    ref: str | None = None
+    name: str | None = None
+
+
+class Repo(DomainModel):
+    id: str
+    project_id: str
+    # Slug, unique in the project; the mirror is ``<shared>/repos/<name>.git``.
+    name: str
+    url: str
+    default_branch: str
+    # A group id, or null for the top level of the project.
+    level: str | None = None
+    publish: PublishPolicy = "ask"
+    # Branch globs that always need the user's approval.
+    protected: list[str] = Field(default_factory=list)
+    status: RepoStatus = "cloning"
+    error: str | None = None
+    last_fetch_at: str | None = None
+    # The user's own checkout on this machine: branches are exported into it, and it opens in
+    # the IDE (localdev feature). Null: not set.
+    local_path: str | None = None
+    # Project (``owner/name``, same host and forge as ``url``) whose CI runs and merge or pull
+    # requests ``anet repo ci`` reads: the upstream of a fork. Null: the project of ``url``.
+    ci_project: str | None = None
+    # Where else it is shared (PLAN.md 11.10).
+    shares: list[RepoShare] = Field(default_factory=list)
+
+
+class RepoCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    url: str
+    # Default: derived from the URL.
+    name: str | None = None
+    # Default: the remote's HEAD.
+    default_branch: str | None = None
+    level: str | None = None
+    publish: PublishPolicy = "ask"
+    # Default: the default branch.
+    protected: list[str] | None = None
+
+
+class RepoPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    default_branch: str | None = None
+    # Absent: unchanged; null: the top level.
+    level: str | None = None
+    publish: PublishPolicy | None = None
+    protected: list[str] | None = None
+    # Absent: unchanged; null or "": not set.
+    local_path: str | None = None
+    # Absent: unchanged; null or "": the project of the URL.
+    ci_project: str | None = None
+
+
+class Branch(DomainModel):
+    # Full ref, ``refs/heads/...``.
+    ref: str
+    # Below ``refs/heads/``: ``main``, or ``agents/<slug>/<branch>`` for handed-in work.
+    name: str
+    # Agent id for agent branches, null for upstream ones.
+    agent: str | None = None
+    sha: str
+    subject: str = ""
+    at: str | None = None
+
+
+class Branches(DomainModel):
+    upstream: list[Branch]
+    agents: list[Branch]
+
+
+class PublishCommit(DomainModel):
+    sha: str
+    subject: str
+
+
+class PublishBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # A branch name of the mirror (``Branch.name``); a leading ``refs/heads/`` is accepted.
+    branch: str
+    # Default: the branch name without the ``agents/<slug>/`` prefix.
+    target: str | None = None
+    force: bool = False
+
+
+class PublishRequest(DomainModel):
+    id: str
+    repo_id: str
+    # Agent id, or null when the user started it.
+    requested_by: str | None = None
+    # Full ref in the mirror.
+    source: str
+    # Branch on the forge.
+    target: str
+    force: bool = False
+    commits: list[PublishCommit] = Field(default_factory=list)
+    status: PublishStatus = "pending"
+    error: str | None = None
+    # What the forge printed on push (``remote:`` lines), "" when nothing.
+    output: str = ""
+    created_at: str
+    # Additions to the contract (PLAN.md 11.10, decisions made in WP-R1):
+    # the commit that is pushed (fixed when the request is made),
+    sha: str = ""
+    # the reason the requester gave,
+    reason: str = ""
+    # the attention item of a pending request,
+    attention: str | None = None
+    # and when it was decided.
+    decided_at: str | None = None

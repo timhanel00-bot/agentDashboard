@@ -1,0 +1,168 @@
+/**
+ * Left palette: preset agents and a blank agent, dragged onto the canvas (PLAN 11.1), plus
+ * "new group". Clicking an entry adds it beside the current scope's nodes instead.
+ */
+import { Bot, FolderPlus, GripVertical, Plus } from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { api, unwrap } from '../../api/client';
+import type { GraphNode } from '../../api/types';
+import { useDashboard, useServerEvent } from '../../app/store';
+import { ErrorText, Spinner } from '../../ui';
+import { useCanvas } from '../canvas/canvasStore';
+import { presetColour, PresetIcon } from '../canvas/icons';
+import { childrenOf, freeSlot } from '../canvas/model';
+import { BLANK_MIME, instantiatePreset, PRESET_MIME, usePresets, type Preset } from './presets';
+import './palette.css';
+
+/** A free spot to the right of the scope's nodes, for click-to-add. */
+function freeSpot(scope: string | null): { x: number; y: number } {
+  const nodes = Object.values(useDashboard.getState().nodes) as GraphNode[];
+  if (scope) return freeSlot(nodes, scope);
+  const here = childrenOf(nodes, scope);
+  if (!here.length) return { x: 0, y: 0 };
+  const maxX = Math.max(...here.map((n) => n.position.x));
+  const minY = Math.min(...here.map((n) => n.position.y));
+  return { x: Math.round(maxX + 280), y: Math.round(minY) };
+}
+
+function startDrag(e: DragEvent, mime: string, value: string) {
+  e.dataTransfer.setData(mime, value);
+  e.dataTransfer.setData('text/plain', value);
+  e.dataTransfer.effectAllowed = 'copy';
+}
+
+function PaletteItem({
+  title,
+  description,
+  icon,
+  colour,
+  onDragStart,
+  onActivate,
+}: {
+  title: string;
+  description?: string;
+  icon: React.ReactNode;
+  colour?: string;
+  onDragStart: (e: DragEvent) => void;
+  onActivate: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="ad-palette__item"
+      draggable
+      onDragStart={onDragStart}
+      onClick={onActivate}
+      title={`${description ? description + '\n\n' : ''}Drag onto the canvas, or click to add.`}
+      style={{ '--item-accent': colour ?? 'var(--color-accent)' } as React.CSSProperties}
+    >
+      <span className="ad-palette__icon">{icon}</span>
+      <span className="ad-palette__text">
+        <span className="ad-palette__name">{title}</span>
+        {description && <span className="ad-palette__desc">{description}</span>}
+      </span>
+      <GripVertical size={14} className="ad-palette__grip" aria-hidden />
+    </button>
+  );
+}
+
+export function AgentPalette() {
+  const { presets, available, loaded, load } = usePresets();
+  const scope = useCanvas((s) => s.scope);
+  const openCreateAgent = useDashboard((s) => s.openCreateAgent);
+  const select = useDashboard((s) => s.select);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!loaded) void load();
+  }, [loaded, load]);
+  // The list scrolls on its own; it always starts at its top (Orchestrator, Manager, ...
+  // must not be scrolled out of sight when the page loads).
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+    const aside = listRef.current?.closest('.ad-shell__palette');
+    if (aside) aside.scrollTop = 0;
+  }, [loaded]);
+  useServerEvent('preset', () => void load());
+
+  const add = async (preset: Preset) => {
+    setError(null);
+    setBusy(preset.id);
+    try {
+      const node = await instantiatePreset(preset.id, { parent: scope, position: freeSpot(scope) });
+      select(node.id);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const addGroup = async () => {
+    setError(null);
+    try {
+      const node = await unwrap(
+        api.POST('/api/nodes', {
+          body: {
+            kind: 'group',
+            name: 'Group',
+            parent: scope,
+            position: freeSpot(scope),
+            project: useDashboard.getState().projectId,
+          },
+        }),
+      );
+      select(node.id);
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const presetItems = presets.map((p) => (
+    <PaletteItem
+      key={p.id}
+      title={p.name}
+      description={p.description}
+      colour={presetColour(p.colour)}
+      icon={busy === p.id ? <Spinner /> : <PresetIcon name={p.icon} preset={p.id} />}
+      onDragStart={(e) => startDrag(e, PRESET_MIME, p.id)}
+      onActivate={() => void add(p)}
+    />
+  ));
+  const blank = (
+    <PaletteItem
+      key="blank"
+      title="Blank agent"
+      description="Configure everything yourself"
+      colour="var(--color-text-muted)"
+      icon={<Bot size={16} strokeWidth={1.75} />}
+      onDragStart={(e) => startDrag(e, BLANK_MIME, 'blank')}
+      onActivate={() => openCreateAgent({ parent: scope, position: freeSpot(scope) })}
+    />
+  );
+  // The general coding agent (Worker, lowest order) first, the blank agent second.
+  const entries = [...presetItems.slice(0, 1), blank, ...presetItems.slice(1)];
+
+  return (
+    <div className="ad-palette">
+      <div className="ad-palette__hint">Drag onto the canvas. Drop on an agent to group them.</div>
+      <div className="ad-palette__list" role="list" ref={listRef}>
+        {entries}
+      </div>
+      {loaded && !available && (
+        <div className="ad-palette__note">Presets appear here once the preset service is available.</div>
+      )}
+      <div className="ad-palette__actions">
+        <button type="button" className="ad-palette__action" onClick={() => openCreateAgent({ parent: scope, position: freeSpot(scope) })}>
+          <Plus size={14} /> New agent…
+        </button>
+        <button type="button" className="ad-palette__action" onClick={() => void addGroup()}>
+          <FolderPlus size={14} /> New group
+        </button>
+      </div>
+      <ErrorText error={error} />
+    </div>
+  );
+}

@@ -1,0 +1,6 @@
+name: Worker
+description: General coding agent. Takes a task, does it in its workspace, and reports results with evidence.
+icon: code
+colour: slate
+order: 1
+skills: [network-messaging, repo-workflow]

@@ -1,0 +1,7 @@
+name: RepoController
+description: Operates the repos of its level. Fetches them, rebases handed-in branches, takes push requests from the reviewer or the user and asks the host to publish; never merges.
+icon: git-merge
+colour: green
+order: 15
+capabilities: [repos.manage]
+skills: [network-messaging, repo-workflow, repo-control]

@@ -1,0 +1,9 @@
+name: Orchestrator
+description: Your main contact. Breaks requests into tasks, spawns or addresses the right agents, tracks what is outstanding and reports back.
+icon: network
+colour: violet
+order: 10
+# A manager at level 0 (PLAN.md 11.6): the role holds every capability.
+capabilities: [attention.manage]
+skills: [network-messaging]
+manager: true

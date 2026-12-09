@@ -1,0 +1,139 @@
+/** Attention list (drawer) and its header count badge. */
+import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, type LucideIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { GraphNode } from '../../api/types';
+import { useDashboard } from '../../app/store';
+import { isVaultError, UnlockVaultButton } from '../../app/vault';
+import { Button, EmptyState, ErrorText } from '../../ui';
+import { useCanvas } from '../canvas/canvasStore';
+import { PublishRequestActions } from '../repos/Requests';
+import { openItems, useAttention, type AttentionItem } from './store';
+import './attention.css';
+
+const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
+  blocker: { icon: OctagonAlert, label: 'Blocker' },
+  question: { icon: CircleHelp, label: 'Question' },
+  permission: { icon: KeyRound, label: 'Permission' },
+  error: { icon: CircleAlert, label: 'Error' },
+  publish: { icon: GitPullRequestArrow, label: 'Publish' },
+  fanout: { icon: Network, label: 'Fan-out' },
+};
+
+export function relativeTime(iso: string, now = Date.now()): string {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return '';
+  const s = Math.max(0, Math.round((now - t) / 1000));
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} d ago`;
+}
+
+/** Load once and again on every reconnect of the event stream. */
+function useAttentionLoaded() {
+  const connection = useDashboard((s) => s.connection);
+  const load = useAttention((s) => s.load);
+  useEffect(() => {
+    if (connection === 'open') void load();
+  }, [connection, load]);
+}
+
+export function AttentionBadge() {
+  useAttentionLoaded();
+  useDashboard((s) => s.projectId); // the count is per project
+  const count = useAttention((s) => openItems(s.items).length);
+  if (!count) return null;
+  return (
+    <span className="ad-attention-count" aria-label={`${count} open`}>
+      {count}
+    </span>
+  );
+}
+
+/** Select the agent and show the scope it lives in. */
+export function revealAgent(agentId: string) {
+  const { nodes, select } = useDashboard.getState();
+  const node = nodes[agentId] as GraphNode | undefined;
+  if (!node) return;
+  const parent = node.parent ?? null;
+  const grand = parent ? ((nodes[parent] as GraphNode | undefined)?.parent ?? null) : null;
+  useCanvas.getState().enter(parent, grand);
+  select(agentId);
+}
+
+function Item({ item }: { item: AttentionItem }) {
+  const agent = useDashboard((s) => s.nodes[item.agent]) as GraphNode | undefined;
+  const resolve = useAttention((s) => s.resolve);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const kind = KINDS[item.kind] ?? { icon: CircleAlert, label: item.kind };
+  const Icon = kind.icon;
+  return (
+    <li className="ad-attention__item" data-kind={item.kind}>
+      <span className="ad-attention__icon">
+        <Icon size={16} />
+      </span>
+      <div className="ad-attention__body">
+        <div className="ad-attention__head">
+          <span className="ad-attention__kind">{kind.label}</span>
+          <button
+            type="button"
+            className="ad-attention__agent"
+            onClick={() => revealAgent(item.agent)}
+            disabled={!agent}
+            title={agent ? 'Show this agent on the canvas' : 'Agent no longer exists'}
+          >
+            {agent?.name ?? item.agent}
+          </button>
+          <span className="ad-spacer" />
+          <time className="ad-attention__time" dateTime={item.created_at} title={item.created_at}>
+            {relativeTime(item.created_at)}
+          </time>
+        </div>
+        <div className="ad-attention__summary">{item.summary}</div>
+        {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
+        {item.kind === 'publish' && <PublishRequestActions agentId={item.agent} />}
+        <ErrorText error={error} />
+      </div>
+      <Button
+        size="sm"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setError(null);
+          try {
+            await resolve(item.id);
+          } catch (err) {
+            setError(err);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Resolve
+      </Button>
+    </li>
+  );
+}
+
+export function AttentionView() {
+  useAttentionLoaded();
+  const items = useAttention((s) => s.items);
+  const available = useAttention((s) => s.available);
+  const loaded = useAttention((s) => s.loaded);
+  const open = openItems(items);
+  if (!open.length) {
+    return (
+      <EmptyState>
+        {loaded && !available ? 'Attention items appear here once the messaging service is available.' : 'Nothing needs you right now.'}
+      </EmptyState>
+    );
+  }
+  return (
+    <ul className="ad-attention">
+      {open.map((item) => (
+        <Item key={item.id} item={item} />
+      ))}
+    </ul>
+  );
+}

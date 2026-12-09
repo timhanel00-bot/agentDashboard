@@ -1,0 +1,854 @@
+/* Canvas: React Flow themed with the app tokens, node cards, ports, group frame, edges. */
+
+.ad-canvas {
+  position: absolute;
+  inset: 0;
+  background: var(--color-canvas);
+}
+
+.ad-canvas .react-flow {
+  --xy-background-color: var(--color-canvas);
+  --xy-edge-stroke: var(--graph-edge);
+  --xy-edge-stroke-selected: var(--color-accent);
+  --xy-connectionline-stroke: var(--color-accent);
+  --xy-controls-button-background-color: var(--color-surface);
+  --xy-controls-button-background-color-hover: var(--color-surface-2);
+  --xy-controls-button-color: var(--color-text-muted);
+  --xy-controls-button-color-hover: var(--color-text);
+  --xy-controls-button-border-color: var(--color-border);
+  --xy-controls-box-shadow: var(--shadow-sm);
+  --xy-minimap-background-color: var(--color-surface);
+  --xy-minimap-mask-background-color: var(--graph-minimap-mask);
+  --xy-minimap-mask-stroke-color: var(--color-border-strong);
+  --xy-selection-background-color: var(--color-accent-soft);
+  --xy-selection-border: 1px dashed var(--color-accent);
+  --xy-handle-background-color: var(--color-accent);
+  --xy-handle-border-color: var(--color-surface);
+  font-family: var(--font-sans);
+}
+
+/* Default node chrome off: our cards draw themselves. Our node type `group` shares its class
+   with React Flow's built-in group node, whose defaults (150 px, centred 12 px text) must go too. */
+.ad-canvas .react-flow__node {
+  width: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--radius-lg);
+  font-size: inherit;
+  text-align: left;
+}
+.ad-canvas .react-flow__node.selectable:hover,
+.ad-canvas .react-flow__node.selectable.selected,
+.ad-canvas .react-flow__node.selectable:focus {
+  box-shadow: none;
+}
+.ad-canvas .react-flow__node:focus-visible {
+  outline: none;
+}
+.ad-canvas .react-flow__node:focus-visible > .ad-node {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.ad-canvas .react-flow__controls {
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+}
+.ad-minimap {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+/* ------------------------------------------------------------ node cards */
+
+.ad-node {
+  --node-accent: var(--color-accent);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 224px;
+  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-3) + 2px);
+  border: 1px solid var(--graph-node-border);
+  border-radius: var(--radius-lg);
+  background: var(--graph-node-bg);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text);
+  transition:
+    box-shadow var(--transition),
+    border-color var(--transition),
+    transform var(--transition);
+}
+.ad-node--agent::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--node-accent);
+}
+.ad-node:hover {
+  box-shadow: var(--shadow-md);
+}
+.ad-node[data-selected] {
+  border-color: var(--color-accent);
+  box-shadow:
+    0 0 0 3px var(--color-focus-ring),
+    var(--shadow-md);
+}
+.ad-node[data-drop] {
+  border-color: var(--graph-drop);
+  box-shadow:
+    0 0 0 4px var(--graph-drop-ring),
+    var(--shadow-md);
+  transform: scale(1.03);
+}
+.ad-node[data-files] {
+  border-style: dashed;
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.ad-node--central {
+  width: 264px;
+  padding-top: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-color: color-mix(in srgb, var(--node-accent) 55%, var(--graph-node-border));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--node-accent) 9%, var(--graph-node-bg)), var(--graph-node-bg) 70%);
+  box-shadow:
+    0 0 0 6px color-mix(in srgb, var(--node-accent) 10%, transparent),
+    var(--shadow-md);
+}
+.ad-node--central .ad-node__name {
+  font-size: var(--font-size-lg);
+}
+.ad-node--central .ad-node__icon {
+  width: 36px;
+  height: 36px;
+}
+
+.ad-node__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.ad-node__icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  color: var(--node-accent);
+  background: color-mix(in srgb, var(--node-accent) 14%, transparent);
+}
+.ad-node__icon--group {
+  color: var(--graph-group-strong);
+  background: var(--graph-group-bg);
+}
+.ad-node__titles {
+  flex: 1;
+  min-width: 0;
+}
+.ad-node__name {
+  overflow: hidden;
+  font-weight: 650;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-node__meta {
+  overflow: hidden;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Agent CLI · model · effort (PLAN.md 11.11). */
+.ad-node__model {
+  font-family: var(--font-mono);
+}
+.ad-node__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.ad-node__state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.ad-node__state[data-state='working'] .ad-dot,
+.ad-node__state[data-state='starting'] .ad-dot {
+  animation: ad-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ad-pulse {
+  50% {
+    box-shadow: 0 0 0 4px color-mix(in srgb, currentColor 0%, transparent);
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ad-node__state .ad-dot {
+    animation: none !important;
+  }
+}
+.ad-node__flag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-faint);
+}
+.ad-node__attention {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--color-warning);
+  color: var(--color-on-warning);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  box-shadow: 0 0 0 3px var(--color-warning-soft);
+}
+
+.ad-node__progress {
+  overflow: hidden;
+  margin-top: -4px;
+  color: var(--color-text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ad-node__error {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: -4px;
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+/* Group card: a stack of cards. */
+.ad-node--group {
+  width: 240px;
+  border-color: var(--graph-group-border);
+  background: var(--graph-node-bg);
+  cursor: pointer;
+  box-shadow:
+    4px 4px 0 -1px var(--graph-node-bg),
+    4px 4px 0 0 var(--graph-group-border),
+    8px 8px 0 -1px var(--graph-node-bg),
+    8px 8px 0 0 var(--graph-group-border),
+    var(--shadow-sm);
+}
+.ad-node--group[data-selected] {
+  box-shadow:
+    0 0 0 3px var(--color-focus-ring),
+    4px 4px 0 -1px var(--graph-node-bg),
+    4px 4px 0 0 var(--graph-group-border),
+    var(--shadow-md);
+}
+.ad-node__members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+}
+.ad-node__members li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 1px 6px 1px 5px;
+  border-radius: 999px;
+  background: var(--color-surface-2);
+}
+.ad-node__member-name {
+  overflow: hidden;
+  max-width: 110px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-node__open-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+.ad-node--group:hover .ad-node__open-hint {
+  opacity: 1;
+}
+
+.ad-node__drop-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--graph-drop);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+}
+
+/* Fold-outs */
+.ad-node__foldouts {
+  margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) calc(-1 * var(--space-3) - 2px);
+  border-top: 1px solid var(--color-border);
+}
+.ad-node__foldout-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px var(--space-2);
+}
+.ad-node__foldout-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 2px 3px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ad-node__foldout-toggle:hover,
+.ad-node__foldout-toggle[aria-expanded='true'] {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+.ad-node__foldout {
+  max-height: 260px;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  font-size: var(--font-size-sm);
+  cursor: default;
+}
+
+/* Handles: a small dot on the right, the whole card while connecting. */
+.ad-canvas .ad-handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--graph-node-bg);
+  background: var(--color-border-strong);
+  opacity: 0;
+  transition:
+    opacity var(--transition),
+    background var(--transition);
+}
+.ad-canvas .react-flow__node:hover .ad-handle,
+.ad-canvas .react-flow__node.selected .ad-handle {
+  opacity: 1;
+}
+.ad-canvas .ad-handle:hover {
+  background: var(--color-accent);
+}
+.ad-canvas .ad-handle--overlay {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  transform: none;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  opacity: 1;
+}
+.ad-canvas .ad-handle--overlay.connectingto,
+.ad-canvas .ad-handle--overlay.valid {
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  outline: 2px solid var(--color-accent);
+}
+
+/* ------------------------------------------------------------ expanded groups (frames) */
+
+.ad-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 2px dashed var(--graph-group-border);
+  border-radius: calc(var(--radius-lg) * 2);
+  background: var(--graph-group-bg);
+  transition:
+    border-color var(--transition),
+    background var(--transition);
+}
+/* Nested frames get a little more tint, so the levels read apart. */
+.ad-frame[data-depth='1'] {
+  background: color-mix(in srgb, var(--graph-group-strong) 7%, transparent);
+}
+.ad-frame[data-depth='2'],
+.ad-frame[data-depth='3'] {
+  background: color-mix(in srgb, var(--graph-group-strong) 10%, transparent);
+}
+.ad-frame[data-selected] {
+  border-style: solid;
+  border-color: var(--graph-group-strong);
+}
+.ad-frame[data-drop] {
+  border-style: solid;
+  border-color: var(--graph-drop);
+  background: color-mix(in srgb, var(--graph-drop) 8%, transparent);
+}
+.ad-frame[data-leaving] {
+  border-color: var(--graph-drop);
+}
+/* The title bar sits on the top border; it is the frame's handle (drag, click, collapse). */
+.ad-frame__head {
+  position: absolute;
+  top: -15px;
+  left: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 48px);
+  height: 30px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--graph-group-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--graph-group-strong);
+  font-size: var(--font-size-sm);
+  pointer-events: all;
+  cursor: grab;
+}
+.ad-frame[data-selected] .ad-frame__head {
+  border-color: var(--graph-group-strong);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--graph-group-strong) 22%, transparent);
+}
+.ad-frame__head[data-files] {
+  outline: 2px solid var(--color-accent);
+}
+.ad-frame__name {
+  overflow: hidden;
+  max-width: 180px;
+  color: var(--color-text);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-frame__meta {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.ad-frame__head .ad-node__attention {
+  position: static;
+}
+.ad-frame__collapse {
+  cursor: pointer;
+}
+.ad-frame__hint {
+  position: absolute;
+  bottom: -14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--graph-drop);
+  color: var(--color-on-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------ manager and coordinator */
+
+.ad-node__role {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+/* A manager is solid (it acts), a coordinator dashed in the colour of the dynamic channels it opens. */
+.ad-node__role[data-role='manager'] {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+.ad-node__role[data-role='coordinator'] {
+  color: var(--graph-edge-dynamic);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--graph-edge-dynamic) 10%, transparent);
+}
+
+.ad-port {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 120px;
+  height: 32px;
+  padding: 0 10px;
+  border: 2px solid var(--graph-port);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--graph-port);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  box-shadow: 0 0 0 4px var(--graph-port-soft);
+}
+.ad-port__name {
+  overflow: hidden;
+  color: var(--color-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ad-port:not([data-connected]) {
+  border-style: dashed;
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+  box-shadow: none;
+}
+.ad-port__warn {
+  position: absolute;
+  top: calc(100% + 3px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--color-warning);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ad-canvas .ad-handle--port {
+  opacity: 1;
+  background: var(--graph-port);
+}
+/* Ports on the bottom border: the warning goes below, clear of the members. On top: above. */
+.ad-port[data-side='top'] .ad-port__warn {
+  top: auto;
+  bottom: calc(100% + 3px);
+}
+
+/* ------------------------------------------------------------ edges */
+
+.ad-canvas .react-flow__edge-path.ad-edge {
+  stroke: var(--graph-edge);
+  stroke-width: 1.75;
+}
+.ad-canvas .react-flow__edge:hover .ad-edge {
+  stroke: var(--color-text-muted);
+}
+.ad-canvas .react-flow__edge-path.ad-edge--dynamic {
+  stroke: var(--graph-edge-dynamic);
+  stroke-dasharray: 6 5;
+}
+.ad-canvas .react-flow__edge-path.ad-edge--closed {
+  opacity: 0.45;
+  stroke-dasharray: 2 5;
+}
+/* One-way channels (PLAN.md 11.9): an arrowhead at the receiving end of every edge. */
+.ad-canvas .ad-edge-arrow {
+  fill: var(--graph-edge);
+  stroke: none;
+  pointer-events: none;
+}
+.ad-canvas .ad-edge-arrow--selected {
+  fill: var(--color-accent);
+}
+.ad-canvas .ad-edge-arrow--closed {
+  opacity: 0.45;
+}
+.ad-edge-label[data-paused] {
+  opacity: 0.7;
+  border-style: dotted;
+}
+.ad-edge-label__flag {
+  flex: none;
+  color: var(--color-text-muted);
+}
+/* The options of a selected channel, under its label. */
+.ad-channel-options {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 190px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: default;
+}
+.ad-channel-options__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.ad-channel-options__seg {
+  padding: 1px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.ad-channel-options__seg.is-on {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.ad-channel-options__hint {
+  color: var(--color-text-muted);
+}
+.ad-channel-options__limit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 22px;
+  color: var(--color-text-muted);
+}
+.ad-channel-options__limit .ad-input {
+  width: 64px;
+  min-height: 20px;
+  padding: 0 4px;
+  font-size: var(--font-size-xs);
+}
+.ad-canvas .react-flow__edge-path.ad-edge--selected {
+  stroke: var(--color-accent);
+  stroke-width: 2.5;
+}
+
+/* Labels carry the rename/delete menu: keep them above edge hit areas and cards, including the
+   z-index React Flow gives selected nodes (1000) and the edges attached to them (up to 2000). */
+.ad-canvas .react-flow__edgelabel-renderer {
+  z-index: 3000;
+}
+.ad-edge-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  pointer-events: all;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+}
+.ad-edge-label[data-dynamic] {
+  border-style: dashed;
+  border-color: var(--graph-edge-dynamic);
+  color: var(--graph-edge-dynamic);
+}
+.ad-edge-label[data-selected] {
+  border-color: var(--color-accent);
+}
+.ad-edge-label__by {
+  color: var(--color-text-faint);
+  font-weight: 500;
+}
+/* The menu sits beside the label, so selecting a label never moves it under the pointer
+   (a double-click would otherwise land on the menu). */
+.ad-edge-label__menu {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 4px);
+  transform: translateY(-50%);
+  display: inline-flex;
+  gap: 1px;
+  padding: 1px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+.ad-edge-label__rename {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ad-edge-label__rename .ad-input {
+  width: 96px;
+  min-height: 20px;
+  padding: 0 4px;
+  font-size: var(--font-size-xs);
+}
+.ad-edge-label__error {
+  color: var(--color-danger);
+  font-weight: 500;
+}
+
+/* ------------------------------------------------------------ overlays */
+
+.ad-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+.ad-crumbs__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ad-crumbs__sep {
+  color: var(--color-text-faint);
+}
+.ad-crumbs__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  overflow: hidden;
+  padding: 3px 8px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ad-crumbs__item:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+.ad-crumbs__item[aria-current='true'] {
+  color: var(--color-text);
+  font-weight: 650;
+}
+
+.ad-canvas__tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+.ad-canvas__tool:hover {
+  color: var(--color-text);
+  background: var(--color-surface-2);
+}
+
+.ad-canvas__error {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: min(560px, 80%);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.ad-canvas__empty {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-6);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  color: var(--color-text-muted);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* Cross-project reach (PLAN.md 11.3): dashed, like the dynamic channels it opens. */
+.ad-node__role[data-role='cross'] {
+  color: var(--graph-edge-dynamic);
+  border-style: dashed;
+}
+.ad-node__cross {
+  margin: 4px 0 0;
+  padding: 4px 6px;
+  border: 1px dashed var(--graph-edge-dynamic);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  list-style: none;
+}
+.ad-node__cross li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Cut nodes (PLAN 11.12) stay in place, dimmed, until pasted; Escape cancels the cut. */
+.ad-canvas .react-flow__node.ad-cut {
+  opacity: 0.45;
+}

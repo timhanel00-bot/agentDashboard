@@ -1,0 +1,9 @@
+name: Manager
+description: Runs a team. Place it inside a group; it creates, assigns, starts, stops and removes the agents there and wires their channels.
+icon: users
+colour: indigo
+order: 12
+# The role (PLAN.md 11.6) adds network.read, tasks.spawn, agents.configure, agents.delete and
+# channels.manage, bounded by the manager's scope.
+manager: true
+skills: [network-messaging]

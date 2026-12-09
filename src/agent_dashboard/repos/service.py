@@ -1,0 +1,969 @@
+"""The ``repos`` service (PLAN.md 11.10): repo records, bare mirrors, bundle intake, publishing.
+
+Mirror layout (``<state>/projects/<id>/shared/repos/<name>.git``, read-only for agents)::
+
+    refs/heads/<branch>                  upstream branches, under their own names
+    refs/tags/<tag>                      upstream tags
+    refs/heads/agents/<slug>/<branch>    work handed in by agents (``anet repo submit``)
+    refs/upstream/heads|tags/...         what the last fetch saw (the lease for --force)
+
+Only the host writes the mirror, always through ``git.run``. A fetch rewrites ``refs/upstream``
+with ``--prune``, then copies it to ``refs/heads`` and ``refs/tags``; it never touches
+``refs/heads/agents/``. A push goes only to the repo's own ``url``, pushes the commit fixed
+when the request was made, never tags, never deletes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import fnmatch
+import logging
+import re
+import secrets
+import shutil
+from collections.abc import Coroutine
+from pathlib import Path
+from typing import Any
+
+from agent_dashboard import safefs
+from agent_dashboard.domain.graph import AgentNode, GroupNode
+from agent_dashboard.events import now_iso
+from agent_dashboard.graph.core import GraphError, GraphState, NotFound
+from agent_dashboard.repos import git
+from agent_dashboard.repos.git import GitError
+from agent_dashboard.repos.models import (
+    Branch,
+    Branches,
+    PublishCommit,
+    PublishRequest,
+    Repo,
+    RepoCreate,
+    RepoPatch,
+    RepoShare,
+    ShareLevel,
+)
+from agent_dashboard.repos.shares import SHARING_LEVEL, RepoShares
+from agent_dashboard.store import new_id
+
+log = logging.getLogger(__name__)
+
+MAX_BUNDLE_BYTES = 200 * 1000 * 1000
+MAX_COMMITS = 20
+AGENTS = "agents/"
+BUNDLE_NAME = "repo.bundle"
+
+
+class RepoConflict(Exception):
+    """The request does not fit the current state (HTTP 409)."""
+
+
+def slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:32].strip("-")
+    return slug or "agent"
+
+
+def branch_name(ref_or_name: str) -> str:
+    return (
+        ref_or_name[len("refs/heads/") :] if ref_or_name.startswith("refs/heads/") else ref_or_name
+    )
+
+
+def default_target(name: str) -> str:
+    if name.startswith(AGENTS):
+        parts = name.split("/", 2)
+        return parts[2] if len(parts) == 3 else name
+    return name
+
+
+class RepoService:
+    def __init__(self, services: Any) -> None:
+        self.services = services
+        self.store = services.store
+        self._locks: dict[str, asyncio.Lock] = {}
+        self._tasks: set[asyncio.Task] = set()
+        self.shares = RepoShares(self)
+
+    # ------------------------------------------------------------------ storage
+
+    def lock(self, repo_id: str) -> asyncio.Lock:
+        return self._locks.setdefault(repo_id, asyncio.Lock())
+
+    def spawn(self, coro: Coroutine[Any, Any, Any]) -> None:
+        task = asyncio.get_running_loop().create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def drain(self) -> None:
+        while self._tasks:
+            await asyncio.gather(*list(self._tasks), return_exceptions=True)
+
+    def changed(self, project_id: str) -> None:
+        self.services.bus.publish("repos.changed", {"project_id": project_id})
+
+    def get(self, repo_id: str) -> Repo:
+        row = self.store.query_one("SELECT data FROM repos WHERE id=?", [repo_id])
+        if row is None:
+            raise NotFound(f"unknown repo {repo_id}")
+        return self._with_shares(Repo.model_validate_json(row["data"]))
+
+    def _with_shares(self, repo: Repo) -> Repo:
+        repo.shares = self.shares.of_repo(repo.id)
+        return repo
+
+    def list(self, project_id: str | None = None) -> list[Repo]:
+        if project_id is None:
+            rows = self.store.query("SELECT data FROM repos ORDER BY project, name")
+        else:
+            rows = self.store.query(
+                "SELECT data FROM repos WHERE project=? ORDER BY name", [project_id]
+            )
+        return [self._with_shares(Repo.model_validate_json(r["data"])) for r in rows]
+
+    def _save(self, repo: Repo, insert: bool = False) -> Repo:
+        data = repo.model_dump_json(exclude={"shares"})
+        if insert:
+            self.store.execute(
+                "INSERT INTO repos(id, project, name, data) VALUES(?,?,?,?)",
+                [repo.id, repo.project_id, repo.name, data],
+            )
+        else:
+            self.store.execute("UPDATE repos SET data=? WHERE id=?", [data, repo.id])
+        self.changed(repo.project_id)
+        return repo
+
+    def _update(self, repo_id: str, **fields: Any) -> Repo:
+        repo = self.get(repo_id).model_copy(update=fields)
+        return self._save(repo)
+
+    def request(self, request_id: str) -> PublishRequest:
+        row = self.store.query_one("SELECT data FROM repo_requests WHERE id=?", [request_id])
+        if row is None:
+            raise NotFound(f"unknown publish request {request_id}")
+        return PublishRequest.model_validate_json(row["data"])
+
+    def requests(self, project_id: str, limit: int = 200) -> list[PublishRequest]:
+        rows = self.store.query(
+            "SELECT data FROM repo_requests WHERE project=? ORDER BY created_at DESC, rowid DESC "
+            "LIMIT ?",
+            [project_id, limit],
+        )
+        return [PublishRequest.model_validate_json(r["data"]) for r in rows]
+
+    def _save_request(self, req: PublishRequest, project_id: str, insert: bool = False) -> None:
+        if insert:
+            self.store.execute(
+                "INSERT INTO repo_requests(id, repo, project, created_at, data) VALUES(?,?,?,?,?)",
+                [req.id, req.repo_id, project_id, req.created_at, req.model_dump_json()],
+            )
+        else:
+            self.store.execute(
+                "UPDATE repo_requests SET data=? WHERE id=?", [req.model_dump_json(), req.id]
+            )
+        self.changed(project_id)
+
+    def mirror(self, repo: Repo) -> Path:
+        folder = self.services.get("shared").for_project(repo.project_id)
+        return folder.root / "repos" / f"{repo.name}.git"
+
+    # ------------------------------------------------------------------ the user's side
+
+    def _check_level(self, project_id: str, level: str | None) -> None:
+        if level is None:
+            return
+        node = self.services.graph.load().nodes.get(level)
+        if not isinstance(node, GroupNode) or node.project != project_id:
+            raise GraphError(f"level must be a group of the project or null, not {level!r}")
+
+    @staticmethod
+    def _check_protected(globs: list[str]) -> list[str]:
+        clean = []
+        for glob in globs:
+            if not isinstance(glob, str) or not glob.strip() or len(glob) > 200:
+                raise GraphError(f"invalid protected branch pattern {glob!r}")
+            clean.append(glob.strip())
+        return clean
+
+    async def create(self, body: RepoCreate) -> Repo:
+        project_id = self.services.projects.resolve(body.project_id)
+        try:
+            url = git.check_url(body.url.strip())
+            name = git.check_name(body.name.strip() if body.name else git.name_from_url(url))
+            default = body.default_branch.strip() if body.default_branch else ""
+            if default:
+                await git.check_branch(default, "default branch")
+        except ValueError as exc:
+            raise GraphError(str(exc)) from None
+        self._check_level(project_id, body.level)
+        if self.store.query_one(
+            "SELECT 1 FROM repos WHERE project=? AND name=?", [project_id, name]
+        ):
+            raise RepoConflict(f"the project already has a repo named {name}; give another name")
+        protected = self._check_protected(body.protected) if body.protected is not None else []
+        if body.protected is None and default:
+            protected = [default]
+        repo = Repo(
+            id=new_id(),
+            project_id=project_id,
+            name=name,
+            url=url,
+            default_branch=default,
+            level=body.level,
+            publish=body.publish,
+            protected=protected,
+            status="cloning",
+        )
+        self._save(repo, insert=True)
+        self.spawn(self._clone(repo.id, protect_default=body.protected is None))
+        return repo
+
+    async def update(self, repo_id: str, patch: RepoPatch) -> Repo:
+        repo = self.get(repo_id)
+        fields: dict[str, Any] = {}
+        given = patch.model_fields_set
+        if patch.default_branch is not None:
+            try:
+                fields["default_branch"] = await git.check_branch(
+                    patch.default_branch.strip(), "default branch"
+                )
+            except ValueError as exc:
+                raise GraphError(str(exc)) from None
+        if "level" in given:
+            self._check_level(repo.project_id, patch.level)
+            fields["level"] = patch.level
+        if patch.publish is not None:
+            fields["publish"] = patch.publish
+        if patch.protected is not None:
+            fields["protected"] = self._check_protected(patch.protected)
+        if "local_path" in given:
+            fields["local_path"] = None
+            if patch.local_path and patch.local_path.strip():
+                from agent_dashboard.localdev.local import check_local  # noqa: PLC0415
+
+                try:
+                    fields["local_path"] = str(check_local(patch.local_path.strip()))
+                except ValueError as exc:
+                    raise GraphError(str(exc)) from None
+        if "ci_project" in given:
+            fields["ci_project"] = None
+            if patch.ci_project and patch.ci_project.strip():
+                from agent_dashboard.repos.ci import CiError, check_project  # noqa: PLC0415
+
+                try:
+                    fields["ci_project"] = check_project(patch.ci_project)
+                except CiError as exc:
+                    raise GraphError(str(exc)) from None
+        async with self.lock(repo_id):
+            repo = self._update(repo_id, **fields)
+            if "default_branch" in fields and repo.status == "ready":
+                await self._set_head(repo)
+        return repo
+
+    async def remove(self, repo_id: str) -> None:
+        repo = self.get(repo_id)
+        for record in repo.shares:
+            await self.shares.unshare(record.id)
+        async with self.lock(repo_id):
+            for req in self.requests(repo.project_id, limit=100000):
+                if req.repo_id == repo_id and req.status == "pending":
+                    self._resolve_attention(req)
+            with self.store.tx():
+                self.store.execute("DELETE FROM repos WHERE id=?", [repo_id])
+                self.store.execute("DELETE FROM repo_requests WHERE repo=?", [repo_id])
+                self.store.execute("DELETE FROM repo_agents WHERE repo=?", [repo_id])
+            shutil.rmtree(self.mirror(repo), ignore_errors=True)
+        self._locks.pop(repo_id, None)
+        self.changed(repo.project_id)
+
+    def remove_project(self, project_id: str) -> None:
+        for repo in self.list(project_id):
+            with self.store.tx():
+                self.store.execute("DELETE FROM repos WHERE id=?", [repo.id])
+                self.store.execute("DELETE FROM repo_requests WHERE repo=?", [repo.id])
+                self.store.execute("DELETE FROM repo_agents WHERE repo=?", [repo.id])
+
+    async def resume(self) -> None:
+        """At startup: clones an earlier run left half done start again."""
+        for repo in self.list():
+            if repo.status == "cloning":
+                self.spawn(self._clone(repo.id, protect_default=not repo.protected))
+
+    def _ready(self, repo: Repo) -> Path:
+        path = self.mirror(repo)
+        if repo.status != "ready" or not path.is_dir():
+            raise RepoConflict(
+                f"repo {repo.name} is not ready ({repo.status}"
+                + (f": {repo.error}" if repo.error else "")
+                + ")"
+            )
+        return path
+
+    # ------------------------------------------------------------------ clone and fetch
+
+    async def _clone(self, repo_id: str, protect_default: bool) -> None:
+        async with self.lock(repo_id):
+            try:
+                repo = self.get(repo_id)
+            except NotFound:
+                return
+            final = self.mirror(repo)
+            parent = final.parent
+            parent.mkdir(parents=True, exist_ok=True)
+            parent.chmod(0o755)
+            tmp = parent / f".{repo.name}.{secrets.token_hex(4)}.tmp"
+            try:
+                await git.run(["init", "--quiet", "--bare", "--shared=0644", str(tmp)])
+                default = repo.default_branch or await self._remote_head(repo.url)
+                await self._fetch_into(repo, tmp)
+                if final.exists():
+                    shutil.rmtree(final)
+                tmp.rename(final)
+                fields: dict[str, Any] = {
+                    "status": "ready",
+                    "error": None,
+                    "default_branch": default,
+                    "last_fetch_at": now_iso(),
+                }
+                if protect_default and not repo.protected:
+                    fields["protected"] = [default]
+                repo = self._update(repo_id, **fields)
+                await self._set_head(repo)
+            except (GitError, OSError) as exc:
+                shutil.rmtree(tmp, ignore_errors=True)
+                try:
+                    self._update(repo_id, status="error", error=f"clone failed: {exc}")
+                except NotFound:
+                    pass
+            except asyncio.CancelledError:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise
+
+    async def _remote_head(self, url: str) -> str:
+        result = await git.run(
+            ["ls-remote", "--symref", "--", url, "HEAD"], timeout=git.NETWORK_TIMEOUT_S
+        )
+        for line in result.stdout.splitlines():
+            if line.startswith("ref: refs/heads/") and line.endswith("\tHEAD"):
+                name = line[len("ref: refs/heads/") : -len("\tHEAD")]
+                try:
+                    return await git.check_branch(name)
+                except ValueError:
+                    break
+        return "main"
+
+    async def _set_head(self, repo: Repo) -> None:
+        if repo.default_branch:
+            await git.run(
+                ["symbolic-ref", "HEAD", f"refs/heads/{repo.default_branch}"],
+                git_dir=self.mirror(repo),
+            )
+
+    async def refs(self, git_dir: Path, *patterns: str) -> dict[str, dict[str, str]]:
+        result = await git.run(
+            [
+                "for-each-ref",
+                "--format=%(refname)%00%(objectname)%00%(contents:subject)%00"
+                "%(committerdate:iso-strict)",
+                *patterns,
+            ],
+            git_dir=git_dir,
+        )
+        out = {}
+        for line in result.stdout.splitlines():
+            parts = line.split("\x00")
+            if len(parts) == 4:
+                out[parts[0]] = {"sha": parts[1], "subject": parts[2], "at": parts[3]}
+        return out
+
+    async def _fetch_into(self, repo: Repo, git_dir: Path) -> dict[str, tuple[str, str]]:
+        """Fetch from the forge into ``refs/upstream``, then copy to the normal names.
+        Returns the upstream branches that moved: name -> (old sha, new sha)."""
+        await git.run(
+            [
+                "fetch",
+                "--prune",
+                "--no-tags",
+                "--quiet",
+                "--",
+                repo.url,
+                "+refs/heads/*:refs/upstream/heads/*",
+                "+refs/tags/*:refs/upstream/tags/*",
+            ],
+            git_dir=git_dir,
+            timeout=git.NETWORK_TIMEOUT_S,
+        )
+        refs = await self.refs(git_dir, "refs/upstream/", "refs/heads/", "refs/tags/")
+        wanted: dict[str, str] = {}
+        for ref, info in refs.items():
+            for kind in ("heads", "tags"):
+                prefix = f"refs/upstream/{kind}/"
+                if ref.startswith(prefix):
+                    name = ref[len(prefix) :]
+                    if kind == "heads" and name.startswith(AGENTS):
+                        continue  # the agents/ namespace belongs to handed-in work
+                    wanted[f"refs/{kind}/{name}"] = info["sha"]
+        current = {
+            ref: info["sha"]
+            for ref, info in refs.items()
+            if (ref.startswith("refs/heads/") and not ref.startswith("refs/heads/" + AGENTS))
+            or ref.startswith("refs/tags/")
+        }
+        deletes = [ref for ref in current if ref not in wanted]
+        updates = [(ref, sha) for ref, sha in wanted.items() if current.get(ref) != sha]
+        if deletes:
+            text = "".join(f"delete {ref}\n" for ref in deletes)
+            await git.run(["update-ref", "--stdin"], git_dir=git_dir, stdin=text.encode())
+        if updates:
+            text = "".join(f"update {ref} {sha}\n" for ref, sha in updates)
+            await git.run(["update-ref", "--stdin"], git_dir=git_dir, stdin=text.encode())
+        moved = {}
+        for ref, sha in updates:
+            if ref.startswith("refs/heads/") and ref in current:
+                moved[ref[len("refs/heads/") :]] = (current[ref], sha)
+        return moved
+
+    async def fetch(self, repo_id: str) -> tuple[Repo, dict[str, tuple[str, str]]]:
+        """Fetch from the forge. A failure is recorded in ``error`` (and returned, not raised);
+        a repo whose clone failed is cloned again."""
+        repo = self.get(repo_id)
+        if repo.status == "error" or not self.mirror(repo).is_dir():
+            if repo.status != "cloning":
+                self._update(repo_id, status="cloning", error=None)
+                await self._clone(repo_id, protect_default=not repo.protected)
+            return self.get(repo_id), {}
+        if repo.status == "cloning":
+            return repo, {}
+        async with self.lock(repo_id):
+            try:
+                moved = await self._fetch_into(repo, self.mirror(repo))
+            except GitError as exc:
+                return self._update(repo_id, error=f"fetch failed: {exc}"), {}
+            repo = self._update(repo_id, error=None, last_fetch_at=now_iso())
+        await self.shares.refresh(repo)
+        return self.get(repo_id), moved
+
+    async def branches(self, repo_id: str) -> Branches:
+        repo = self.get(repo_id)
+        path = self.mirror(repo)
+        if not path.is_dir():
+            return Branches(upstream=[], agents=[])
+        slugs = {
+            r["slug"]: r["agent"]
+            for r in self.store.query("SELECT slug, agent FROM repo_agents WHERE repo=?", [repo_id])
+        }
+        upstream, agents = [], []
+        for ref, info in (await self.refs(path, "refs/heads/")).items():
+            name = branch_name(ref)
+            branch = Branch(
+                ref=ref,
+                name=name,
+                sha=info["sha"],
+                subject=info["subject"],
+                at=info["at"] or None,
+            )
+            if name.startswith(AGENTS):
+                branch.agent = slugs.get(name.split("/")[1])
+                agents.append(branch)
+            else:
+                upstream.append(branch)
+        return Branches(upstream=upstream, agents=agents)
+
+    # ------------------------------------------------------------------ publishing
+
+    async def _commits(self, git_dir: Path, sha: str, target: str) -> list[PublishCommit]:
+        base = f"refs/upstream/heads/{target}"
+        has_base = (
+            await git.run(["rev-parse", "--verify", "--quiet", base], git_dir, check=False)
+        ).ok
+        args = ["log", "--format=%H%x1f%s", "-n", str(MAX_COMMITS), sha, "--not"]
+        args += [base] if has_base else ["--glob=refs/upstream/heads/*"]
+        result = await git.run([*args, "--"], git_dir=git_dir)
+        commits = []
+        for line in result.stdout.splitlines():
+            sha_, _, subject = line.partition("\x1f")
+            commits.append(PublishCommit(sha=sha_, subject=subject))
+        return commits
+
+    async def _prepare(
+        self, repo: Repo, branch: str, target: str | None, force: bool, requested_by: str | None
+    ) -> PublishRequest:
+        path = self._ready(repo)
+        try:
+            name = await git.check_branch(branch_name(branch.strip()))
+            target = await git.check_branch((target or default_target(name)).strip(), "target")
+        except ValueError as exc:
+            raise GraphError(str(exc)) from None
+        if target.startswith(AGENTS):
+            raise GraphError("the target cannot be an agents/ branch")
+        result = await git.run(
+            ["rev-parse", "--verify", "--quiet", f"refs/heads/{name}^{{commit}}"],
+            git_dir=path,
+            check=False,
+        )
+        if not result.ok:
+            raise GraphError(f"repo {repo.name} has no branch {name}")
+        sha = result.stdout.strip()
+        return PublishRequest(
+            id=new_id(),
+            repo_id=repo.id,
+            requested_by=requested_by,
+            source=f"refs/heads/{name}",
+            target=target,
+            force=force,
+            commits=await self._commits(path, sha, target),
+            created_at=now_iso(),
+            sha=sha,
+        )
+
+    def needs_approval(self, repo: Repo, req: PublishRequest) -> bool:
+        protected = any(fnmatch.fnmatchcase(req.target, glob) for glob in repo.protected)
+        return repo.publish == "ask" or protected or req.force
+
+    async def publish_as_user(
+        self, repo_id: str, branch: str, target: str | None, force: bool
+    ) -> PublishRequest:
+        """A publish the user starts needs no approval: it runs now."""
+        repo = self.get(repo_id)
+        req = await self._prepare(repo, branch, target, force, None)
+        self._save_request(req, repo.project_id, insert=True)
+        return await self._execute(repo, req)
+
+    async def _execute(self, repo: Repo, req: PublishRequest) -> PublishRequest:
+        async with self.lock(repo.id):
+            path = self._ready(repo)
+            args = ["push", "--porcelain", "--no-verify"]
+            if req.force:
+                seen = await git.run(
+                    ["rev-parse", "--verify", "--quiet", f"refs/upstream/heads/{req.target}"],
+                    git_dir=path,
+                    check=False,
+                )
+                lease = seen.stdout.strip() if seen.ok else ""
+                args.append(f"--force-with-lease=refs/heads/{req.target}:{lease}")
+            args += ["--", repo.url, f"{req.sha}:refs/heads/{req.target}"]
+            try:
+                result = await git.run(
+                    args, git_dir=path, timeout=git.NETWORK_TIMEOUT_S, check=False
+                )
+            except GitError as exc:
+                result = None
+                error = str(exc)
+            output = ""
+            if result is not None:
+                output = "\n".join(
+                    line[len("remote:") :].strip()
+                    for line in result.stderr.splitlines()
+                    if line.startswith("remote:") and line[len("remote:") :].strip()
+                )
+                error = None if result.ok else self._push_error(req, result)
+            req = req.model_copy(
+                update={
+                    "status": "published" if error is None else "failed",
+                    "error": error,
+                    "output": output,
+                    "decided_at": req.decided_at or now_iso(),
+                }
+            )
+            if error is None:
+                text = (
+                    f"update refs/upstream/heads/{req.target} {req.sha}\n"
+                    f"update refs/heads/{req.target} {req.sha}\n"
+                )
+                try:
+                    await git.run(["update-ref", "--stdin"], git_dir=path, stdin=text.encode())
+                except GitError as exc:
+                    log.warning("recording the push of %s failed: %s", repo.name, exc)
+            self._save_request(req, repo.project_id)
+        if req.status == "published":
+            await self.shares.refresh(repo)
+        return req
+
+    @staticmethod
+    def _push_error(req: PublishRequest, result: git.GitResult) -> str:
+        text = result.stdout + "\n" + result.stderr
+        if "stale info" in text:
+            return (
+                f"{req.target} on the forge moved since the last fetch, so the forced push was "
+                "refused: fetch, look at what changed, rebase and ask again"
+            )
+        if "non-fast-forward" in text or "fetch first" in text:
+            return (
+                f"not a fast-forward: {req.target} on the forge has commits that {req.source} "
+                f"does not have. Fetch (anet repo fetch), rebase the branch onto {req.target}, "
+                "submit it again and publish again"
+            )
+        return git.explain(result.stderr) or f"git push failed ({result.code})"
+
+    async def approve(self, request_id: str) -> PublishRequest:
+        req = self.request(request_id)
+        if req.status != "pending":
+            raise RepoConflict(f"the request is already {req.status}")
+        try:
+            repo = self.get(req.repo_id)
+        except NotFound:
+            raise RepoConflict("the repo of this request was removed") from None
+        req.decided_at = now_iso()
+        req = await self._execute(repo, req)
+        self._resolve_attention(req)
+        if req.status == "published":
+            note = f"published {req.source} to {repo.name}:{req.target} (approved by the user)"
+            if req.output:
+                note += "\nThe forge said:\n" + req.output
+        else:
+            note = f"publishing {req.source} to {repo.name}:{req.target} failed: {req.error}"
+        self._tell_requester(req, repo, note)
+        return req
+
+    async def reject(self, request_id: str) -> PublishRequest:
+        req = self.request(request_id)
+        if req.status != "pending":
+            raise RepoConflict(f"the request is already {req.status}")
+        req = req.model_copy(update={"status": "rejected", "decided_at": now_iso()})
+        project = self._project_of_request(req)
+        self._save_request(req, project)
+        self._resolve_attention(req)
+        try:
+            repo = self.get(req.repo_id)
+            self._tell_requester(
+                req, repo, f"the user rejected publishing {req.source} to {repo.name}:{req.target}"
+            )
+        except NotFound:
+            pass
+        return req
+
+    def _project_of_request(self, req: PublishRequest) -> str:
+        row = self.store.query_one("SELECT project FROM repo_requests WHERE id=?", [req.id])
+        return row["project"] if row else ""
+
+    # ------------------------------------------------------------------ notes and attention
+
+    def _attention(self) -> Any | None:
+        try:
+            return self.services.get("attention")
+        except LookupError:
+            return None
+
+    def _resolve_attention(self, req: PublishRequest) -> None:
+        attention = self._attention()
+        if attention is not None and req.attention:
+            try:
+                attention.resolve(req.attention)
+            except NotFound:
+                pass
+
+    def tell(self, agent_id: str, project: str, text: str) -> None:
+        """A note from the dashboard to an agent, as a direct message from the user's side."""
+        try:
+            self.services.get("messaging").send(
+                "user", agent_id, f"[repos] {text}", project=project
+            )
+        except Exception as exc:  # noqa: BLE001 - a note must never fail the operation
+            log.info("repos note to %s not delivered: %s", agent_id, exc)
+
+    def _tell_requester(self, req: PublishRequest, repo: Repo, text: str) -> None:
+        if req.requested_by:
+            self.tell(req.requested_by, repo.project_id, text)
+
+    # ------------------------------------------------------------------ the agents' side
+
+    @staticmethod
+    def visible(state: GraphState, agent: AgentNode, repo: Repo) -> bool:
+        """Repos of the agent's own level and every level above it."""
+        if repo.project_id != agent.project:
+            return False
+        if repo.level is None or repo.level in state.ancestors(agent.id):
+            return True
+        return any(s.form == "mirror" and RepoShares.applies(state, agent, s) for s in repo.shares)
+
+    @staticmethod
+    def manages(state: GraphState, agent: AgentNode, repo: Repo) -> bool:
+        """``repos.manage`` covers repos at the caller's level and below (False for an agent
+        that does not hold it)."""
+        from agent_dashboard.capabilities.registry import effective_capabilities  # noqa: PLC0415
+
+        if repo.project_id != agent.project or "repos.manage" not in effective_capabilities(agent):
+            return False
+        if agent.parent is None:
+            return True
+        if repo.level is None:
+            return False
+        return repo.level == agent.parent or repo.level in state.descendants(agent.parent)
+
+    def find(self, agent: AgentNode, name: str, manage: bool = False) -> Repo:
+        state = self.services.graph.load()
+        for repo in self.list(agent.project):
+            if repo.name == name or repo.id == name:
+                if (
+                    self.manages(state, agent, repo)
+                    if manage
+                    else (self.visible(state, agent, repo) or self.manages(state, agent, repo))
+                ):
+                    return repo
+                if manage:
+                    raise PermissionError(
+                        f"repo {repo.name} is above your level; repos.manage covers the repos "
+                        "of your level and below"
+                    )
+        raise NotFound(f"no repo {name!r} you can see; `anet repo list` shows yours")
+
+    def slug(self, repo_id: str, agent: AgentNode) -> str:
+        row = self.store.query_one(
+            "SELECT slug FROM repo_agents WHERE repo=? AND agent=?", [repo_id, agent.id]
+        )
+        if row is not None:
+            return row["slug"]
+        base = slugify(agent.name)
+        taken = {
+            r["slug"]
+            for r in self.store.query("SELECT slug FROM repo_agents WHERE repo=?", [repo_id])
+        }
+        slug = base if base not in taken else f"{base}-{agent.id[:8]}"
+        while slug in taken:
+            slug = f"{base}-{secrets.token_hex(3)}"
+        self.store.execute(
+            "INSERT INTO repo_agents(repo, agent, slug) VALUES(?,?,?)", [repo_id, agent.id, slug]
+        )
+        return slug
+
+    async def submit(
+        self,
+        agent: AgentNode,
+        repo_name: str,
+        branch: str,
+        sha: str,
+        staged: str | None,
+        bundle: str | None,
+    ) -> dict[str, Any]:
+        repo = self.find(agent, repo_name)
+        path = self._ready(repo)
+        branch = await git.check_branch(branch)
+        if not git.SHA_RE.match(sha):
+            raise ValueError("sha must be a full commit id")
+        slug = self.slug(repo.id, agent)
+        dest = f"refs/heads/{AGENTS}{slug}/{branch}"
+        owner = self.store.query_one(
+            "SELECT agent FROM repo_agents WHERE repo=? AND slug=?", [repo.id, slug]
+        )
+        if owner is None or owner["agent"] != agent.id:  # never another agent's ref
+            raise PermissionError(f"{dest} belongs to another agent")
+        data = self._take_bundle(agent, staged, bundle) if bundle else None
+        async with self.lock(repo.id):
+            if data is None:
+                found = await git.run(
+                    ["cat-file", "-e", f"{sha}^{{commit}}"], git_dir=path, check=False
+                )
+                if not found.ok:
+                    raise ValueError(
+                        f"the mirror does not have {sha[:12]} and no bundle came with it"
+                    )
+                await git.run(["update-ref", dest, sha], git_dir=path)
+            else:
+                await self._fetch_bundle(path, data, branch, sha, dest)
+        self.changed(repo.project_id)
+        await self.shares.refresh(repo)
+        self._tell_managers(agent, repo, dest, sha)
+        return {"repo": repo.name, "ref": dest, "branch": dest[len("refs/heads/") :], "sha": sha}
+
+    def _take_bundle(self, agent: AgentNode, staged: str | None, bundle: str) -> bytes:
+        """Read the staged bundle from the agent's outbox without following any link, then
+        remove the staged folder."""
+        if not staged or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", staged) or bundle != BUNDLE_NAME:
+            raise ValueError("invalid staged bundle")
+        runtime = self.services.runtimes.get(agent.runtime)
+        box = Path(runtime.mailbox_dir(agent))
+        parts = [box.name, "outbox", "files", staged]
+        try:
+            data = safefs.read_file(box.parent, [*parts, bundle], MAX_BUNDLE_BYTES)
+        except safefs.UnsafePath as exc:
+            raise ValueError(f"bundle refused: {exc}") from None
+        except OSError as exc:
+            raise ValueError(
+                f"bundle refused: {exc.strerror or exc} (limit {MAX_BUNDLE_BYTES // 1000000} MB)"
+            ) from None
+        finally:
+            try:
+                safefs.remove(box.parent, parts)
+            except OSError:
+                pass
+        if data is None:
+            raise ValueError("the bundle was not found in your outbox")
+        return data
+
+    async def _fetch_bundle(
+        self, path: Path, data: bytes, branch: str, sha: str, dest: str
+    ) -> None:
+        tmp_dir = self.services.config.state_dir / "repos-tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        tmp = tmp_dir / f"{secrets.token_hex(8)}.bundle"
+        tmp.write_bytes(data)
+        try:
+            heads = await git.run(["bundle", "list-heads", str(tmp)], git_dir=path, check=False)
+            if not heads.ok:
+                raise ValueError("not a valid git bundle")
+            listed = dict(
+                (ref, s) for s, _, ref in (ln.partition(" ") for ln in heads.stdout.splitlines())
+            )
+            if listed.get(f"refs/heads/{branch}") != sha:
+                raise ValueError(f"the bundle does not carry refs/heads/{branch} at {sha[:12]}")
+            result = await git.run(
+                ["fetch", "--quiet", "--no-tags", "--", str(tmp), f"+refs/heads/{branch}:{dest}"],
+                git_dir=path,
+                check=False,
+            )
+            if not result.ok:
+                if "prerequisite" in result.stderr or "missing" in result.stderr:
+                    raise ValueError(
+                        "the mirror lacks commits the bundle builds on: fetch your clone from "
+                        "the mirror (git fetch origin), rebase, and submit again"
+                    )
+                raise ValueError(f"the bundle was refused: {git.explain(result.stderr)}")
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def _tell_managers(self, agent: AgentNode, repo: Repo, ref: str, sha: str) -> None:
+        state = self.services.graph.load()
+        for node in state.nodes.values():
+            if (
+                isinstance(node, AgentNode)
+                and node.id != agent.id
+                and self.manages(state, node, repo)
+            ):
+                self.tell(
+                    node.id,
+                    repo.project_id,
+                    f"{agent.name} submitted {branch_name(ref)} ({sha[:12]}) to repo {repo.name}",
+                )
+
+    async def request_publish(
+        self,
+        agent: AgentNode,
+        repo: Repo,
+        branch: str,
+        target: str | None,
+        force: bool,
+        reason: str,
+    ) -> PublishRequest:
+        req = await self._prepare(repo, branch, target, force, agent.id)
+        req.reason = reason
+        if not self.needs_approval(repo, req):
+            self._save_request(req, repo.project_id, insert=True)
+            return await self._execute(repo, req)
+        why = "forced" if force else "protected branch" if repo.publish == "auto" else "policy ask"
+        subjects = "; ".join(c.subject for c in req.commits[:5]) or "no new commits"
+        summary = (
+            f"{agent.name} asks to publish {branch_name(req.source)} to {repo.name}:{req.target}"
+            f" ({why}); {len(req.commits)}"
+            f"{'+' if len(req.commits) >= MAX_COMMITS else ''} commit(s): {subjects}"
+            + (f". Reason: {reason}" if reason else "")
+            + f" [request {req.id}]"
+        )
+        attention = self._attention()
+        if attention is not None:
+            req.attention = attention.raise_item(agent.id, "publish", summary).id
+        self._save_request(req, repo.project_id, insert=True)
+        return req
+
+    async def drop(self, agent: AgentNode, repo: Repo, branch: str) -> str:
+        path = self._ready(repo)
+        name = branch_name(branch.strip())
+        if not name.startswith(AGENTS):
+            raise ValueError("only agents/<slug>/<branch> refs can be dropped")
+        await git.check_branch(name)
+        ref = f"refs/heads/{name}"
+        async with self.lock(repo.id):
+            result = await git.run(["update-ref", "-d", ref], git_dir=path, check=False)
+            if not result.ok:
+                raise ValueError(f"cannot drop {name}: {git.explain(result.stderr)}")
+        self.changed(repo.project_id)
+        return ref
+
+    def clone_path(self, agent: AgentNode, repo: Repo) -> str:
+        try:
+            shared = self.services.runtimes.get(agent.runtime).agent_paths(agent).shared
+        except Exception:  # noqa: BLE001
+            shared = str(self.mirror(repo).parent.parent)
+        return f"{str(shared).rstrip('/')}/repos/{repo.name}.git"
+
+    # ------------------------------------------------------------------ shares
+
+    @staticmethod
+    def level_node(level: ShareLevel) -> str | None:
+        """The group (or agent) a share level stands for; None for the project's top level."""
+        return None if level.kind == "project" else level.id
+
+    def hand_over_refusal(
+        self, state: GraphState, agent: AgentNode, repo: Repo, level: ShareLevel
+    ) -> str | None:
+        """Why ``agent`` may not share ``repo`` at ``level`` (None: it may).
+
+        The caller has already checked that ``level`` is the agent's own level or a node in its
+        scope (its level and below). On top of that, either the agent manages the repo
+        (``repos.manage``) and ``level`` lies at or below the repo's home, or the agent is a
+        manager and sees the repo itself: it hands a repo of its level down to its agents.
+        """
+        if repo.project_id != agent.project:
+            return f"repo {repo.name} belongs to another project"
+        if self.manages(state, agent, repo):
+            node = self.level_node(level)
+            if repo.level is None or node == repo.level:
+                return None
+            if node is not None and repo.level in state.ancestors(node):
+                return None
+            return (
+                f"repo {repo.name} has its home at another level; you share it only at its "
+                "home level and below. Ask the user to share it from the dashboard."
+            )
+        if agent.options.manager and self.visible(state, agent, repo):
+            return None
+        return (
+            f"you may not hand repo {repo.name} over: a manager hands over the repos it sees, "
+            "repos.manage covers the repos of your level and below"
+        )
+
+    async def share_as_agent(
+        self,
+        agent: AgentNode,
+        repo: Repo,
+        form: str,
+        ref: str | None,
+        name: str | None,
+        level: ShareLevel | None = None,
+    ) -> RepoShare:
+        """An agent shares at its own level or below it (``level``), see hand_over_refusal."""
+        level = level or RepoShares.own_level(agent)
+        refusal = self.hand_over_refusal(self.services.graph.load(), agent, repo, level)
+        if refusal:
+            raise PermissionError(refusal)
+        return await self.shares.share(repo, level, form, ref, name, agent.id)  # type: ignore[arg-type]
+
+    def own_shares(
+        self,
+        agent: AgentNode,
+        repo: Repo,
+        name: str | None,
+        level: ShareLevel | None = None,
+    ) -> list[RepoShare]:
+        level = level or RepoShares.own_level(agent)
+        return [s for s in repo.shares if s.level == level and (name is None or s.name == name)]
+
+    async def share_from_bundle(self, entry: Any, level: str, target: str) -> Any:
+        """A bundle entry naming a repo, placed at a sharing level: the repo share there
+        (an existing one of the same name is kept). Returns the sharing entry."""
+        kind = {v: k for k, v in SHARING_LEVEL.items()}.get(level)
+        if kind is None:
+            raise GraphError("repos are shared inside one project, not at the shared level")
+        sharing = self.services.get("sharing")
+        _, project = sharing.resolve_target(level, target)
+        repo = next((r for r in self.list(project) if r.name == entry.repo), None)
+        if repo is None:
+            raise NotFound("no repo of that name in this project; skipped")
+        form = entry.as_ or "checkout"
+        name = entry.name or (f"{repo.name}.git" if form == "mirror" else repo.name)
+        for share in sharing.list(project):
+            if (share.level, share.target, share.name) == (level, target, name):
+                if share.source_kind == "repo":
+                    return share
+                raise GraphError(f"'{name}' is already shared at this level")
+        record = await self.shares.share(
+            repo, ShareLevel(kind=kind, id=target), form, entry.ref, name, None
+        )
+        return sharing.get(record.id)

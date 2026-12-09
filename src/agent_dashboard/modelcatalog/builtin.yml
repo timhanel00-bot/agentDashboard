@@ -1,0 +1,47 @@
+# Built-in model catalogue (PLAN.md 11.11). Only entries checked on this machine; anything
+# else comes from ~/.config/agentDashboard/models.yml or from what live sessions report.
+# The UI always adds "CLI default" and "Other..." (free text) to the model list.
+#
+# vendors.<agent CLI>:
+#   name: display name
+#   default_efforts: effort stages offered while the model is the CLI default
+#   models: [{id, label, efforts: [stage ids]}]; an effort entry may be {id, label}
+vendors:
+  claude:
+    name: Claude Code
+    # Effort levels of the Claude Agent SDK (EffortLevel in sdk.d.ts) and of `claude --help`
+    # (--effort low, medium, high, xhigh, max). Which levels a model takes the CLI decides;
+    # the adapter skips one the model lacks, and the first start reports the real ones.
+    default_efforts: [low, medium, high, xhigh, max]
+    # Aliases for the latest model of a family: `claude --help` names fable, opus and sonnet,
+    # claude-agent-acp 0.110 (session-model.js MODEL_FAMILY_ALIASES) also haiku. No concrete
+    # model ids: neither source names one, live sessions add them.
+    models:
+      - {id: fable, label: Fable (latest), efforts: [low, medium, high, xhigh, max]}
+      - {id: opus, label: Opus (latest), efforts: [low, medium, high, xhigh, max]}
+      - {id: sonnet, label: Sonnet (latest), efforts: [low, medium, high, xhigh, max]}
+      - {id: haiku, label: Haiku (latest), efforts: [low, medium, high, xhigh, max]}
+  claude-api:
+    name: Claude API
+    models:
+      - {id: fable, label: Fable (latest)}
+      - {id: opus, label: Opus (latest)}
+      - {id: sonnet, label: Sonnet (latest)}
+      - {id: haiku, label: Haiku (latest)}
+  codex:
+    name: Codex
+    # The models the host's Codex CLI 0.172.0 lists in its picker (~/.codex/models_cache.json,
+    # visibility "list", fetched 2026-11-30) with their supported reasoning levels. The Codex
+    # in a terok container may list others; its first start corrects this list.
+    default_efforts: []
+    models:
+      - {id: gpt-6.2-sol, label: GPT-6.2-Sol, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-6.2-astra, label: GPT-6.2-Astra, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-6.1-terra, label: GPT-6.1 Terra, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-6.1-sol, label: GPT-6.1-Sol, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-6-astra, label: GPT-6-Astra, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-6-sol, label: GPT-6-Sol, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-6-luna, label: GPT-6-Luna, efforts: [low, medium, high, xhigh, max]}
+      - {id: gpt-5.6-sol, label: GPT-5.6-Sol, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-5.6-terra, label: GPT-5.6-Terra, efforts: [low, medium, high, xhigh, max, ultra]}
+      - {id: gpt-5.6-luna, label: GPT-5.6-Luna, efforts: [low, medium, high, xhigh, max]}

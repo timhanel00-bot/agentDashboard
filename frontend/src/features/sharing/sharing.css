@@ -1,0 +1,71 @@
+.sh-muted {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+.sh-path {
+  font-family: var(--font-mono, monospace);
+  word-break: break-all;
+}
+.sh-list,
+.sh-entries {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sh-entries {
+  gap: 2px;
+  font-size: var(--font-size-xs);
+}
+.sh-row {
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sh-spacer {
+  flex: 1;
+}
+.sh-entry {
+  display: grid;
+  grid-template-columns: 1fr auto auto 9rem auto;
+  gap: var(--space-1);
+  align-items: center;
+}
+.sh-warning {
+  padding: var(--space-2);
+  border: 1px solid var(--color-warning, var(--color-border));
+  border-radius: var(--radius-md);
+}
+.sh-summary p {
+  margin: 0 0 var(--space-1);
+}
+.sh-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.sh-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--color-accent);
+  cursor: pointer;
+  text-decoration: underline;
+  font: inherit;
+}
+.sh-bundle-ticks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ad-node--share-over,
+.ad-canvas--share-over {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 2px;
+}

@@ -1,0 +1,37 @@
+/* ResizeHandle: a 7px hit area over the panel border, with a visible line on hover, focus, drag. */
+.ad-resize-handle {
+  position: relative;
+  z-index: 6;
+  flex: none;
+  align-self: stretch;
+  width: 7px;
+  margin: 0 -3px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+.ad-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 3px;
+  border-radius: 2px;
+  background: transparent;
+  transition: background-color 0.12s;
+}
+.ad-resize-handle:hover::after {
+  background: var(--color-border-strong);
+}
+.ad-resize-handle:focus-visible::after,
+.ad-resize-handle--active::after,
+.ad-resize-handle--active:hover::after {
+  background: var(--color-accent);
+}
+/* While dragging: the col-resize cursor everywhere and no text selection. */
+body.ad-resizing,
+body.ad-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}

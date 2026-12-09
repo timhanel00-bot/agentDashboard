@@ -1,0 +1,187 @@
+/*
+ * Design tokens. Use these variables in every feature; never hard-code colours or spacing.
+ * Light is the default; dark applies with [data-theme='dark'] on <html> (the shell sets it from
+ * the user's choice or prefers-color-scheme).
+ */
+:root {
+  --font-sans: 'Inter', 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-lg: 15px;
+  --font-size-xl: 18px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.06), 0 1px 1px rgb(16 24 40 / 0.04);
+  --shadow-md: 0 6px 18px -4px rgb(16 24 40 / 0.14), 0 2px 4px rgb(16 24 40 / 0.05);
+  --shadow-lg: 0 20px 48px -12px rgb(16 24 40 / 0.3);
+
+  --transition: 140ms cubic-bezier(0.2, 0, 0, 1);
+
+  --palette-width: clamp(208px, 15vw, 260px);
+  --inspector-width: clamp(340px, 24vw, 440px);
+  --drawer-width: clamp(480px, 34vw, 640px);
+  --header-height: 48px;
+
+  /* Surfaces and text */
+  --color-bg: #f4f5f8;
+  --color-surface: #ffffff;
+  --color-surface-2: #f3f4f7;
+  --color-surface-3: #e7e9ee;
+  --color-border: #e1e4ea;
+  --color-border-strong: #c3c8d2;
+  --color-text: #161a22;
+  --color-text-muted: #545d6c;
+  --color-text-faint: #8b93a1;
+  --color-overlay: rgb(15 18 26 / 0.42);
+  --color-canvas: #f7f8fa;
+
+  /* Accent and semantic colours */
+  --color-accent: #4c5bd4;
+  --color-accent-hover: #3f4cb8;
+  --color-accent-soft: #eceefe;
+  --color-accent-text: #ffffff;
+  --color-on-accent: #ffffff;
+  --color-on-warning: #ffffff;
+  --color-focus-ring: rgb(76 91 212 / 0.22);
+  --color-danger: #c92a2a;
+  --color-danger-soft: #ffe3e3;
+  --color-warning: #d9480f;
+  --color-warning-soft: #fff0e0;
+  --color-success: #2b8a3e;
+  --color-success-soft: #e3f7e8;
+
+  /* Agent states (used by StateBadge and node rendering) */
+  --state-created: #8a929c;
+  --state-starting: #4dabf7;
+  --state-idle: #2b8a3e;
+  --state-working: #3b5bdb;
+  --state-waiting: #e8a200;
+  --state-blocked: #d9480f;
+  --state-stopped: #8a929c;
+  --state-error: #c92a2a;
+
+  /* Graph */
+  --graph-node-bg: var(--color-surface);
+  --graph-node-border: var(--color-border);
+  --graph-group-bg: rgb(76 91 212 / 0.045);
+  --graph-group-border: rgb(76 91 212 / 0.38);
+  --graph-group-strong: #4c5bd4;
+  --graph-edge: #9099a8;
+  --graph-edge-dynamic: #a33ec2;
+  --graph-port: #e07800;
+  --graph-port-soft: rgb(224 120 0 / 0.14);
+  --graph-drop: #0c8f7a;
+  --graph-drop-ring: rgb(12 143 122 / 0.22);
+  --graph-grid: #d3d7df;
+  --graph-minimap-mask: rgb(240 242 246 / 0.7);
+
+  /* Preset colours by name (preset.yml `colour`); unknown names fall back to the CSS colour. */
+  --preset-violet: #7c4ddb;
+  --preset-purple: #9333c9;
+  --preset-indigo: #4c5bd4;
+  --preset-blue: #2f6fdb;
+  --preset-sky: #0b8bc4;
+  --preset-cyan: #0a93a6;
+  --preset-teal: #0c8f7a;
+  --preset-green: #2f9142;
+  --preset-emerald: #10915e;
+  --preset-lime: #5f8f12;
+  --preset-yellow: #b38600;
+  --preset-amber: #c77800;
+  --preset-orange: #d9620f;
+  --preset-red: #d23a3a;
+  --preset-rose: #d43b6a;
+  --preset-pink: #c93fa0;
+  --preset-slate: #5b6678;
+  --preset-gray: #6b7280;
+
+  color-scheme: light;
+}
+
+[data-theme='dark'] {
+  --color-bg: #0f1115;
+  --color-surface: #171a20;
+  --color-surface-2: #1e222a;
+  --color-surface-3: #282d37;
+  --color-border: #2a2f39;
+  --color-border-strong: #424955;
+  --color-canvas: #12141a;
+  --color-text: #e6e9ee;
+  --color-text-muted: #a3abb6;
+  --color-text-faint: #737c88;
+  --color-overlay: rgb(0 0 0 / 0.55);
+
+  --color-accent: #8190ff;
+  --color-accent-hover: #99a5ff;
+  --color-accent-soft: #23284a;
+  --color-accent-text: #0d1020;
+  --color-on-accent: #0d1020;
+  --color-on-warning: #1a1206;
+  --color-focus-ring: rgb(129 144 255 / 0.3);
+  --color-danger: #ff6b6b;
+  --color-danger-soft: #3b1f22;
+  --color-warning: #ffa94d;
+  --color-warning-soft: #3a2a17;
+  --color-success: #51cf66;
+  --color-success-soft: #1d3324;
+
+  --state-created: #737c88;
+  --state-starting: #74c0fc;
+  --state-idle: #51cf66;
+  --state-working: #6d8bff;
+  --state-waiting: #ffd43b;
+  --state-blocked: #ffa94d;
+  --state-stopped: #737c88;
+  --state-error: #ff6b6b;
+
+  --graph-node-bg: var(--color-surface);
+  --graph-node-border: var(--color-border-strong);
+  --graph-group-bg: rgb(129 144 255 / 0.06);
+  --graph-group-border: rgb(129 144 255 / 0.42);
+  --graph-group-strong: #a3adff;
+  --graph-edge: #6b7383;
+  --graph-edge-dynamic: #d283ef;
+  --graph-port: #ffa63d;
+  --graph-port-soft: rgb(255 166 61 / 0.16);
+  --graph-drop: #2cc9ae;
+  --graph-drop-ring: rgb(44 201 174 / 0.25);
+  --graph-grid: #2a2f39;
+  --graph-minimap-mask: rgb(10 12 16 / 0.65);
+
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 16px rgb(0 0 0 / 0.45);
+  --shadow-lg: 0 12px 40px rgb(0 0 0 / 0.6);
+
+  --preset-violet: #a98bff;
+  --preset-purple: #c77dff;
+  --preset-indigo: #8190ff;
+  --preset-blue: #6fa3ff;
+  --preset-sky: #4cc3f5;
+  --preset-cyan: #3fd0e0;
+  --preset-teal: #2cc9ae;
+  --preset-green: #5bd174;
+  --preset-emerald: #3ddc97;
+  --preset-lime: #a3d64a;
+  --preset-yellow: #f0c63e;
+  --preset-amber: #ffb547;
+  --preset-orange: #ff9150;
+  --preset-red: #ff6b6b;
+  --preset-rose: #ff7a9e;
+  --preset-pink: #f17ccf;
+  --preset-slate: #9aa6b8;
+  --preset-gray: #a0a7b3;
+
+  color-scheme: dark;
+}

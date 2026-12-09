@@ -1,0 +1,60 @@
+# A Slurm cluster with Apptainer, a second factor at login and multi-job support (computeMCP
+# 0.2.0): one shared job plus private jobs per client. The dashboard gives every agent's
+# client one private job (job_limits) on such a target.
+#
+# Blocker for multi-job: the gateway's durable state root (COMPUTEMCP_STATE_DIR) must be at
+# the same absolute path on the gateway host and on the cluster's login and compute nodes.
+# docs/compute-bridge.md lists the ways to get there.
+[targets.rosi]
+ssh_targets = ["rosi"]
+user = "REPLACE_SSH_USER"
+client_key = "~/.ssh/computemcp_container"
+host_key_sha256 = "SHA256:REPLACE_WITH_THE_HOST_KEY_FINGERPRINT"
+host_key_algorithms = ["ssh-ed25519"]
+# Never connects on its own: the dashboard's Bridge fold-out asks for the one-time code.
+interactive_auth = true
+sharing = "exclusive"
+provision_timeout = 960.0
+
+[targets.rosi.bundle]
+source = "computemcp-slurm"
+# Must live on storage that login and compute nodes see.
+deploy-dir = "/REPLACE/shared/dir/computemcp/bundle"
+provision-env = ["export PATH=/REPLACE/apptainer/bin:$PATH"]
+
+[targets.rosi.node]
+cpus = 24
+gpus = 4
+memory = "378000M"
+
+[targets.rosi.allocation]
+single-node = "gpu-proportional"
+multi-node = "exclusive"
+max-nodes = 2
+
+[targets.rosi.slurm.sbatch]
+partition = "REPLACE_PARTITION"
+account = "REPLACE_ACCOUNT"
+time = "01:00:00"
+ntasks-per-node = 1
+
+[targets.rosi.slurm.sbatch-map]
+nodes = "nodes"
+gpus-per-node = "gres"
+cpus-per-node = "cpus-per-task"
+exclusive = "exclusive"
+
+[targets.rosi.slurm.srun]
+ntasks-per-node = 1
+cpu-bind = "none"
+
+[targets.rosi.slurm.srun-map]
+nodes = "nodes"
+cpus-per-node = "cpus-per-task"
+
+[targets.rosi.container]
+runtime = "apptainer"
+storage-root = "/REPLACE/shared/dir/computemcp"
+image = "docker://ubuntu:24.04"
+gpus = ["nvidia"]
+sandbox = true

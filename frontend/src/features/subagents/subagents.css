@@ -1,0 +1,53 @@
+/* Subagent cards on the canvas (smaller, dashed, no handle) and the subagent view. */
+.ad-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1, 4px);
+  box-sizing: border-box;
+  width: 188px;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px dashed var(--color-border-strong);
+  border-left: 3px solid var(--state-working);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ad-sub--waiting { border-left-color: var(--state-waiting); }
+.ad-sub--finished { border-left-color: var(--state-idle); opacity: 0.75; }
+.ad-sub--failed { border-left-color: var(--state-error); opacity: 0.8; }
+.ad-sub__icon { flex: none; color: var(--color-text-muted); }
+.ad-sub__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-sub__state { flex: none; font-size: 10px; color: var(--color-text-muted); }
+.ad-sub__state--waiting { color: var(--state-waiting); font-weight: 600; }
+.ad-sub__state--failed { color: var(--state-error); }
+.ad-sub__anchor { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
+.ad-sub-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px dashed var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.react-flow__edge.ad-sub-link path { stroke: var(--color-text-muted); stroke-dasharray: 3 3; stroke-width: 1; }
+
+.ad-subview { display: flex; flex-direction: column; gap: var(--space-2, 8px); height: 100%; padding: var(--space-3, 12px); box-sizing: border-box; }
+.ad-subview__head { display: flex; align-items: center; gap: var(--space-2, 8px); }
+.ad-subview__titles { flex: 1; min-width: 0; }
+.ad-subview__titles h2 { margin: 0; font-size: 16px; }
+.ad-subview__prompt pre { white-space: pre-wrap; margin: 4px 0 0; font-size: 12px; }
+.ad-subview__log { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--space-2, 8px); }
+.ad-subview__compose { display: flex; flex-direction: column; gap: var(--space-1, 4px); border-top: 1px solid var(--color-border); padding-top: var(--space-2, 8px); }
+.ad-subview__note { margin: 0; font-size: 12px; color: var(--color-text-muted); }
+.ad-subview__relays { list-style: none; margin: 0; padding: 0; font-size: 12px; }
+.ad-subview__relay { display: flex; justify-content: space-between; gap: 8px; }
+.ad-subview__relay-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ad-link { background: none; border: 0; padding: 0; color: var(--color-accent-text); cursor: pointer; font: inherit; text-decoration: underline; }
