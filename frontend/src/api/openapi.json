@@ -1492,6 +1492,11 @@
             "title": "Config",
             "type": "string"
           },
+          "container_key": {
+            "default": "",
+            "title": "Container Key",
+            "type": "string"
+          },
           "detail": {
             "default": "",
             "title": "Detail",
@@ -1506,6 +1511,18 @@
             "default": false,
             "title": "Kit",
             "type": "boolean"
+          },
+          "setup_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setup Paths",
+            "type": "array"
+          },
+          "ssh_config": {
+            "default": "",
+            "title": "Ssh Config",
+            "type": "string"
           },
           "targets": {
             "items": {
@@ -1527,7 +1544,10 @@
           "config",
           "version",
           "kit",
-          "targets"
+          "targets",
+          "ssh_config",
+          "container_key",
+          "setup_paths"
         ],
         "title": "BridgeTargets",
         "type": "object"
@@ -3446,6 +3466,50 @@
         "title": "LocalCandidate",
         "type": "object"
       },
+      "ManualHost": {
+        "description": "An SSH host typed into the dashboard. Deliberately not free SSH options: these fields can\nneither run a command nor open a port.",
+        "properties": {
+          "hostname": {
+            "maxLength": 253,
+            "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9._-]*|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})$",
+            "title": "Hostname",
+            "type": "string"
+          },
+          "identity_file": {
+            "default": "",
+            "maxLength": 500,
+            "pattern": "^$|^~?/[\\w .@+/-]+$",
+            "title": "Identity File",
+            "type": "string"
+          },
+          "port": {
+            "default": 22,
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "proxy_jump": {
+            "default": "",
+            "maxLength": 500,
+            "pattern": "^(?:(?:[A-Za-z0-9_][A-Za-z0-9_.+-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*(?::[0-9]{1,5})?(?:,(?:[A-Za-z0-9_][A-Za-z0-9_.+-]*@)?[A-Za-z0-9][A-Za-z0-9._-]*(?::[0-9]{1,5})?){0,4})?$",
+            "title": "Proxy Jump",
+            "type": "string"
+          },
+          "user": {
+            "default": "",
+            "maxLength": 64,
+            "pattern": "^(?:[A-Za-z0-9_][A-Za-z0-9_.+-]*)?$",
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostname"
+        ],
+        "title": "ManualHost",
+        "type": "object"
+      },
       "Message": {
         "properties": {
           "attachments": {
@@ -3683,6 +3747,93 @@
           "foreign"
         ],
         "title": "Network",
+        "type": "object"
+      },
+      "NewTarget": {
+        "description": "A compute target without a scheduler: the gateway logs in to the host (``ssh_host``, a\nname from the user's SSH configuration, or ``manual``) and builds its container there.\nSlurm targets are configured in the gateway's files.",
+        "properties": {
+          "container_key": {
+            "default": "",
+            "maxLength": 500,
+            "pattern": "^$|^~?/[\\w .@+/-]+$",
+            "title": "Container Key",
+            "type": "string"
+          },
+          "gpus": {
+            "items": {
+              "enum": [
+                "nvidia",
+                "amd",
+                "intel"
+              ],
+              "type": "string"
+            },
+            "title": "Gpus",
+            "type": "array"
+          },
+          "host_key_sha256": {
+            "default": "",
+            "pattern": "^(?:SHA256:[A-Za-z0-9+/]{43}=?)?$",
+            "title": "Host Key Sha256",
+            "type": "string"
+          },
+          "manual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManualHost"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "restart_gateway": {
+            "default": false,
+            "title": "Restart Gateway",
+            "type": "boolean"
+          },
+          "runtime": {
+            "default": "docker",
+            "enum": [
+              "docker",
+              "apptainer"
+            ],
+            "title": "Runtime",
+            "type": "string"
+          },
+          "second_factor": {
+            "default": false,
+            "title": "Second Factor",
+            "type": "boolean"
+          },
+          "ssh_host": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Host"
+          },
+          "storage": {
+            "default": "$HOME/computemcp",
+            "pattern": "^(/|~/|\\$HOME/)[A-Za-z0-9_./-]+$",
+            "title": "Storage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NewTarget",
         "type": "object"
       },
       "NodeEndpoint": {
@@ -6594,6 +6745,28 @@
         "title": "SkillUser",
         "type": "object"
       },
+      "SshHosts": {
+        "description": "``Host`` names of the user's SSH configuration, read because the user asked for it.",
+        "properties": {
+          "hosts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hosts",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "hosts"
+        ],
+        "title": "SshHosts",
+        "type": "object"
+      },
       "StackRequest": {
         "properties": {
           "group_name": {
@@ -8849,6 +9022,50 @@
         ]
       }
     },
+    "/api/bridge/setup": {
+      "post": {
+        "description": "Install, configure and start the computeMCP gateway on this host (once per host).",
+        "operationId": "set_up_gateway_api_bridge_setup_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeTargets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Set Up Gateway",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridge/ssh-hosts": {
+      "post": {
+        "description": "Read the ``Host`` names of the user's SSH configuration, once, because the user asked\nfor it. Nothing else of the file is returned, and nothing is stored.",
+        "operationId": "read_ssh_hosts_api_bridge_ssh_hosts_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshHosts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Ssh Hosts",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridge/targets": {
       "get": {
         "operationId": "bridge_targets_api_bridge_targets_get",
@@ -8887,6 +9104,89 @@
           }
         },
         "summary": "Bridge Targets",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "post": {
+        "description": "Add a compute target to the gateway's configuration. It connects when it is ticked. The\nfirst ``manual`` host answers 409 with ``needs_restart`` unless ``restart_gateway`` is set.",
+        "operationId": "add_bridge_target_api_bridge_targets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTarget"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeTargets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Bridge Target",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridge/targets/{target}": {
+      "delete": {
+        "description": "Revoke every agent's client for a target and take it out of the gateway's\nconfiguration.",
+        "operationId": "remove_bridge_target_api_bridge_targets__target__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "target",
+            "required": true,
+            "schema": {
+              "title": "Target",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeTargets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Bridge Target",
         "tags": [
           "bridge"
         ]

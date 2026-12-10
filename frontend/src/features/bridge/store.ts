@@ -7,6 +7,7 @@ import { onEvent } from '../../app/store';
 export type AgentBridge = Schemas['AgentBridge'];
 export type BridgeTargets = Schemas['BridgeTargets'];
 export type TargetState = Schemas['TargetState'];
+export type NewTarget = Schemas['NewTarget'];
 
 interface BridgeStore {
   byAgent: Record<string, AgentBridge>;
@@ -74,6 +75,39 @@ export async function submitFactor(agentId: string, target: string, factor: stri
     }),
   );
   useBridge.getState().set(status);
+}
+
+/** Install, configure and start the computeMCP gateway on this host (once per host). */
+export async function setUpGateway(): Promise<void> {
+  const targets = await unwrap(api.POST('/api/bridge/setup'));
+  useBridge.setState({ targets });
+}
+
+/**
+ * Add a compute target to the gateway; it connects when it is ticked for an agent. Returns
+ * `needsRestart` when the gateway must restart first (confirm, then call with `restart_gateway`).
+ */
+export async function addTarget(target: NewTarget): Promise<{ needsRestart: boolean }> {
+  try {
+    const targets = await unwrap(api.POST('/api/bridge/targets', { body: target }));
+    useBridge.setState({ targets });
+    return { needsRestart: false };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409 && e.message.includes('"needs_restart":true')) {
+      return { needsRestart: true };
+    }
+    throw e;
+  }
+}
+
+export async function removeTarget(target: string): Promise<void> {
+  const targets = await unwrap(api.DELETE('/api/bridge/targets/{target}', { params: { path: { target } } }));
+  useBridge.setState({ targets });
+}
+
+/** Host names of the user's SSH configuration. The dashboard reads the file only for this call. */
+export async function readSshHosts(): Promise<string[]> {
+  return (await unwrap(api.POST('/api/bridge/ssh-hosts'))).hosts;
 }
 
 export type ProjectBridgeResult = Schemas['ProjectBridgeResult'];

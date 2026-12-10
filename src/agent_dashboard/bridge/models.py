@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from agent_dashboard.domain.base import DomainModel
 
@@ -59,6 +59,72 @@ class BridgeTargets(DomainModel):
     # The client kit mounted into tasks is built.
     kit: bool = False
     targets: list[str] = Field(default_factory=list)
+    # Files on this host, shown before anything is read or written: the user's SSH
+    # configuration as the gateway uses it, the proposed key for target containers, and what
+    # the set-up creates.
+    ssh_config: str = ""
+    container_key: str = ""
+    setup_paths: list[str] = Field(default_factory=list)
+
+
+class SshHosts(DomainModel):
+    """``Host`` names of the user's SSH configuration, read because the user asked for it."""
+
+    path: str
+    hosts: list[str] = Field(default_factory=list)
+
+
+# A host in an SSH block: no spaces, options, patterns, %-tokens or variables.
+_HOST = r"(?:[A-Za-z0-9][A-Za-z0-9._-]*|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})"
+_USER = r"[A-Za-z0-9_][A-Za-z0-9_.+-]*"
+_JUMP = rf"(?:{_USER}@)?[A-Za-z0-9][A-Za-z0-9._-]*(?::[0-9]{{1,5}})?"
+# A local file: absolute or below the home directory, without characters ssh would expand.
+_LOCAL_FILE = r"^~?/[\w .@+/-]+$"
+
+
+class ManualHost(DomainModel):
+    """An SSH host typed into the dashboard. Deliberately not free SSH options: these fields can
+    neither run a command nor open a port."""
+
+    hostname: str = Field(max_length=253, pattern=rf"^{_HOST}$")
+    port: int = Field(default=22, ge=1, le=65535)
+    user: str = Field(default="", max_length=64, pattern=rf"^(?:{_USER})?$")
+    # The user's private key for the login, by path; the dashboard never opens it.
+    identity_file: str = Field(default="", max_length=500, pattern=rf"^$|{_LOCAL_FILE}")
+    proxy_jump: str = Field(
+        default="", max_length=500, pattern=rf"^(?:{_JUMP}(?:,{_JUMP}){{0,4}})?$"
+    )
+
+
+class NewTarget(DomainModel):
+    """A compute target without a scheduler: the gateway logs in to the host (``ssh_host``, a
+    name from the user's SSH configuration, or ``manual``) and builds its container there.
+    Slurm targets are configured in the gateway's files."""
+
+    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
+    ssh_host: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$")
+    manual: ManualHost | None = None
+    # The host's key. The gateway (0.2.0) does not look into known_hosts: without this it logs
+    # in whatever key the host shows, so a manual host must have one.
+    host_key_sha256: str = Field(default="", pattern=r"^(?:SHA256:[A-Za-z0-9+/]{43}=?)?$")
+    runtime: Literal["docker", "apptainer"] = "docker"
+    gpus: list[Literal["nvidia", "amd", "intel"]] = Field(default_factory=list)
+    # Remote directory for the container's files; $HOME is expanded on the target.
+    storage: str = Field(default="$HOME/computemcp", pattern=r"^(/|~/|\$HOME/)[A-Za-z0-9_./-]+$")
+    second_factor: bool = False
+    # The gateway's key for the container it builds ('' = the proposed path); created when it
+    # does not exist.
+    container_key: str = Field(default="", max_length=500, pattern=rf"^$|{_LOCAL_FILE}")
+    # The user agreed to restart the gateway, which the first manual host needs.
+    restart_gateway: bool = False
+
+    @model_validator(mode="after")
+    def _one_host(self) -> NewTarget:
+        if (self.ssh_host is None) == (self.manual is None):
+            raise ValueError("give either ssh_host or manual")
+        if self.manual is not None and not self.host_key_sha256:
+            raise ValueError("a host entered by hand needs its host key fingerprint")
+        return self
 
 
 class TargetState(DomainModel):

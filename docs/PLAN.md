@@ -499,6 +499,17 @@ on the dashboard's host; it replaced terok-slurm-bridge (WP-E3). It only applies
 and is optional: without a gateway, or for another runtime, the panel says so. User guide and
 example gateway configs: `docs/compute-bridge.md`.
 
+- **Host set-up.** `POST /api/bridge/setup` (one confirmed click) installs the gateway once per
+  host: venv in `<state>/compute-gateway`, configuration through computeMCP's own bootstrap,
+  user service `agentdash-compute-gateway`. `POST /api/bridge/targets` adds a host without a
+  scheduler through computeMCP's add-target code, `DELETE /api/bridge/targets/{t}` removes one
+  everywhere. All are the user's steps; agents have no operation for them.
+- **SSH hosts.** `POST /api/bridge/ssh-hosts` reads the `Host` names of the user's SSH
+  configuration, only when asked. A host typed by hand is a fixed set of checked fields, never
+  free options (`ProxyCommand` and `Match exec` run commands, `RemoteForward` opens ports). It
+  goes into the gateway's own `ssh_config`, which includes the user's file for all other hosts.
+  Switching an existing gateway to that file needs one restart, which stops its containers, so
+  the endpoint answers 409 `needs_restart` until `restart_gateway` is set.
 - Targets are the gateway's `[targets.*]` (its `config.toml` with `include`s, read by the
   dashboard) that its `/v1/targets` also reports. One SSH route per target is shared by every
   agent.
