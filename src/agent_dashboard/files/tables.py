@@ -1,3 +1,5 @@
+from agent_dashboard.store.backup import PROJECT_NODES
+
 MIGRATIONS = [
     """
     CREATE TABLE embeds (
@@ -21,3 +23,9 @@ MIGRATIONS = [
     );
     """,
 ]
+
+BACKUP = {
+    "embeds": ("graph", f"target IN {PROJECT_NODES}"),
+    "embed_placements": ("graph", f"agent IN {PROJECT_NODES}"),
+    "uploads": None,  # not used for anything yet, removed after a day
+}

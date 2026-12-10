@@ -94,6 +94,8 @@ class Preset(DomainModel):
     capabilities: list[str]
     skills: list[str]
     bundles: list[str]
+    # preset.yml names no CLI, model or effort: new agents get the project's defaults.
+    default_cli: bool = False
     wake_interval_s: int
     wake_prompt: str
     coordinator: bool
@@ -138,6 +140,7 @@ def load_preset(directory: Path, source: Literal["builtin", "user"]) -> Preset:
         instructions=instructions,
         role_capabilities=role_capabilities,
         role_skills=role_skills,
+        default_cli=not data.model_fields_set & {"agent_cli", "model", "effort"},
         **data.model_dump(),
     )
 

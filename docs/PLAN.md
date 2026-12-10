@@ -1830,7 +1830,7 @@ every model call, so cost grows with context length × calls × agents. Four rul
   orchestrator, the plumber. Mid: coordinators, reviewer, RepoController, skill manager,
   reporter. Everything else, CI fix included, is a worker.
 - **Context cap**: every agent is compacted at a turn end once its reported context reaches
-  `Config.context_cap_tokens` (200 000), whatever its own auto-compaction settings say. The
+  the `autocompact_tokens` setting of its project (11.15; 200 000 by default), whatever its own auto-compaction settings say. The
   per-agent threshold still applies below that. Compaction stays at turn ends (section 5).
 - **Digests**: mid- and top-level agents get messages from their own rank or below at most once
   per 10 minutes (`DIGEST_INTERVAL_S`), batched into one nudge; the first after a quiet period
@@ -1846,3 +1846,29 @@ every model call, so cost grows with context length × calls × agents. Four rul
   `key: value` messages under 1 200 characters, files for long material, its rank, the digest
   and cap), the nudge preamble is shorter, and `anet send` prints a note for longer messages to
   agents.
+
+### 11.15 Dashboard-wide settings and backups (2026-12-10)
+
+**Settings** (`settings/`, `domain/settings.py`): one row of dashboard-wide values
+(`GET/PUT /api/settings`), falling back to `config.yml` until saved. A project stores only its
+overrides (`settings` in `POST`/`PATCH /api/projects`; null inherits), and its view carries
+`effective_settings`. Provider, model and effort are overridden together, since a model belongs to
+its provider. A preset that names any of the three keeps its own.
+
+**Backups** (`backup/`): `GET /api/backups`, `GET /api/backups/job`,
+`POST /api/backups/inspect|export|import`, `DELETE /api/backups/{name}`. Decisions:
+
+- Scope follows where it is started: the dashboard settings cover all projects, the project
+  settings all nodes of that project. Four sections can be chosen: graph and chats (on), prior
+  messages and workspaces (off).
+- Chats are only session ids. The conversation itself stays in the CLI's session files, which
+  the dashboard does not read (they share a mount with the sign-ins).
+- The file is a ZIP with one JSONL member per table and one tar member per directory, so links,
+  modes and times survive. Its manifest is written last.
+- Exports read through their own SQLite connection, so they see one state while agents work.
+- A restore first writes an automatic backup of what it replaces (always with the history, and
+  with workspaces when those are restored), holds the project's agents, replaces the rows in one
+  transaction and then the files. Workspaces are unpacked next to the old content and swapped in,
+  never following a link an agent planted (7.1).
+- Containers are not part of a backup. An agent that still has one keeps it; otherwise its next
+  start creates one and fills the workspace before the session opens.

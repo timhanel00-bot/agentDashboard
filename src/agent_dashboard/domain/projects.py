@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field
 
 from agent_dashboard.domain.base import DomainModel
+from agent_dashboard.domain.settings import Settings, SettingsOverrides
 
 BindingMode = Literal["provisioned", "adopted"]
 BindingStatus = Literal["none", "provisioning", "ready", "failed"]
@@ -41,6 +42,8 @@ class Project(DomainModel):
     # Bridge targets every new terok agent of the project starts with ticked, by any route
     # ("Open for new agents", PLAN.md 7.2, WP-E2).
     bridge_targets: list[str] = Field(default_factory=list)
+    # The project's own values for dashboard-wide settings; null ones are inherited.
+    settings: SettingsOverrides = Field(default_factory=SettingsOverrides)
 
 
 class ProjectView(Project):
@@ -48,6 +51,8 @@ class ProjectView(Project):
 
     # The runtime the project's new agents get (``runtime`` or the dashboard default).
     effective_runtime: str
+    # The dashboard-wide settings with the project's overrides applied.
+    effective_settings: Settings
     agents: int
     nodes: int
 
@@ -55,6 +60,8 @@ class ProjectView(Project):
 class ProjectCreate(DomainModel):
     name: str | None = None
     runtime: str | None = None
+    # Overrides to start with; by default the project inherits every dashboard-wide setting.
+    settings: SettingsOverrides = Field(default_factory=SettingsOverrides)
 
 
 class ProjectPatch(DomainModel):
@@ -63,6 +70,8 @@ class ProjectPatch(DomainModel):
     # "" resets to the dashboard default.
     runtime: str | None = None
     bridge_targets: list[str] | None = None
+    # Replaces all overrides.
+    settings: SettingsOverrides | None = None
 
 
 class ProjectOrder(DomainModel):

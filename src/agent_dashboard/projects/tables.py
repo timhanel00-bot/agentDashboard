@@ -7,3 +7,5 @@ MIGRATIONS = [
     );
     """,
 ]
+
+BACKUP = {"projects": ("graph", "id = :project")}

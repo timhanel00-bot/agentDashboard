@@ -1,18 +1,20 @@
 /**
  * Projects as tabs (PLAN.md 11.3): one dashboard each, like the tabs of a browser. Click a tab
  * to open it; click the open tab to rename it; drag tabs to reorder; the gear opens the
- * project's settings (runtime, terok project, delete); "+" opens a new, blank project.
+ * project's settings (runtime, terok project, delete); "+" asks for a name and opens a new, blank
+ * project.
  */
 import { Plus, Settings } from 'lucide-react';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api, unwrap } from '../api/client';
-import type { Project } from '../api/types';
+import type { Project, Schemas } from '../api/types';
+import { NewProjectDialog } from './NewProjectDialog';
 import { useDashboard } from './store';
 
 const TAB_MIME = 'application/x-agentdashboard-project';
 
-export async function createProject(): Promise<Project> {
-  const project = await unwrap(api.POST('/api/projects', { body: {} }));
+export async function createProject(body: Partial<Schemas['ProjectCreate']> = {}): Promise<Project> {
+  const project = await unwrap(api.POST('/api/projects', { body }));
   useDashboard.setState((s) => ({
     projects: [...s.projects.filter((p) => p.id !== project.id), project].sort((a, b) => a.order - b.order),
   }));
@@ -68,6 +70,7 @@ export function ProjectTabs() {
   const setProject = useDashboard((s) => s.setProject);
   const openView = useDashboard((s) => s.openView);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [dropBefore, setDropBefore] = useState<string | null>(null);
   return (
     <nav className="ad-ptabs" aria-label="projects">
@@ -135,12 +138,13 @@ export function ProjectTabs() {
             className="ad-ptabs__icon ad-ptabs__new"
             aria-label="New project"
             title="New project"
-            onClick={() => void createProject().catch(console.error)}
+            onClick={() => setCreating(true)}
           >
             <Plus size={14} /> New project
           </button>
         </div>
       </div>
+      {creating && <NewProjectDialog onClose={() => setCreating(false)} />}
     </nav>
   );
 }

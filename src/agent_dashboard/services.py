@@ -27,6 +27,7 @@ from agent_dashboard.graph.service import GraphService
 from agent_dashboard.projects.service import ProjectService
 from agent_dashboard.runtime import RuntimeRegistry
 from agent_dashboard.sessions.service import SessionService
+from agent_dashboard.settings.service import SettingsService
 from agent_dashboard.store import Store
 
 
@@ -39,6 +40,7 @@ class Services:
     runtimes: RuntimeRegistry
     sessions: SessionService
     projects: ProjectService
+    settings: SettingsService
     extras: dict[str, Any] = field(default_factory=dict)
 
     def provide(self, name: str, service: Any) -> None:
@@ -60,8 +62,9 @@ def build_services(config: Config) -> Services:
     bus = EventBus()
     graph = GraphService(store, bus)
     runtimes = RuntimeRegistry(default=config.default_runtime)
+    settings = SettingsService(store, bus, config)
     sessions = SessionService(store, bus, graph, runtimes)
-    projects = ProjectService(store, bus, graph, runtimes)
+    projects = ProjectService(store, bus, graph, runtimes, settings)
     projects.ensure_ready()  # the user is always in a project; older data moves into one
     sessions.projects = projects
     return Services(
@@ -72,6 +75,7 @@ def build_services(config: Config) -> Services:
         runtimes=runtimes,
         sessions=sessions,
         projects=projects,
+        settings=settings,
     )
 
 

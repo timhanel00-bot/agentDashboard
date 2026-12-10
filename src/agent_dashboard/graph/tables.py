@@ -18,3 +18,13 @@ MIGRATIONS = [
     );
     """,
 ]
+
+_CHANNEL = (
+    "json_extract(data, '$.project') = :project AND json_extract(data, '$.peer_project') IS NULL"
+)
+BACKUP = {
+    "nodes": ("graph", "json_extract(data, '$.project') = :project"),
+    # Cross-project channels are dynamic and short-lived; their other end is elsewhere.
+    "channels": ("graph", _CHANNEL),
+    "edges": ("graph", f"channel IN (SELECT id FROM channels WHERE {_CHANNEL})"),
+}

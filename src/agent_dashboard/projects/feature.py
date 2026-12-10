@@ -39,7 +39,7 @@ async def list_projects(services: ServicesDep) -> list[ProjectView]:
 @router.post("/api/projects", response_model=ProjectView, status_code=201)
 async def create_project(body: ProjectCreate, services: ServicesDep) -> ProjectView:
     """A new, blank dashboard with its own orchestrator."""
-    project = services.projects.create(body.name, body.runtime)
+    project = services.projects.create(body.name, body.runtime, body.settings)
     presets = services.extras.get("presets")
     if presets is not None:
         presets.ensure_orchestrator(project.id)
@@ -54,7 +54,11 @@ async def get_project(project_id: str, services: ServicesDep) -> ProjectView:
 @router.patch("/api/projects/{project_id}", response_model=ProjectView)
 async def patch_project(project_id: str, body: ProjectPatch, services: ServicesDep) -> ProjectView:
     project, _ = services.projects.update(
-        project_id, name=body.name, runtime=body.runtime, bridge_targets=body.bridge_targets
+        project_id,
+        name=body.name,
+        runtime=body.runtime,
+        bridge_targets=body.bridge_targets,
+        settings=body.settings,
     )
     if body.order is not None:
         ids = [p.id for p in services.projects.list() if p.id != project_id]

@@ -59,6 +59,11 @@ class PresetService:
         project = self.services.projects.resolve(project or None)
         runtime_name = runtime or preset.runtime or self.services.projects.runtime_for(project)
         self.services.runtimes.get(runtime_name)  # unknown runtime -> 400
+        cli = (
+            self.services.settings.agent_defaults(project, runtime_name)
+            if preset.default_cli
+            else preset.model_dump(include={"agent_cli", "model", "effort"})
+        )
         return AgentNode(
             id=new_id(),
             name=unique_name(state, name or preset.name, project),
@@ -69,10 +74,8 @@ class PresetService:
             role_instructions=preset.instructions.strip(),
             runtime=runtime_name,
             runtime_options={**preset.runtime_options, **(runtime_options or {})},
-            agent_cli=preset.agent_cli,
-            model=preset.model,
-            effort=preset.effort,
-            unrestricted=self.services.config.default_unrestricted,
+            **cli,
+            unrestricted=self.services.settings.for_project(project).unrestricted,
             options=AgentOptions(
                 wake_interval_s=preset.wake_interval_s,
                 wake_prompt=preset.wake_prompt,
