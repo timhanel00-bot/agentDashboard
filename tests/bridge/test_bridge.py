@@ -97,7 +97,7 @@ def test_not_installed_without_a_gateway(client):
     agent = create_agent(client)
     data = get(client, agent["id"])
     assert data["status"] == "not_installed"
-    assert "computeMCP" in data["detail"] and "allow_enrollment" in data["hint"]
+    assert "computeMCP" in data["detail"] and "once on this host" in data["hint"]
     info = client.get("/api/bridge/targets").json()
     assert info["available"] is False and info["targets"] == []
 

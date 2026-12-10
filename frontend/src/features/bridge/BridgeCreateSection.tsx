@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { AgentDraft } from '../../app/registry';
 import { useDashboard } from '../../app/store';
 import { Checkbox, ErrorText, Spinner, confirmAction } from '../../ui';
+import { GatewaySetupButton, ManageTargets } from './GatewaySetup';
 import { SETUP_CONFIRM_TEXT, setProjectBridge, useBridge } from './store';
 
 export function BridgeCreateSection({
@@ -32,7 +33,12 @@ export function BridgeCreateSection({
   if (error) return <ErrorText error={error} />;
   if (!targets) return <Spinner />;
   if (!targets.available || !targets.targets.length) {
-    return <div className="ad-bridge__note">{targets.detail || 'No bridge targets are configured.'}</div>;
+    return (
+      <div className="ad-bridge">
+        <div className="ad-bridge__note">{targets.detail || 'No bridge targets are configured.'}</div>
+        {targets.available ? <ManageTargets /> : <GatewaySetupButton />}
+      </div>
+    );
   }
   const terok = runtime === 'terok';
   const binding = project?.runtime_binding;

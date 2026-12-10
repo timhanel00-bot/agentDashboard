@@ -78,6 +78,9 @@ class ClientStore:
             (r for r in self._load().values() if r.agent == agent_id), key=lambda r: r.target
         )
 
+    def of_target(self, target: str) -> list[ClientRecord]:
+        return [r for r in self._load().values() if r.target == target]
+
     def put(self, record: ClientRecord) -> None:
         records = self._load()
         records[record.client_id] = record

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { Badge, Button, Checkbox, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
+import { GatewaySetupButton, ManageTargets } from './GatewaySetup';
 import {
   RECREATE_TEXT,
   SETUP_CONFIRM_TEXT,
@@ -75,6 +76,7 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
   return (
     <div className="ad-bridge" onPointerDown={(e) => e.stopPropagation()}>
       <Explanation status={status} />
+      {status.status === 'not_installed' && <GatewaySetupButton onDone={() => load(node.id)} />}
       {offerSetup && (
         <Button size="sm" disabled={busy !== null} onClick={() => void setUp()}>
           {status.project_bridge ? "Recreate this agent's container" : 'Set up the bridge for this project'}
@@ -106,6 +108,7 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
           {t.error && <pre className="ad-bridge__hint">{t.error}</pre>}
         </div>
       ))}
+      {status.status !== 'not_installed' && status.status !== 'not_terok' && <ManageTargets onDone={() => load(node.id)} />}
       <ErrorText error={error} />
       {status.status === 'ok' && <div className="ad-bridge__note">{status.restart_note}</div>}
       <Button size="sm" variant="ghost" onClick={() => load(node.id).catch(setError)}>

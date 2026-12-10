@@ -33,7 +33,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from agent_dashboard.bridge import mounts
+from agent_dashboard.bridge import mounts, ssh_config
 from agent_dashboard.bridge.clients import ClientRecord, ClientStore, client_id, revoke
 from agent_dashboard.bridge.gateway import (
     GatewayClient,
@@ -42,10 +42,13 @@ from agent_dashboard.bridge.gateway import (
     container_url,
     gateway_port,
 )
+from agent_dashboard.bridge.host_setup import HostSetup, RestartNeeded, SetupError
 from agent_dashboard.bridge.models import (
     AgentBridge,
     BridgeTargets,
+    NewTarget,
     ProjectBridgeResult,
+    SshHosts,
     TargetState,
 )
 from agent_dashboard.domain.graph import LIVE_STATES, AgentNode
@@ -59,6 +62,7 @@ log = logging.getLogger(__name__)
 POLL_S = 30.0
 UNAVAILABLE_HOLD = 3
 INFO_TTL_S = 30.0
+START_WAIT_S = 20.0  # a freshly started gateway answers within this time
 RECONNECT_S = 60.0  # a dropped route of a ticked target is reopened at most this often
 # Private Slurm jobs an agent's client may hold on a multi-job target.
 JOB_LIMIT = 1
@@ -103,6 +107,8 @@ class BridgeService:
         self.gateway: Any = GatewayClient()
         self.store = ClientStore(services.config.state_dir / "compute-clients.json")
         self.kit = mounts.kit_dir(services.config.state_dir)
+        self.host = HostSetup(services.config.state_dir)
+        self._host_lock = asyncio.Lock()
         self._info: tuple[float, BridgeTargets, dict[str, TargetConfig]] | None = None
         self._tracks: dict[str, AgentTrack] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -128,6 +134,9 @@ class BridgeService:
             gateway=self.gateway.url,
             config=str(files.config),
             kit=mounts.kit_ready(self.kit),
+            ssh_config=str(ssh_config.user_path(files)),
+            container_key=str(self.host.default_key(files)),
+            setup_paths=self.host.paths(files),
         )
         configs: dict[str, TargetConfig] = {}
         try:
@@ -155,6 +164,109 @@ class BridgeService:
             self._routes = await self.gateway.targets()
             self._routes_at = time.monotonic()
         return self._routes.get(target, {})
+
+    # ------------------------------------------------------------------ host setup
+
+    async def set_up_gateway(self) -> BridgeTargets:
+        """Install and start the gateway on this host, unless it already answers."""
+        async with self._host_lock:
+            info = await self.targets(refresh=True)
+            if info.available:
+                return info
+            try:
+                await asyncio.to_thread(self.host.install, self.gateway.files, gateway_port())
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"Setting up computeMCP: {exc}") from exc
+            info = await self._wait_ready()
+        await self._refresh_shown()
+        return info
+
+    async def _wait_ready(self) -> BridgeTargets:
+        """Wait for a gateway that was just (re)started."""
+        deadline = time.monotonic() + START_WAIT_S
+        while not (info := await self.targets(refresh=True)).available:
+            if time.monotonic() > deadline:
+                raise HTTPException(
+                    409,
+                    f"computeMCP was set up, but does not work yet: {info.detail} "
+                    "`journalctl --user -u 'agentdash-compute-gateway' -u "
+                    "'compute-mcp-gateway'` shows why.",
+                )
+            await asyncio.sleep(0.5)
+        return info
+
+    async def read_ssh_hosts(self) -> SshHosts:
+        path = ssh_config.user_path(self.gateway.files)
+        try:
+            hosts = await asyncio.to_thread(ssh_config.host_names, path)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(409, f"{path} cannot be read: {exc}") from exc
+        return SshHosts(path=str(path), hosts=hosts)
+
+    async def add_target(self, target: NewTarget) -> BridgeTargets:
+        async with self._host_lock:
+            try:
+                restarted = await asyncio.to_thread(
+                    self.host.add_target, self.gateway.files, target.model_dump()
+                )
+                if restarted:
+                    await self._wait_ready()
+                await self.gateway.reload()
+            except RestartNeeded:
+                raise HTTPException(
+                    409,
+                    {
+                        "message": "The first host entered by hand needs one restart of the "
+                        "computeMCP gateway.",
+                        "needs_restart": True,
+                    },
+                ) from None
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"Adding '{target.name}': {exc}") from exc
+            except GatewayError as exc:
+                raise HTTPException(
+                    409,
+                    f"'{target.name}' is saved, but the gateway did not reload: {exc.message}",
+                ) from exc
+            info = await self.targets(refresh=True)
+        await self._refresh_shown()
+        return info
+
+    async def remove_target(self, name: str) -> BridgeTargets:
+        """Untick the target everywhere, revoke its clients and remove it from the gateway."""
+        async with self._host_lock:
+            if name not in (await self.targets(refresh=True)).targets:
+                raise HTTPException(404, f"bridge target {name} is not configured")
+            try:
+                # First the step that may refuse; the gateway keeps the target until the reload.
+                await asyncio.to_thread(self.host.remove_target, self.gateway.files, name)
+                for agent in self.services.graph.agents():
+                    if name in agent.bridge_targets:
+                        self._set_wanted(agent.id, name, False)
+                for project in self.services.projects.list():
+                    if name in project.bridge_targets:
+                        left = [t for t in project.bridge_targets if t != name]
+                        self.services.projects.update(project.id, bridge_targets=left)
+                for record in self.store.of_target(name):
+                    await self._revoke(record)
+                await self.gateway.reload()
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"Removing '{name}': {exc}") from exc
+            except GatewayError as exc:
+                raise HTTPException(
+                    409, f"'{name}' is removed, but the gateway did not reload: {exc.message}"
+                ) from exc
+            info = await self.targets(refresh=True)
+        await self._refresh_shown()
+        return info
+
+    async def _refresh_shown(self) -> None:
+        """Re-read the agents whose panel was shown, so every open panel gets the change."""
+        for agent_id in list(self._tracks):
+            try:
+                await self.refresh(agent_id)
+            except Exception as exc:  # deleted meanwhile; the poll reports real trouble
+                log.warning("bridge refresh of %s failed: %s", agent_id, exc)
 
     # ------------------------------------------------------------------ status
 
@@ -757,13 +869,9 @@ async def container_has_kit(container: str) -> bool | None:
 
 def gateway_hint() -> str:
     return (
-        "Install computeMCP (https://github.com/psychocoderHPC-bot/computeMCP) on this host, "
-        "configure its targets (see docs/compute-bridge.md) and start it:\n"
-        "  pipx install <computeMCP checkout>\n"
-        "  computeMCP-gateway --bootstrap   # writes config.toml and operator.token\n"
-        "  systemctl --user enable --now compute-mcp-gateway\n"
-        "Set allow_enrollment = true under [server]: the dashboard enrolls one client per "
-        "ticked agent and target."
+        "The gateway is needed once on this host, not in every container: containers get their "
+        "client from the dashboard. Setting it up installs computeMCP in the dashboard's data "
+        "folder and starts it as a user service. An existing computeMCP configuration is kept."
     )
 
 

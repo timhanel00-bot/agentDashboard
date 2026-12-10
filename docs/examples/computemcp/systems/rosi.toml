@@ -8,7 +8,7 @@
 [targets.rosi]
 ssh_targets = ["rosi"]
 user = "REPLACE_SSH_USER"
-client_key = "~/.ssh/computemcp_container"
+client_key = "~/.config/computeMCP-gateway/container_key"
 host_key_sha256 = "SHA256:REPLACE_WITH_THE_HOST_KEY_FINGERPRINT"
 host_key_algorithms = ["ssh-ed25519"]
 # Never connects on its own: the dashboard's Bridge fold-out asks for the one-time code.
