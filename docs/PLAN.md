@@ -1552,8 +1552,10 @@ the same agent overwrites it (a rebase is normal); another agent's ref is never 
 null means any) that limits which presets an agent made from it may create with `tasks.spawn`
 (checked against the caller's preset, `ControlDenied` otherwise). CI fix reads CI and finds the
 causes, briefs one Worker per independent fix (logs folder, cause, rules, validation, hand-in),
-wires each Worker to the Reviewer with `channels.connect`, and publishes what the Reviewer
-approved. It never creates more CI fix agents.
+wires each Worker to the Reviewer with `channels.connect`, and hands the approved branches to the
+RepoController. It never publishes while it can reach one; a Reviewer connected to the
+RepoController hands them over itself. Only without a RepoController does it publish what the
+Reviewer approved. It never creates more CI fix agents.
 
 **Capability `repos.manage`.** A plain capability, valid for repos at the caller's level and
 below. The manager role does not bring it: publishing leaves the machine, so it is given on
