@@ -35,6 +35,17 @@ dashboard's host. computeMCP 0.2.0 or newer is required (multi-job Slurm targets
   second factor. The factor goes to the gateway for this one login and is not stored.
 - **Deleting** an agent revokes all its clients.
 
+## Which agents get a target
+
+| Level | Where | What it does |
+|---|---|---|
+| Dashboard | Dashboard settings → All projects | targets new agents start with |
+| Project | Project settings → Agents | the project's own choice instead; "none" is possible |
+| Agent | Bridge fold-out, or the agent's settings | what this agent really has |
+
+The first two are copied into an agent when it is created. Changing them never opens or closes a
+target for an agent that exists already; **Use the project's setting** does that for one agent.
+
 ## Set up the host
 
 The gateway is set up **once per host**. Containers never need an installation of their own: the
@@ -46,7 +57,8 @@ dashboard mounts the client into them.
    configuration with enrollment allowed to `~/.config/computeMCP-gateway/`, and starts the user
    service `agentdash-compute-gateway`. An existing configuration is used unchanged; an existing
    `compute-mcp-gateway` service is started instead.
-2. Click **Add or remove compute targets** and choose where the host comes from:
+2. In **Dashboard settings → Compute bridge** click **Add a compute target** and choose where
+   the host comes from:
    - **Host from my SSH configuration**: type the name you use with `ssh`. If you tick the box
      next to the file's path, the dashboard reads that file once and suggests its `Host` names.
    - **Enter a host by hand**: host name, port, user, login key path and jump host, plus the

@@ -10,6 +10,7 @@ const general: Settings = {
   agent_cli: 'claude',
   model: 'sonnet',
   effort: null,
+  bridge_targets: ['hal'],
 };
 
 function Harness({ onValue }: { onValue: (v: unknown) => void }) {
@@ -52,10 +53,17 @@ describe('settings', () => {
     fireEvent.blur(tokens);
     expect(onValue).toHaveBeenLastCalledWith(NO_OVERRIDES);
 
-    fireEvent.click(screen.getByRole('checkbox'));
+    const [provider, targets] = screen.getAllByRole('checkbox');
+    fireEvent.click(provider);
     expect(onValue).toHaveBeenLastCalledWith({ ...NO_OVERRIDES, agent_cli: 'claude', model: 'sonnet' });
-    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(provider);
     expect(onValue).toHaveBeenLastCalledWith(NO_OVERRIDES);
+
+    // The project starts from the dashboard's targets and can choose none at all.
+    fireEvent.click(targets);
+    expect(onValue).toHaveBeenLastCalledWith({ ...NO_OVERRIDES, bridge_targets: ['hal'] });
+    fireEvent.click(screen.getByLabelText('hal'));
+    expect(onValue).toHaveBeenLastCalledWith({ ...NO_OVERRIDES, bridge_targets: [] });
   });
 
   it('saves the general limit and refuses one that is too small', async () => {

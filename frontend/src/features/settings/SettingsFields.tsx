@@ -1,8 +1,9 @@
 /** Form fields of the dashboard-wide settings and of a project's overrides. */
 import { useEffect, useState } from 'react';
 import type { Schemas } from '../../api/types';
-import { Checkbox, Field, Select, TextInput } from '../../ui';
+import { Checkbox, Field, Select, TextInput, Stack } from '../../ui';
 import { useModelCatalogue, vendorOf } from '../models/catalogue';
+import { useBridge } from '../bridge/store';
 import { ModelPicker } from '../models/ModelPicker';
 
 export type Settings = Schemas['Settings-Output'];
@@ -14,6 +15,7 @@ export const NO_OVERRIDES: Overrides = {
   agent_cli: null,
   model: null,
   effort: null,
+  bridge_targets: null,
 };
 
 export const formatTokens = (tokens: number) => (tokens ? `${tokens.toLocaleString('en-US')} tokens` : 'off');
@@ -63,6 +65,32 @@ export function TokensField({
         />
       )}
     </Field>
+  );
+}
+
+/** The compute targets new agents start with. Names that are no longer configured stay visible while chosen. */
+export function TargetsField({ value, onChange }: { value: string[]; onChange: (value: string[]) => void }) {
+  const configured = useBridge((s) => s.targets?.targets);
+  const loadTargets = useBridge((s) => s.loadTargets);
+  useEffect(() => {
+    // Without a gateway there is nothing to choose; the Compute bridge section says why.
+    loadTargets().catch(() => undefined);
+  }, [loadTargets]);
+  const names = [...new Set([...(configured ?? []), ...value])].sort();
+  if (!names.length) return <span className="ad-muted">No compute targets are set up yet (Dashboard settings, Compute bridge).</span>;
+  return (
+    <div role="group" aria-label="Compute targets of new agents">
+      <Stack gap={1}>
+      {names.map((name) => (
+        <Checkbox
+          key={name}
+          label={name}
+          checked={value.includes(name)}
+          onChange={(on) => onChange(on ? [...value, name].sort() : value.filter((t) => t !== name))}
+        />
+      ))}
+      </Stack>
+    </div>
   );
 }
 
@@ -121,6 +149,14 @@ export function OverrideFields({
           value={{ agent_cli: value.agent_cli, model: value.model, effort: value.effort }}
           onChange={(choice) => onChange({ ...value, ...choice })}
         />
+      )}
+      <Checkbox
+        label={`New agents use the dashboard's compute targets (${general.bridge_targets.join(', ') || 'none'})`}
+        checked={value.bridge_targets === null}
+        onChange={(inherit) => onChange({ ...value, bridge_targets: inherit ? null : general.bridge_targets })}
+      />
+      {value.bridge_targets !== null && (
+        <TargetsField value={value.bridge_targets} onChange={(bridge_targets) => onChange({ ...value, bridge_targets })} />
       )}
     </>
   );

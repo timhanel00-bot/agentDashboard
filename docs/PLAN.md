@@ -548,10 +548,15 @@ example gateway configs: `docs/compute-bridge.md`.
   `recreate`; the panel's agent is restarted now when it runs. Adopted projects are never
   edited: the panel prints the two `project.yml` entries. Provisioning is detected from the
   container's mounts (`podman container inspect`).
-- "Open for new agents": `Project.bridge_targets` (project settings, next to the switch).
-  `POST /api/nodes` without `bridge_targets` gives a terok agent these; agents made by other
-  routes (a preset drop) get them through a `node.created` hook when they have none. The
-  create dialog shows them pre-ticked.
+- **Three levels.** `Settings.bridge_targets` (dashboard-wide) and
+  `SettingsOverrides.bridge_targets` (project; null inherits, an empty list means none) are the
+  targets new terok agents start with (11.15). `POST /api/nodes` without `bridge_targets` copies
+  them into the agent; agents made by other routes (a preset drop) get them through a
+  `node.created` hook when they have none. The create dialog shows them pre-ticked. From then on
+  only the agent's own `bridge_targets` counts (Bridge fold-out and the agent's settings); a
+  changed default never reaches existing agents. Stored projects' former `bridge_targets` field
+  becomes the override. An agent whose container lacks the client kit starts without the servers.
+- Targets of the host are added and removed in the dashboard settings ("Compute bridge").
 
 ### 7.3 Decisions made in WP-E
 

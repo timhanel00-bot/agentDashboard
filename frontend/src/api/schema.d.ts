@@ -4130,8 +4130,6 @@ export interface components {
         };
         /** ProjectPatch */
         ProjectPatch: {
-            /** Bridge Targets */
-            bridge_targets?: string[] | null;
             /** Name */
             name?: string | null;
             /** Order */
@@ -4152,8 +4150,6 @@ export interface components {
         ProjectView: {
             /** Agents */
             agents: number;
-            /** Bridge Targets */
-            bridge_targets: string[];
             /**
              * Created At
              * @default
@@ -4515,6 +4511,8 @@ export interface components {
              * @default 200000
              */
             autocompact_tokens?: number;
+            /** Bridge Targets */
+            bridge_targets?: string[];
             /** Effort */
             effort?: string | null;
             /** Model */
@@ -4537,6 +4535,8 @@ export interface components {
              * @default 200000
              */
             autocompact_tokens: number;
+            /** Bridge Targets */
+            bridge_targets: string[];
             /** Effort */
             effort: string | null;
             /** Model */
@@ -4557,6 +4557,8 @@ export interface components {
             agent_cli?: string | null;
             /** Autocompact Tokens */
             autocompact_tokens?: number | null;
+            /** Bridge Targets */
+            bridge_targets?: string[] | null;
             /** Effort */
             effort?: string | null;
             /** Model */
@@ -4574,6 +4576,8 @@ export interface components {
             agent_cli: string | null;
             /** Autocompact Tokens */
             autocompact_tokens: number | null;
+            /** Bridge Targets */
+            bridge_targets: string[] | null;
             /** Effort */
             effort: string | null;
             /** Model */

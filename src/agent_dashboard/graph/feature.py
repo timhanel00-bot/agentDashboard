@@ -87,7 +87,7 @@ async def create_node(body: NodeCreate, services: ServicesDep) -> AnyNode:
             fields |= services.settings.agent_defaults(fields["project"], fields["runtime"])
         if fields.get("bridge_targets") is None:
             fields["bridge_targets"] = (
-                list(services.projects.get(fields["project"]).bridge_targets)
+                services.settings.for_project(fields["project"]).bridge_targets
                 if fields["runtime"] == "terok"
                 else []
             )
@@ -225,7 +225,7 @@ async def paste_nodes(body: PasteRequest, services: ServicesDep) -> PasteResult:
         raise GraphError("the copied nodes belong to different projects")
     same_project = sources == {project}
     project_runtime = services.projects.runtime_for(project)
-    project_targets = list(services.projects.get(project).bridge_targets)
+    project_targets = services.settings.for_project(project).bridge_targets
 
     def agent_fields(src: AgentNode) -> dict:
         """Within its project a copy keeps the runtime; elsewhere it takes the project's."""

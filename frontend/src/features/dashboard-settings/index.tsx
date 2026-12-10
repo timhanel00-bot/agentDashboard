@@ -6,6 +6,7 @@ import { useDashboard } from '../../app/store';
 import { Button, ErrorText, Field, Section, Select, Stack, TextInput } from '../../ui';
 import { loadModels } from '../models/catalogue';
 import { BackupSection } from '../backup/BackupSection';
+import { HostBridge } from '../bridge/GatewaySetup';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { ClaudeApiSettings } from '../claude-api/ClaudeApiSettings';
 
@@ -174,6 +175,7 @@ export function DashboardSettings() {
   return (
     <Stack>
       <GeneralSettings />
+      <HostBridge />
       <Providers />
       <BackupSection />
     </Stack>

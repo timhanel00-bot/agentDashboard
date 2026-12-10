@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import type { AgentDraft } from '../../app/registry';
 import { useDashboard } from '../../app/store';
 import { Checkbox, ErrorText, Spinner, confirmAction } from '../../ui';
-import { GatewaySetupButton, ManageTargets } from './GatewaySetup';
+import { GatewaySetupButton, ManageLink } from './GatewaySetup';
 import { SETUP_CONFIRM_TEXT, setProjectBridge, useBridge } from './store';
 
 export function BridgeCreateSection({
@@ -23,9 +23,9 @@ export function BridgeCreateSection({
     loadTargets().catch(setError);
   }, [loadTargets]);
 
-  // The project's "Open for new agents" targets start ticked.
+  // The targets the project (or the dashboard) sets for new agents start ticked.
   useEffect(() => {
-    if (draft.bridge_targets == null && project) update({ bridge_targets: [...project.bridge_targets] });
+    if (draft.bridge_targets == null && project) update({ bridge_targets: [...project.effective_settings.bridge_targets] });
   }, [draft.bridge_targets, project, update]);
 
   const runtime = draft.runtime ?? project?.effective_runtime ?? runtimes.find((r) => r.default)?.name ?? null;
@@ -36,7 +36,7 @@ export function BridgeCreateSection({
     return (
       <div className="ad-bridge">
         <div className="ad-bridge__note">{targets.detail || 'No bridge targets are configured.'}</div>
-        {targets.available ? <ManageTargets /> : <GatewaySetupButton />}
+        {targets.available ? <ManageLink /> : <GatewaySetupButton />}
       </div>
     );
   }

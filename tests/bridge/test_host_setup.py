@@ -19,6 +19,7 @@ from agent_dashboard.bridge.host_setup import (
     SetupError,
 )
 from agent_dashboard.bridge.models import NewTarget
+from agent_dashboard.domain.settings import SettingsOverrides
 from agent_dashboard.testing import FakeComputeGateway, create_agent
 
 TARGET = NewTarget(name="gpu", ssh_host="gpu").model_dump()
@@ -255,7 +256,9 @@ def test_remove_target_endpoint_unticks_and_revokes(client, tmp_path):
     bridge.gateway = gateway = FakeComputeGateway(tmp_path / "gw")
     agent = create_agent(client)
     services.graph.update_agent(agent["id"], bridge_targets=["hal", "rosi"])
-    services.projects.update(agent["project"], bridge_targets=["hal"])
+    general = services.settings.general()
+    services.settings.save(general.model_copy(update={"bridge_targets": ["hal", "rosi"]}))
+    services.projects.update(agent["project"], settings=SettingsOverrides(bridge_targets=["hal"]))
     client_id = "agentdash-x-hal-1"
     bridge.store.put(ClientRecord(client_id, agent["id"], "hal", "t"))
     removed = []
@@ -264,7 +267,8 @@ def test_remove_target_endpoint_unticks_and_revokes(client, tmp_path):
     r = client.delete("/api/bridge/targets/hal")
     assert r.status_code == 200 and removed == ["hal"], r.text
     assert services.graph.get_agent(agent["id"]).bridge_targets == ["rosi"]
-    assert services.projects.get(agent["project"]).bridge_targets == []
+    assert services.settings.general().bridge_targets == ["rosi"]
+    assert services.projects.get(agent["project"]).settings.bridge_targets == []
     assert bridge.store.of_target("hal") == [] and ("close_sessions", client_id) in gateway.calls
 
 
