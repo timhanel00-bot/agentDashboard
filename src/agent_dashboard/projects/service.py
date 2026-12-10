@@ -179,7 +179,6 @@ class ProjectService:
         *,
         name: str | None = None,
         runtime: str | None = None,
-        bridge_targets: list[str] | None = None,
         settings: SettingsOverrides | None = None,
     ) -> tuple[Project, int]:
         """Rename, or change the runtime of a project. Returns the project and the number of
@@ -188,8 +187,6 @@ class ProjectService:
         kept = 0
         if name is not None:
             project.name = clean_name(name)
-        if bridge_targets is not None:
-            project.bridge_targets = sorted({t.strip() for t in bridge_targets if t.strip()})
         if settings is not None:
             project.settings = settings
         if runtime is not None:

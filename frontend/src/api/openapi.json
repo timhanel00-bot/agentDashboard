@@ -4626,20 +4626,6 @@
       },
       "ProjectPatch": {
         "properties": {
-          "bridge_targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bridge Targets"
-          },
           "name": {
             "anyOf": [
               {
@@ -4710,13 +4696,6 @@
             "title": "Agents",
             "type": "integer"
           },
-          "bridge_targets": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Bridge Targets",
-            "type": "array"
-          },
           "created_at": {
             "default": "",
             "title": "Created At",
@@ -4771,7 +4750,6 @@
           "runtime",
           "runtime_binding",
           "created_at",
-          "bridge_targets",
           "settings",
           "effective_runtime",
           "effective_settings",
@@ -5705,6 +5683,14 @@
             "title": "Autocompact Tokens",
             "type": "integer"
           },
+          "bridge_targets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Bridge Targets",
+            "type": "array"
+          },
           "effort": {
             "anyOf": [
               {
@@ -5751,6 +5737,14 @@
             "title": "Autocompact Tokens",
             "type": "integer"
           },
+          "bridge_targets": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Bridge Targets",
+            "type": "array"
+          },
           "effort": {
             "anyOf": [
               {
@@ -5784,7 +5778,8 @@
           "unrestricted",
           "agent_cli",
           "model",
-          "effort"
+          "effort",
+          "bridge_targets"
         ],
         "title": "Settings",
         "type": "object"
@@ -5816,6 +5811,21 @@
               }
             ],
             "title": "Autocompact Tokens"
+          },
+          "bridge_targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bridge Targets"
           },
           "effort": {
             "anyOf": [
@@ -5882,6 +5892,21 @@
             ],
             "title": "Autocompact Tokens"
           },
+          "bridge_targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bridge Targets"
+          },
           "effort": {
             "anyOf": [
               {
@@ -5921,7 +5946,8 @@
           "unrestricted",
           "agent_cli",
           "model",
-          "effort"
+          "effort",
+          "bridge_targets"
         ],
         "title": "SettingsOverrides",
         "type": "object"

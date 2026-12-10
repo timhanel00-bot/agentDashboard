@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentNode } from '../../api/types';
 import { ConfirmHost } from '../../ui';
+import { useDashboard } from '../../app/store';
 import { BridgeFoldout } from './BridgeFoldout';
+import { HostBridge } from './GatewaySetup';
 import { stateLabel, useBridge, type AgentBridge, type TargetState } from './store';
 
 const node = { id: 'a1', kind: 'agent', name: 'w' } as AgentNode;
@@ -87,7 +89,6 @@ describe('BridgeFoldout', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(status({ status: 'not_installed', detail: 'No gateway.', targets: [] }))));
     render(<BridgeFoldout node={node} />);
     expect(await screen.findByText('Set up computeMCP on this host')).toBeTruthy();
-    expect(screen.queryByText('Add or remove compute targets')).toBeNull();
   });
 
   describe('compute targets', () => {
@@ -109,16 +110,16 @@ describe('BridgeFoldout', () => {
             const custom = answer(req, sent.length);
             if (custom) return custom;
           }
-          return json(path.startsWith('/api/bridge/targets') ? info : status({ status: 'no_targets', targets: [] }));
+          return json(info);
         }),
       );
       render(
         <>
-          <BridgeFoldout node={node} />
+          <HostBridge />
           <ConfirmHost />
         </>,
       );
-      fireEvent.click(await screen.findByText('Add or remove compute targets'));
+      fireEvent.click(await screen.findByText('Add a compute target'));
       await screen.findByLabelText('SSH host');
       return sent;
     }
@@ -158,6 +159,39 @@ describe('BridgeFoldout', () => {
       fireEvent.click(await screen.findByText('Remove target'));
       await waitFor(() => expect(sent.map((s) => s.what)).toEqual(['DELETE /api/bridge/targets/hal']));
     });
+  });
+
+  it("takes the project's targets over only when asked to", async () => {
+    const own = { ...node, project: 'proj' } as AgentNode;
+    const project = { id: 'proj', effective_settings: { bridge_targets: ['hal'] } };
+    useDashboard.setState({ projects: [project] as never });
+    const calls: string[] = [];
+    const ticked = new Set(['rosi']);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (req: Request) => {
+        const [, name, action] = new URL(req.url).pathname.match(/bridge\/(\w+)\/(open|close)$/) ?? [];
+        if (name) {
+          calls.push(`${action} ${name}`);
+          if (action === 'open') ticked.add(name);
+          else ticked.delete(name);
+        }
+        return json(status({ targets: ['hal', 'rosi'].map((n) => target({ name: n, wanted: ticked.has(n) })) }));
+      }),
+    );
+    render(
+      <>
+        <BridgeFoldout node={own} />
+        <ConfirmHost />
+      </>,
+    );
+    fireEvent.click(await screen.findByText("Use the project's setting"));
+    await screen.findByText(/Closes rosi/);
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByText('Change this agent'));
+    await waitFor(() => expect(calls).toEqual(['close rosi', 'open hal']));
+    await waitFor(() => expect(screen.queryByText("Use the project's setting")).toBeNull());
+    useDashboard.setState({ projects: [] });
   });
 
   it('opens a target when ticked', async () => {

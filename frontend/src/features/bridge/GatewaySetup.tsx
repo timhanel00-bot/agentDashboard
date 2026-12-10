@@ -1,6 +1,7 @@
 /** Host-wide computeMCP steps: set up the gateway with one click, add a compute target. */
 import { useEffect, useState } from 'react';
-import { Button, Checkbox, ErrorText, Field, Select, Spinner, TextInput, confirmAction } from '../../ui';
+import { useDashboard } from '../../app/store';
+import { Button, Checkbox, ErrorText, Field, Section, Select, Spinner, TextInput, confirmAction } from '../../ui';
 import { addTarget, readSshHosts, removeTarget, setUpGateway, useBridge, type BridgeTargets, type NewTarget } from './store';
 
 const GPUS = [
@@ -63,29 +64,29 @@ export function GatewaySetupButton({ onDone }: { onDone?: () => Promise<void> | 
   );
 }
 
-type Done = () => Promise<void> | void;
-
 const EMPTY_MANUAL = { name: '', hostname: '', port: '22', user: '', identity_file: '', proxy_jump: '' };
 
-/** The host's compute targets: remove one, or add an SSH host on which the gateway builds a container. */
-export function ManageTargets({ onDone }: { onDone?: Done }) {
+/** Where host-wide targets are added and removed. */
+export function ManageLink() {
+  const openView = useDashboard((s) => s.openView);
+  return (
+    <Button size="sm" variant="ghost" onClick={() => openView('dashboard-settings')}>
+      Compute targets in Dashboard settings
+    </Button>
+  );
+}
+
+/** Dashboard settings, "Compute bridge": the gateway and the compute targets of this computer. */
+export function HostBridge() {
   const targets = useBridge((s) => s.targets);
   const loadTargets = useBridge((s) => s.loadTargets);
-  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    if (open) loadTargets().catch(setError);
-  }, [open, loadTargets]);
-
-  if (!open) {
-    return (
-      <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-        Add or remove compute targets
-      </Button>
-    );
-  }
+    loadTargets().catch(setError);
+  }, [loadTargets]);
 
   async function remove(name: string) {
     const ok = await confirmAction({
@@ -100,7 +101,7 @@ export function ManageTargets({ onDone }: { onDone?: Done }) {
     setError(null);
     try {
       await removeTarget(name);
-      await onDone?.();
+      await useDashboard.getState().loadProjects();
     } catch (e) {
       setError(e);
     } finally {
@@ -109,23 +110,41 @@ export function ManageTargets({ onDone }: { onDone?: Done }) {
   }
 
   return (
-    <div className="ad-bridge__add">
-      {targets?.targets.map((name) => (
-        <div key={name} className="ad-bridge__target">
-          <span>{name}</span>
-          <Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove ${name}`} onClick={() => void remove(name)}>
-            Remove
-          </Button>
+    <Section title="Compute bridge">
+      <div className="ad-bridge">
+        <div className="ad-bridge__note">
+          Compute targets (GPU hosts, clusters) for agents, through one computeMCP gateway on this computer. Each agent needs its
+          own tick, in its Bridge panel.
         </div>
-      ))}
-      <ErrorText error={error} />
-      {targets ? <AddTarget info={targets} onDone={onDone} onClose={() => setOpen(false)} /> : !error && <Spinner />}
-    </div>
+        {targets && !targets.available && (
+          <>
+            <div className="ad-bridge__note">{targets.detail}</div>
+            <GatewaySetupButton />
+          </>
+        )}
+        {targets?.targets.map((name) => (
+          <div key={name} className="ad-bridge__target">
+            <span>{name}</span>
+            <Button size="sm" variant="ghost" disabled={busy} aria-label={`Remove ${name}`} onClick={() => void remove(name)}>
+              Remove
+            </Button>
+          </div>
+        ))}
+        <ErrorText error={error} />
+        {targets?.available &&
+          (adding ? (
+            <AddTarget info={targets} onClose={() => setAdding(false)} />
+          ) : (
+            <Button size="sm" onClick={() => setAdding(true)}>
+              Add a compute target
+            </Button>
+          ))}
+      </div>
+    </Section>
   );
 }
 
-// Not a <form>: the create dialog already is one.
-function AddTarget({ info, onDone, onClose }: { info: BridgeTargets; onDone?: Done; onClose: () => void }) {
+function AddTarget({ info, onClose }: { info: BridgeTargets; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [source, setSource] = useState('config');
@@ -178,7 +197,6 @@ function AddTarget({ info, onDone, onClose }: { info: BridgeTargets; onDone?: Do
         if (!ok) return;
         await addTarget({ ...target, restart_gateway: true });
       }
-      await onDone?.();
       onClose();
     } catch (e) {
       setError(e);
@@ -203,7 +221,7 @@ function AddTarget({ info, onDone, onClose }: { info: BridgeTargets; onDone?: Do
 
   const ready = source === 'config' ? host : manual.name && manual.hostname && manual.port && hostKey;
   return (
-    <>
+    <div className="ad-bridge__add">
       <Field label="New target">
         {(id) => <Select id={id} options={SOURCES} value={source} disabled={busy} onChange={(e) => setSource(e.target.value)} />}
       </Field>
@@ -295,6 +313,6 @@ function AddTarget({ info, onDone, onClose }: { info: BridgeTargets; onDone?: Do
         {busy && <Spinner />}
       </div>
       <ErrorText error={error} />
-    </>
+    </div>
   );
 }

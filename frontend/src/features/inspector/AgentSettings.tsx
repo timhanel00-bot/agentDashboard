@@ -5,6 +5,7 @@ import { isAgent, type AgentNode, type GraphNode } from '../../api/types';
 import { SchemaFields } from '../../app/CreateAgentDialog';
 import { useDashboard } from '../../app/store';
 import { Button, Checkbox, ErrorText, Field, Section, Select, TextArea, TextInput } from '../../ui';
+import { BridgeFoldout } from '../bridge/BridgeFoldout';
 import { ModelPicker } from '../models/ModelPicker';
 import { applyModel, CLAUDE_API } from '../models/catalogue';
 import {
@@ -161,6 +162,13 @@ function AgentForm({ node }: { node: AgentNode }) {
             onChange={(unrestricted) => update({ unrestricted })}
           />
         </Section>
+
+        {node.runtime === 'terok' && (
+          <Section title="Compute bridge">
+            <span className="ad-muted">Only for this agent. Changes here apply at once, without Save.</span>
+            <BridgeFoldout node={node} />
+          </Section>
+        )}
 
         <Section title="Wake timer">
           <Field label="Interval (seconds)" hint="0 turns the timer off. Wakes only while idle, never stacked.">

@@ -243,10 +243,7 @@ class BridgeService:
                 for agent in self.services.graph.agents():
                     if name in agent.bridge_targets:
                         self._set_wanted(agent.id, name, False)
-                for project in self.services.projects.list():
-                    if name in project.bridge_targets:
-                        left = [t for t in project.bridge_targets if t != name]
-                        self.services.projects.update(project.id, bridge_targets=left)
+                self._drop_default(name)
                 for record in self.store.of_target(name):
                     await self._revoke(record)
                 await self.gateway.reload()
@@ -259,6 +256,20 @@ class BridgeService:
             info = await self.targets(refresh=True)
         await self._refresh_shown()
         return info
+
+    def _drop_default(self, name: str) -> None:
+        """New agents no longer start with ``name``, in the dashboard or any project."""
+
+        def without(settings: Any) -> Any:
+            left = [t for t in settings.bridge_targets if t != name]
+            return settings.model_copy(update={"bridge_targets": left})
+
+        settings, projects = self.services.settings, self.services.projects
+        if name in settings.general().bridge_targets:
+            settings.save(without(settings.general()))
+        for project in projects.list():
+            if name in (project.settings.bridge_targets or []):
+                projects.update(project.id, settings=without(project.settings))
 
     async def _refresh_shown(self) -> None:
         """Re-read the agents whose panel was shown, so every open panel gets the change."""
@@ -670,8 +681,16 @@ class BridgeService:
     async def mcp_servers(self, agent: AgentNode) -> list[dict[str, Any]]:
         """The agent's compute MCP servers for a new session: one stdio server per ticked
         target, enrolling missing clients first. Never fails the session start: without a
-        gateway the agent simply starts without them."""
+        gateway, or in a container without the client kit (a dashboard-wide default reaches
+        projects that have no bridge), the agent simply starts without them."""
         if agent.runtime != "terok" or not agent.bridge_targets:
+            return []
+        try:
+            _, task = await self.task_info(agent)
+            container = _get(task, "container") if task else None
+        except Exception:  # noqa: BLE001 - cannot tell: try as before
+            container = None
+        if container and await self.container_has_kit(container) is False:
             return []
         try:
             _, configs = await self._target_info()
@@ -794,19 +813,19 @@ class BridgeService:
         self._explicit.add(agent_id)
 
     def apply_new_agent_defaults(self, agent_id: str) -> None:
-        """A new terok agent made by another route (a preset drop) starts with the project's
-        "Open for new agents" targets ticked."""
+        """A new terok agent made by another route (a preset drop) starts with the targets its
+        project (or the dashboard) sets for new agents."""
         if agent_id in self._explicit:
             self._explicit.discard(agent_id)
             return
         try:
             agent = self.services.graph.get_agent(agent_id)
-            project = self.services.projects.get(agent.project)
+            targets = self.services.settings.for_project(agent.project).bridge_targets
         except Exception:  # noqa: BLE001 - deleted meanwhile, or not an agent
             return
-        if agent.runtime != "terok" or agent.bridge_targets or not project.bridge_targets:
+        if agent.runtime != "terok" or agent.bridge_targets or not targets:
             return
-        self.services.graph.update_agent(agent_id, bridge_targets=list(project.bridge_targets))
+        self.services.graph.update_agent(agent_id, bridge_targets=targets)
 
     # ------------------------------------------------------------------ lifecycle
 

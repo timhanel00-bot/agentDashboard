@@ -365,6 +365,36 @@ def test_events_only_on_change(client, env):
     assert target(published[-1], "hal")["state"] == "Open"
 
 
+def test_new_agents_get_the_compute_targets_of_the_nearest_level(client, env):
+    project = client.get("/api/projects").json()[0]["id"]
+
+    def save(**change):
+        body = {**client.get("/api/settings").json(), **change}
+        assert client.put("/api/settings", json=body).status_code == 200
+
+    def override(**settings):
+        r = client.patch(f"/api/projects/{project}", json={"settings": settings})
+        assert r.status_code == 200, r.text
+
+    def new_agent(**fields):
+        body = {"kind": "agent", "name": "x", "runtime": "terok", "project": project, **fields}
+        return client.post("/api/nodes", json=body).json()
+
+    save(bridge_targets=["rosi", " hal ", "hal"])
+    first = new_agent()
+    assert first["bridge_targets"] == ["hal", "rosi"]
+    override(bridge_targets=["hal"])
+    assert new_agent()["bridge_targets"] == ["hal"]
+    override(bridge_targets=[])  # none, whatever the dashboard says
+    assert new_agent()["bridge_targets"] == []
+    override()
+    assert new_agent()["bridge_targets"] == ["hal", "rosi"]
+    # The agent's own choice wins, and later changes of the defaults leave it alone.
+    assert new_agent(bridge_targets=[])["bridge_targets"] == []
+    save(bridge_targets=[])
+    assert client.get(f"/api/nodes/{first['id']}").json()["bridge_targets"] == ["hal", "rosi"]
+
+
 def test_create_stores_bridge_targets(client, env):
     r = client.post(
         "/api/nodes",

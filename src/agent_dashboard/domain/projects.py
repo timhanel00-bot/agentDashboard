@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from agent_dashboard.domain.base import DomainModel
 from agent_dashboard.domain.settings import Settings, SettingsOverrides
@@ -39,11 +39,21 @@ class Project(DomainModel):
     runtime: str | None = None
     runtime_binding: RuntimeBinding = Field(default_factory=RuntimeBinding)
     created_at: str = ""
-    # Bridge targets every new terok agent of the project starts with ticked, by any route
-    # ("Open for new agents", PLAN.md 7.2, WP-E2).
-    bridge_targets: list[str] = Field(default_factory=list)
     # The project's own values for dashboard-wide settings; null ones are inherited.
     settings: SettingsOverrides = Field(default_factory=SettingsOverrides)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _migrate_bridge_targets(cls, data: Any) -> Any:
+        """Projects stored before the dashboard-wide value had ``bridge_targets`` of their own;
+        an empty list meant "nothing chosen", so it inherits now."""
+        if isinstance(data, dict) and "bridge_targets" in data:
+            data = dict(data)
+            old = data.pop("bridge_targets")
+            settings = data.get("settings") or {}
+            if old and isinstance(settings, dict) and settings.get("bridge_targets") is None:
+                data["settings"] = {**settings, "bridge_targets": old}
+        return data
 
 
 class ProjectView(Project):
@@ -69,7 +79,6 @@ class ProjectPatch(DomainModel):
     order: int | None = None
     # "" resets to the dashboard default.
     runtime: str | None = None
-    bridge_targets: list[str] | None = None
     # Replaces all overrides.
     settings: SettingsOverrides | None = None
 

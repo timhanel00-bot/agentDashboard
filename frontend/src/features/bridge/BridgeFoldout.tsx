@@ -1,8 +1,9 @@
 /** Node fold-out "Bridge": one checkbox per target, with the reason when it cannot work. */
 import { useEffect, useState } from 'react';
-import type { GraphNode } from '../../api/types';
+import { isAgent, type GraphNode } from '../../api/types';
+import { useDashboard } from '../../app/store';
 import { Badge, Button, Checkbox, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
-import { GatewaySetupButton, ManageTargets } from './GatewaySetup';
+import { GatewaySetupButton, ManageLink } from './GatewaySetup';
 import {
   RECREATE_TEXT,
   SETUP_CONFIRM_TEXT,
@@ -40,13 +41,15 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
     load(node.id).catch(setError);
   }, [node.id, load]);
 
-  async function run(key: string, work: () => Promise<void>) {
+  async function run(key: string, work: () => Promise<void>): Promise<boolean> {
     setBusy(key);
     setError(null);
     try {
       await work();
+      return true;
     } catch (e) {
       setError(e);
+      return false;
     } finally {
       setBusy(null);
     }
@@ -61,8 +64,8 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
       }
     });
 
-  const sendFactor = (target: string, factor: string) =>
-    run(`factor:${target}`, () => submitFactor(node.id, target, factor));
+  const sendFactor = async (target: string, factor: string) =>
+    void (await run(`factor:${target}`, () => submitFactor(node.id, target, factor)));
 
   const setUp = () =>
     run('setup', async () => {
@@ -70,6 +73,29 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
       const result = await setProjectBridge(status.project_id, true, node.id);
       setNote(result.detail);
     });
+
+  // What the project sets for new agents; this agent follows it only when the user says so here.
+  const defaults = useDashboard(
+    (s) => s.projects.find((p) => p.id === (isAgent(node) ? node.project : null))?.effective_settings.bridge_targets,
+  );
+  const wanted = (status?.targets ?? []).filter((t) => t.wanted).map((t) => t.name).sort();
+
+  async function matchProject() {
+    const open = (defaults ?? []).filter((t) => !wanted.includes(t));
+    const close = wanted.filter((t) => !defaults?.includes(t));
+    const ok = await confirmAction({
+      title: `Use the project's compute targets for ${node.name}?`,
+      body: [
+        open.length ? `Opens ${open.join(', ')}.` : '',
+        close.length ? `Closes ${close.join(', ')}: this agent's sessions and jobs there end.` : '',
+        'Later changes of the project setting do not change this agent.',
+      ].filter(Boolean).join(' '),
+      confirmLabel: 'Change this agent',
+    });
+    if (!ok) return;
+    for (const target of close) if (!(await toggle(target, false))) return;
+    for (const target of open) if (!(await toggle(target, true))) return;
+  }
 
   if (!status) return error ? <ErrorText error={error} /> : <Spinner />;
   const offerSetup = status.status === 'not_provisioned' && status.can_set_up;
@@ -108,7 +134,15 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
           {t.error && <pre className="ad-bridge__hint">{t.error}</pre>}
         </div>
       ))}
-      {status.status !== 'not_installed' && status.status !== 'not_terok' && <ManageTargets onDone={() => load(node.id)} />}
+      {defaults && !BLOCKED.has(status.status) && String(defaults) !== String(wanted) && (
+        <div className="ad-bridge__note">
+          This agent has its own setting. New agents of this project start with: {defaults.join(', ') || 'no targets'}.{' '}
+          <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void matchProject()}>
+            Use the project's setting
+          </Button>
+        </div>
+      )}
+      {status.status === 'no_targets' && <ManageLink />}
       <ErrorText error={error} />
       {status.status === 'ok' && <div className="ad-bridge__note">{status.restart_note}</div>}
       <Button size="sm" variant="ghost" onClick={() => load(node.id).catch(setError)}>
@@ -129,15 +163,12 @@ function FactorForm({
   onSubmit: (factor: string) => Promise<void>;
 }) {
   const [factor, setFactor] = useState('');
+  const submit = () => {
+    if (factor && !busy) void onSubmit(factor).finally(() => setFactor(''));
+  };
+  // Not a <form>: this also stands inside the agent settings form.
   return (
-    <form
-      className="ad-bridge__factor"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!factor) return;
-        void onSubmit(factor).finally(() => setFactor(''));
-      }}
-    >
+    <div className="ad-bridge__factor">
       <TextInput
         type="password"
         autoComplete="one-time-code"
@@ -146,11 +177,16 @@ function FactorForm({
         value={factor}
         disabled={busy}
         onChange={(e) => setFactor(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          submit();
+        }}
       />
-      <Button size="sm" type="submit" disabled={busy || !factor}>
+      <Button size="sm" disabled={busy || !factor} onClick={submit}>
         Log in
       </Button>
-    </form>
+    </div>
   );
 }
 

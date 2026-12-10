@@ -57,7 +57,6 @@ async def patch_project(project_id: str, body: ProjectPatch, services: ServicesD
         project_id,
         name=body.name,
         runtime=body.runtime,
-        bridge_targets=body.bridge_targets,
         settings=body.settings,
     )
     if body.order is not None:

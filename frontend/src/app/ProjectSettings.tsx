@@ -112,7 +112,7 @@ function TerokBinding({ project }: { project: Project }) {
   );
 }
 
-/** The compute bridge (PLAN.md 7.2, WP-E2): the project's mounts and the targets new agents get. */
+/** The compute bridge (PLAN.md 7.2, WP-E2): the project's mounts. */
 function BridgeSettings({ project }: { project: Project }) {
   const targets = useBridge((s) => s.targets);
   const loadTargets = useBridge((s) => s.loadTargets);
@@ -152,19 +152,6 @@ function BridgeSettings({ project }: { project: Project }) {
       setBusy(false);
     }
   };
-  const setDefaults = async (name: string, on: boolean) => {
-    setError(null);
-    const current = project.bridge_targets;
-    const next = on ? [...current, name].sort() : current.filter((t) => t !== name);
-    try {
-      replace(
-        await unwrap(api.PATCH('/api/projects/{project_id}', { ...path(project.id), body: { bridge_targets: next } })),
-      );
-    } catch (err) {
-      setError(err);
-    }
-  };
-
   return (
     <Section title="Compute bridge">
       <Stack gap={2}>
@@ -182,22 +169,7 @@ function BridgeSettings({ project }: { project: Project }) {
           />
         )}
         {note && <span className="ad-muted">{note}</span>}
-        {targets.targets.length > 0 && (
-          <Field label="Open for new agents" hint="New agents of this project start with these targets ticked, also when made from a preset.">
-            {() => (
-              <div>
-                {targets.targets.map((name) => (
-                  <Checkbox
-                    key={name}
-                    label={name}
-                    checked={project.bridge_targets.includes(name)}
-                    onChange={(on) => void setDefaults(name, on)}
-                  />
-                ))}
-              </div>
-            )}
-          </Field>
-        )}
+        <span className="ad-muted">Which targets new agents start with is set under Agents; each agent has its own setting.</span>
         <ErrorText error={error} />
       </Stack>
     </Section>
