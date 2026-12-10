@@ -162,14 +162,17 @@ function BridgeSettings({ project }: { project: Project }) {
           </span>
         ) : (
           <Checkbox
-            label="Bridge mounts in this project (every agent can use an open bridge)"
+            label="Agents of this project can open their own bridge connections"
             checked={b.bridge}
             disabled={busy}
             onChange={(on) => void setMounts(on)}
           />
         )}
         {note && <span className="ad-muted">{note}</span>}
-        <span className="ad-muted">Which targets new agents start with is set under Agents; each agent has its own setting.</span>
+        <span className="ad-muted">
+          Gives the project's containers the computeMCP client and network access to the gateway. Each agent then connects with its
+          own access token, only to the targets ticked for it. Which targets new agents start with is set under Agents.
+        </span>
         <ErrorText error={error} />
       </Stack>
     </Section>

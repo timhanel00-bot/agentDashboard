@@ -114,7 +114,7 @@ export type ProjectBridgeResult = Schemas['ProjectBridgeResult'];
 
 /** What the user confirms before the bridge is added to the project (PLAN.md 7.2). */
 export const SETUP_CONFIRM_TEXT =
-  'Every agent of this project can reach the computeMCP gateway once a target is ticked for it: the client mount and the Shield grant belong to the project, not to one agent. ' +
+  "This gives the project's containers the computeMCP client and network access (Shield grant) to the gateway. It opens no connection by itself: each agent connects with its own access token, only to the targets ticked for it. " +
   'Containers that already exist get the bridge only after they are recreated.';
 
 /** Added when the confirmation comes from one agent's panel or checkbox. */
