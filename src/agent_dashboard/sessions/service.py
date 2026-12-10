@@ -136,6 +136,8 @@ class SessionService:
         self.graph = graph
         self.runtimes = runtimes
         self.instruction_providers: list[InstructionProvider] = []
+        # After the runtime started, before the session opens; a failure fails the start.
+        self.before_session: list[AgentHook] = []
         self.on_started: list[AgentHook] = []
         self.on_stopped: list[AgentHook] = []
         self.on_turn_end: list[TurnEndHook] = []
@@ -151,6 +153,8 @@ class SessionService:
         self._locks: dict[str, asyncio.Lock] = {}
         # Queues of agents whose process died, kept for the next start.
         self._kept: dict[str, list[QueueEntry]] = {}
+        # Projects whose agents must not start now, with the reason (a restore replaces them).
+        self.held_projects: dict[str, str] = {}
         # The projects service (set by ``build_services``): binds a project to its runtime
         # (terok: provisions its terok project) before the first agent there starts.
         self.projects: Any = None
@@ -192,6 +196,8 @@ class SessionService:
             agent = self.graph.get_agent(agent_id)
             if agent_id in self._runs:
                 return agent
+            if agent.project in self.held_projects:
+                raise SessionError(self.held_projects[agent.project])
             try:
                 runtime = self.runtimes.get(agent.runtime)
             except UnknownRuntime:
@@ -220,6 +226,8 @@ class SessionService:
                     )
                 await runtime.start(agent)
                 await runtime.install_instructions(agent, await self.build_instructions(agent))
+                for prepare in list(self.before_session):
+                    await prepare(agent)
                 session = await runtime.open_session(agent, resume=self._resume_id(agent))
             except Exception as exc:
                 log.exception("starting %s failed", agent_id)

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../api/types';
+import { NO_OVERRIDES } from '../features/settings/SettingsFields';
 import { ProjectTabs } from './ProjectTabs';
 import { useDashboard } from './store';
 
@@ -27,6 +28,9 @@ function stubFetch() {
       return new Response(JSON.stringify(project('p3', 'new_project', 2)), { status: 201 });
     if (path === '/api/projects/p1' && req.method === 'PATCH')
       return new Response(JSON.stringify(project('p1', (body as { name: string }).name, 0)), { status: 200 });
+    if (path === '/api/models') return Response.json({ vendors: [] });
+    if (path === '/api/settings')
+      return Response.json({ autocompact_tokens: 200000, unrestricted: false, agent_cli: 'claude', model: null, effort: null });
     if (path === '/api/network')
       return new Response(JSON.stringify({ nodes: [], edges: [], channels: [], foreign: [], project: 'p3' }), {
         status: 200,
@@ -71,12 +75,16 @@ describe('ProjectTabs', () => {
     expect(useDashboard.getState().projectId).toBe('p2');
   });
 
-  it('opens a new, blank project', async () => {
-    stubFetch();
+  it('opens a new, blank project without asking for settings', async () => {
+    const calls = stubFetch();
     render(<ProjectTabs />);
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'New project' }));
     });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    });
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: null, settings: NO_OVERRIDES });
     await waitFor(() => expect(useDashboard.getState().projectId).toBe('p3'));
     expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['empty_project', 'other', 'new_project']);
   });

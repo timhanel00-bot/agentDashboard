@@ -44,3 +44,13 @@ MIGRATIONS.append(
     CREATE INDEX message_files_seq ON message_files(seq);
     """
 )
+
+_MESSAGES = "message IN (SELECT id FROM messages WHERE project = :project)"
+BACKUP = {
+    "messages": ("messages", "project = :project"),
+    "message_recipients": ("messages", _MESSAGES),
+    "message_files": ("messages", _MESSAGES),
+    # Belongs to the mailbox in the agent's container: it must survive an import, or entries
+    # still in that mailbox would be sent again.
+    "outbox_seen": None,
+}

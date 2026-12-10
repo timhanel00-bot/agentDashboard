@@ -287,6 +287,22 @@ class RepoService:
             if repo.status == "cloning":
                 self.spawn(self._clone(repo.id, protect_default=not repo.protected))
 
+    def restored(self, project_id: str) -> None:
+        """After a backup was restored: clone the mirrors it did not bring along."""
+
+        async def bring_back(repo: Repo) -> None:
+            if not self.mirror(repo).is_dir():
+                self._update(repo.id, status="cloning", error=None)
+                await self._clone(repo.id, protect_default=False)
+            repo = self.get(repo.id)
+            if repo.status == "ready":
+                await self.shares.restored(repo)
+            self.changed(project_id)
+
+        for repo in self.list():
+            if repo.project_id == project_id:
+                self.spawn(bring_back(repo))
+
     def _ready(self, repo: Repo) -> Path:
         path = self.mirror(repo)
         if repo.status != "ready" or not path.is_dir():

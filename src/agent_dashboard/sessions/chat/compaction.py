@@ -17,7 +17,8 @@ transcript since the last successful compaction: characters / 4 tokens, against 
 window of 200 000 tokens. The estimate is marked ``estimated`` wherever it is shown.
 
 Context cap: every agent, whether or not its own auto-compaction is enabled, is compacted at a
-turn end once its reported context reaches ``Config.context_cap_tokens`` (200 000 by default).
+turn end once its reported context reaches the project's ``autocompact_tokens`` setting (inherited
+from the dashboard-wide settings, 200 000 by default).
 Long contexts are re-read on every model call, so a large context costs tokens on each step.
 The cap uses reported usage only: the transcript estimate can overshoot.
 """
@@ -62,8 +63,6 @@ class CompactionPolicy:
     def __init__(self, services: Services) -> None:
         self.services = services
         self.timeout_s = COMPACT_TIMEOUT_S
-        config = getattr(services, "config", None)
-        self.cap_tokens = max(0, int(getattr(config, "context_cap_tokens", 0) or 0))
         # Latest usage reported since the last compaction, per agent.
         self._fresh_usage: dict[str, dict[str, Any]] = {}
         # Agents compacted since their last turn started.
@@ -126,7 +125,7 @@ class CompactionPolicy:
             estimated=estimated,
             enabled=settings.enabled,
             threshold=settings.threshold,
-            cap=self.cap_tokens,
+            cap=self.services.settings.for_project(agent.project).autocompact_tokens,
             last_compaction=self._last_compaction(agent_id),
             scheduled=agent_id in self._deferred,
         )

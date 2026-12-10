@@ -140,9 +140,42 @@ first if startup fails.
 - `~/.local/share/agentDashboard/`: database, skill repository, uploads, virtualenv, and
   `projects/<id>/` per project (its shared folder and, for terok, its upstream repository).
 - `~/.config/agentDashboard/`: `config.yml` and your own presets.
-- Set `default_unrestricted: true` in `config.yml` to skip CLI tool approvals
-  for new agents by default. Existing agents keep their saved setting.
+- `default_unrestricted: true` in `config.yml` is the first value of the setting below that
+  skips CLI tool approvals for new agents; saving the dashboard settings replaces it.
 - `AGENT_DASHBOARD_HOME=<dir>` puts both under `<dir>` (used by the tests).
+
+## Settings for every project
+
+**Dashboard settings → All projects** holds what applies everywhere: the number of tokens at
+which agents are auto-compacted, and the tool approvals, provider, model and effort of new
+agents. A project can set its own values in its **project settings** (or while you create it);
+whatever it leaves empty follows the dashboard settings, also when those change later.
+Changed defaults for new agents leave existing agents as they are.
+
+## Backup and restore
+
+**Dashboard settings → Backup** saves every project with the dashboard settings, skills and
+presets; **project settings → Backup** saves all nodes of one project. Each backup is one
+compressed ZIP file, by default in `~/.local/share/agentDashboard/backups/`. You choose what
+goes in:
+
+| Option | Default | Content |
+| --- | --- | --- |
+| Graph | on | Agents, groups, channels, project settings, shared files, repository records |
+| Chats | on | Session ids only. Agents continue their conversation as long as the session files of their CLI are still on this machine. |
+| Prior messages | off | The history you see: transcripts, messages with attachments, attention items |
+| Workspaces | off | Every file in the agents' workspaces, and the project's repository mirrors |
+
+Import takes a file from the list or anywhere the path picker reaches, and can restore a part of
+it. A restore stops the project's agents, saves the current state to an automatic backup, and
+then replaces the chosen parts. Restoring workspaces makes them exactly what they were. Agents
+that are not in the backup disappear from the dashboard; their containers are kept, so restoring
+the automatic backup brings them back.
+
+Backups never contain sign-ins, API keys or the compute bridge's client credentials. Files an
+agent wrote into its workspace are saved as they are, including any secrets in them, so treat a
+backup with workspaces as private. Agents may go on working during an export; files they change
+at that moment can be saved half-written.
 
 ## Known limits
 

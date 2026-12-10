@@ -3,15 +3,17 @@ import { api, unwrap } from '../../api/client';
 import { isAgent, type Schemas } from '../../api/types';
 import { registerView } from '../../app/registry';
 import { useDashboard } from '../../app/store';
-import { Button, ErrorText, Field, Section, Select, TextInput } from '../../ui';
+import { Button, ErrorText, Field, Section, Select, Stack, TextInput } from '../../ui';
 import { loadModels } from '../models/catalogue';
+import { BackupSection } from '../backup/BackupSection';
+import { GeneralSettings } from '../settings/GeneralSettings';
 import { ClaudeApiSettings } from '../claude-api/ClaudeApiSettings';
 
 function supportsTerokSignIn(provider: string): provider is 'claude' | 'codex' | 'opencode' {
   return provider === 'claude' || provider === 'codex' || provider === 'opencode';
 }
 
-export function DashboardSettings() {
+function Providers() {
   const [providers, setProviders] = useState<Schemas['Provider'][] | null>(null);
   const [providerId, setProviderId] = useState('codex');
   const [adding, setAdding] = useState(false);
@@ -165,6 +167,16 @@ export function DashboardSettings() {
       </form>}
       <ErrorText error={error} />
     </Section>
+  );
+}
+
+export function DashboardSettings() {
+  return (
+    <Stack>
+      <GeneralSettings />
+      <Providers />
+      <BackupSection />
+    </Stack>
   );
 }
 
