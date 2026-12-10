@@ -11,8 +11,10 @@ from agent_dashboard.bridge.models import (
     AgentBridge,
     BridgeTargets,
     FactorRequest,
+    NewTarget,
     ProjectBridgeRequest,
     ProjectBridgeResult,
+    SshHosts,
 )
 from agent_dashboard.bridge.service import POLL_S, BridgeService
 from agent_dashboard.domain.graph import AgentNode
@@ -80,6 +82,33 @@ background_tasks = [poll_bridges]
 @router.get("/api/bridge/targets", response_model=BridgeTargets)
 async def bridge_targets(services: ServicesDep, refresh: bool = False) -> BridgeTargets:
     return await bridge(services).targets(refresh=refresh)
+
+
+@router.post("/api/bridge/setup", response_model=BridgeTargets)
+async def set_up_gateway(services: ServicesDep) -> BridgeTargets:
+    """Install, configure and start the computeMCP gateway on this host (once per host)."""
+    return await bridge(services).set_up_gateway()
+
+
+@router.post("/api/bridge/targets", response_model=BridgeTargets)
+async def add_bridge_target(body: NewTarget, services: ServicesDep) -> BridgeTargets:
+    """Add a compute target to the gateway's configuration. It connects when it is ticked. The
+    first ``manual`` host answers 409 with ``needs_restart`` unless ``restart_gateway`` is set."""
+    return await bridge(services).add_target(body)
+
+
+@router.delete("/api/bridge/targets/{target}", response_model=BridgeTargets)
+async def remove_bridge_target(target: str, services: ServicesDep) -> BridgeTargets:
+    """Revoke every agent's client for a target and take it out of the gateway's
+    configuration."""
+    return await bridge(services).remove_target(target)
+
+
+@router.post("/api/bridge/ssh-hosts", response_model=SshHosts)
+async def read_ssh_hosts(services: ServicesDep) -> SshHosts:
+    """Read the ``Host`` names of the user's SSH configuration, once, because the user asked
+    for it. Nothing else of the file is returned, and nothing is stored."""
+    return await bridge(services).read_ssh_hosts()
 
 
 @router.get("/api/agents/{agent_id}/bridge", response_model=AgentBridge)

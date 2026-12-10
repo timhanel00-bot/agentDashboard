@@ -582,6 +582,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridge/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Up Gateway
+         * @description Install, configure and start the computeMCP gateway on this host (once per host).
+         */
+        post: operations["set_up_gateway_api_bridge_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridge/ssh-hosts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Ssh Hosts
+         * @description Read the ``Host`` names of the user's SSH configuration, once, because the user asked
+         *     for it. Nothing else of the file is returned, and nothing is stored.
+         */
+        post: operations["read_ssh_hosts_api_bridge_ssh_hosts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridge/targets": {
         parameters: {
             query?: never;
@@ -592,8 +633,34 @@ export interface paths {
         /** Bridge Targets */
         get: operations["bridge_targets_api_bridge_targets_get"];
         put?: never;
-        post?: never;
+        /**
+         * Add Bridge Target
+         * @description Add a compute target to the gateway's configuration. It connects when it is ticked. The
+         *     first ``manual`` host answers 409 with ``needs_restart`` unless ``restart_gateway`` is set.
+         */
+        post: operations["add_bridge_target_api_bridge_targets_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridge/targets/{target}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Bridge Target
+         * @description Revoke every agent's client for a target and take it out of the gateway's
+         *     configuration.
+         */
+        delete: operations["remove_bridge_target_api_bridge_targets__target__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2819,6 +2886,11 @@ export interface components {
              */
             config: string;
             /**
+             * Container Key
+             * @default
+             */
+            container_key: string;
+            /**
              * Detail
              * @default
              */
@@ -2833,6 +2905,13 @@ export interface components {
              * @default false
              */
             kit: boolean;
+            /** Setup Paths */
+            setup_paths: string[];
+            /**
+             * Ssh Config
+             * @default
+             */
+            ssh_config: string;
             /** Targets */
             targets: string[];
             /**
@@ -3609,6 +3688,35 @@ export interface components {
             /** Path */
             path: string;
         };
+        /**
+         * ManualHost
+         * @description An SSH host typed into the dashboard. Deliberately not free SSH options: these fields can
+         *     neither run a command nor open a port.
+         */
+        ManualHost: {
+            /** Hostname */
+            hostname: string;
+            /**
+             * Identity File
+             * @default
+             */
+            identity_file?: string;
+            /**
+             * Port
+             * @default 22
+             */
+            port?: number;
+            /**
+             * Proxy Jump
+             * @default
+             */
+            proxy_jump?: string;
+            /**
+             * User
+             * @default
+             */
+            user?: string;
+        };
         /** Message */
         Message: {
             /** Attachments */
@@ -3685,6 +3793,52 @@ export interface components {
              * @default
              */
             project: string;
+        };
+        /**
+         * NewTarget
+         * @description A compute target without a scheduler: the gateway logs in to the host (``ssh_host``, a
+         *     name from the user's SSH configuration, or ``manual``) and builds its container there.
+         *     Slurm targets are configured in the gateway's files.
+         */
+        NewTarget: {
+            /**
+             * Container Key
+             * @default
+             */
+            container_key?: string;
+            /** Gpus */
+            gpus?: ("nvidia" | "amd" | "intel")[];
+            /**
+             * Host Key Sha256
+             * @default
+             */
+            host_key_sha256?: string;
+            manual?: components["schemas"]["ManualHost"] | null;
+            /** Name */
+            name: string;
+            /**
+             * Restart Gateway
+             * @default false
+             */
+            restart_gateway?: boolean;
+            /**
+             * Runtime
+             * @default docker
+             * @enum {string}
+             */
+            runtime?: "docker" | "apptainer";
+            /**
+             * Second Factor
+             * @default false
+             */
+            second_factor?: boolean;
+            /** Ssh Host */
+            ssh_host?: string | null;
+            /**
+             * Storage
+             * @default $HOME/computemcp
+             */
+            storage?: string;
         };
         /** NodeEndpoint */
         NodeEndpoint: {
@@ -4772,6 +4926,16 @@ export interface components {
             kind: "agent" | "group" | "preset" | "project" | "shared";
             /** Name */
             name: string;
+        };
+        /**
+         * SshHosts
+         * @description ``Host`` names of the user's SSH configuration, read because the user asked for it.
+         */
+        SshHosts: {
+            /** Hosts */
+            hosts: string[];
+            /** Path */
+            path: string;
         };
         /** StackRequest */
         StackRequest: {
@@ -6133,6 +6297,46 @@ export interface operations {
             };
         };
     };
+    set_up_gateway_api_bridge_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeTargets"];
+                };
+            };
+        };
+    };
+    read_ssh_hosts_api_bridge_ssh_hosts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SshHosts"];
+                };
+            };
+        };
+    };
     bridge_targets_api_bridge_targets_get: {
         parameters: {
             query?: {
@@ -6140,6 +6344,70 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeTargets"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_bridge_target_api_bridge_targets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTarget"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeTargets"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_bridge_target_api_bridge_targets__target__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target: string;
+            };
             cookie?: never;
         };
         requestBody?: never;

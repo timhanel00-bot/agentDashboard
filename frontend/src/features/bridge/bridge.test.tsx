@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentNode } from '../../api/types';
+import { ConfirmHost } from '../../ui';
 import { BridgeFoldout } from './BridgeFoldout';
 import { stateLabel, useBridge, type AgentBridge, type TargetState } from './store';
 
@@ -80,6 +81,83 @@ describe('BridgeFoldout', () => {
     render(<BridgeFoldout node={node} />);
     await screen.findByText(/localhost:2222/);
     expect((screen.getByLabelText('hal') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('offers the one-time host setup when no gateway runs', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(status({ status: 'not_installed', detail: 'No gateway.', targets: [] }))));
+    render(<BridgeFoldout node={node} />);
+    expect(await screen.findByText('Set up computeMCP on this host')).toBeTruthy();
+    expect(screen.queryByText('Add or remove compute targets')).toBeNull();
+  });
+
+  describe('compute targets', () => {
+    const info = {
+      available: true, detail: '', gateway: '', config: '', version: '', kit: false, targets: ['hal'],
+      ssh_config: '/home/me/.ssh/config', container_key: '/gw/container_key', setup_paths: [],
+    };
+
+    /** Answers like the dashboard; returns the requests other than GET. */
+    async function openForm(answer: (req: Request, n: number) => Response | undefined = () => undefined) {
+      const sent: { what: string; body: unknown }[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (req: Request) => {
+          const path = new URL(req.url).pathname;
+          if (req.method !== 'GET') {
+            const text = await req.text();
+            sent.push({ what: `${req.method} ${path}`, body: text ? JSON.parse(text) : null });
+            const custom = answer(req, sent.length);
+            if (custom) return custom;
+          }
+          return json(path.startsWith('/api/bridge/targets') ? info : status({ status: 'no_targets', targets: [] }));
+        }),
+      );
+      render(
+        <>
+          <BridgeFoldout node={node} />
+          <ConfirmHost />
+        </>,
+      );
+      fireEvent.click(await screen.findByText('Add or remove compute targets'));
+      await screen.findByLabelText('SSH host');
+      return sent;
+    }
+
+    it('reads the SSH configuration only when ticked', async () => {
+      const sent = await openForm((req) =>
+        req.url.includes('ssh-hosts') ? json({ path: info.ssh_config, hosts: ['gpu.lab'] }) : undefined,
+      );
+      expect(sent).toEqual([]);
+      fireEvent.click(screen.getByLabelText('Suggest names from /home/me/.ssh/config'));
+      await screen.findByText('1 host names found.');
+      fireEvent.change(screen.getByLabelText('SSH host'), { target: { value: 'gpu.lab' } });
+      fireEvent.click(screen.getByText('Add target'));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].body).toMatchObject({ name: 'gpu-lab', ssh_host: 'gpu.lab', container_key: '/gw/container_key' });
+    });
+
+    it('adds a host by hand after the restart is confirmed', async () => {
+      const sent = await openForm((_, n) => (n === 1 ? json({ detail: { message: 'x', needs_restart: true } }, 409) : undefined));
+      fireEvent.change(screen.getByLabelText('New target'), { target: { value: 'manual' } });
+      fireEvent.change(screen.getByLabelText('Target name'), { target: { value: 'box' } });
+      fireEvent.change(screen.getByLabelText('Host name or address'), { target: { value: '10.0.0.5' } });
+      fireEvent.change(screen.getByLabelText('Port'), { target: { value: '2200' } });
+      expect((screen.getByText('Add target') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.change(screen.getByLabelText('Host key fingerprint'), { target: { value: 'SHA256:abc' } });
+      fireEvent.click(screen.getByText('Add target'));
+      fireEvent.click(await screen.findByText('Restart and add'));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[0].body).not.toHaveProperty('restart_gateway');
+      expect(sent[1].body).toMatchObject({ name: 'box', restart_gateway: true, manual: { hostname: '10.0.0.5', port: 2200 } });
+      expect(sent[1].body).not.toHaveProperty('ssh_host');
+    });
+
+    it('removes a target after a confirmation', async () => {
+      const sent = await openForm();
+      fireEvent.click(screen.getByLabelText('Remove hal'));
+      fireEvent.click(await screen.findByText('Remove target'));
+      await waitFor(() => expect(sent.map((s) => s.what)).toEqual(['DELETE /api/bridge/targets/hal']));
+    });
   });
 
   it('opens a target when ticked', async () => {

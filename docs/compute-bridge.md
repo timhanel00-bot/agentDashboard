@@ -37,6 +37,56 @@ dashboard's host. computeMCP 0.2.0 or newer is required (multi-job Slurm targets
 
 ## Set up the host
 
+The gateway is set up **once per host**. Containers never need an installation of their own: the
+dashboard mounts the client into them.
+
+1. In an agent's Bridge fold-out (or the create dialog) click **Set up computeMCP on this
+   host**. The confirmation lists the paths it writes to. The dashboard installs the tested
+   computeMCP into `~/.local/share/agentDashboard/compute-gateway/`, writes the gateway's
+   configuration with enrollment allowed to `~/.config/computeMCP-gateway/`, and starts the user
+   service `agentdash-compute-gateway`. An existing configuration is used unchanged; an existing
+   `compute-mcp-gateway` service is started instead.
+2. Click **Add or remove compute targets** and choose where the host comes from:
+   - **Host from my SSH configuration**: type the name you use with `ssh`. If you tick the box
+     next to the file's path, the dashboard reads that file once and suggests its `Host` names.
+   - **Enter a host by hand**: host name, port, user, login key path and jump host, plus the
+     host key fingerprint, which is required here. Nothing else can be set: free SSH options could run commands or open ports.
+     The host is written to the gateway's own `~/.config/computeMCP-gateway/ssh_config`, never
+     to your file. A gateway set up before this feature existed must restart once for it; the
+     dashboard asks first, because a restart stops the containers the gateway runs on Docker and
+     Apptainer hosts.
+
+**Host key.** computeMCP 0.2.0 does not check `~/.ssh/known_hosts`. Without a fingerprint it logs
+in to whatever answers under the host's name, which lets somebody between you and the host pose
+as it. Give the fingerprint also for hosts from your SSH configuration. For a target added
+without one, put `route_host_key_sha256 = "SHA256:..."` under `[targets.<name>]` in its file and
+reload the gateway. `ssh-keygen -l -F <host name>` shows the key of a host you have logged in to
+before. Jump hosts cannot be pinned yet.
+
+The gateway logs in once a target is ticked and builds a container there. The **key for the
+container** is a separate key, by default `~/.config/computeMCP-gateway/container_key`; you can
+choose another path, and an existing file is used as it is. The container's own host key is not
+pinned (computeMCP's default); to pin it, set `host_key_sha256` in `systems/<name>.toml`.
+
+**Remove** unticks a target for every agent, revokes their access and renames its file to
+`systems/<name>.toml.removed`. The container and its files stay on the host. To change a target,
+remove it and add it again, or edit its file and reload the gateway.
+
+**Your SSH files.** The dashboard never opens a private key and never writes to `~/.ssh`. It
+reads your SSH configuration only when you tick the box, takes only host names from it, and
+neither stores them nor gives them to agents. The gateway, a separate local program, logs in as
+your `ssh` would: it reads your SSH configuration and uses the host's `IdentityFile` or your SSH
+agent. Agents get only a gateway token, never a key.
+
+Slurm clusters need site settings (partition, account, node sizes). Start from
+[examples/computemcp](examples/computemcp)/systems/rosi.toml, include the file in `config.toml`
+and run `systemctl --user reload agentdash-compute-gateway`.
+
+`systemctl --user disable --now agentdash-compute-gateway` turns the gateway off;
+`journalctl --user -u agentdash-compute-gateway` shows its log.
+
+### By hand
+
 1. Install computeMCP 0.2.0+ (Python 3.11+), for example
    `pipx install git+https://github.com/psychocoderHPC-bot/computeMCP@23713eac276e335bba89dc87d209079f8cb758a0`
    (0.2.0, the commit the dashboard is tested against).
@@ -98,6 +148,11 @@ add by hand.
   `[bundle]`/`[slurm]` and use the target as a plain single-allocation route.
 - **One factor per login**: the gateway takes one second factor per connect. A site that
   asks for a password and an OTP in separate prompts needs a key plus OTP setup.
+- **SSH agent with many keys**: the gateway offers every key of your SSH agent before the host's
+  own key, even for a host with a login key path. Servers often stop after 6 tries ("Too many
+  authentication failures").
+- **`Host *` defaults**: the gateway applies the `Host *` section of `~/.ssh/config` to every
+  host, also to one entered by hand, including a `ProxyCommand` there.
 - **New targets need a session restart**: MCP servers are fixed when a session starts.
 - **Quota**: a job in `submission_unknown` keeps its slot until the operator resolves it.
 - **Multi-node** Slurm jobs are not supported by computeMCP yet.
