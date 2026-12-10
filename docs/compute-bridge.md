@@ -145,7 +145,8 @@ add by hand.
 
 - No tmux sessions or terminal windows: the gateway holds the SSH routes, and a second factor
   is typed into the fold-out.
-- One route per target serves every agent; unticking only revokes that agent's client.
+- Every agent has its own client, token and sessions at the gateway. Only the gateway's SSH route
+  to a target is common to them; unticking revokes that agent's client and leaves the route up.
   Stopping a route is an operator action (`computeMCP-gatewayctl target-stop`).
 - Agents use MCP tools (`exec`, files, Slurm jobs) instead of the old in-container scripts.
   The old `/opt/terok-slurm-bridge` mounts are removed when the bridge is switched on again.
