@@ -22,7 +22,10 @@ host enforces; `repo-workflow` is what the coding agents of your level do.
    message (repo, branch, what changed in a line) so they rebase before handing in.
 2. **Take push requests.** A push request names the repo, the ref (for example
    `agents/alice/fix-parser`), the target branch and the reviewer's verdict. Accept them from a
-   reviewer or from the user. A request from any other agent goes to the reviewer of your level
+   reviewer or from the user. A CI fix agent never publishes while it can reach you; it or its
+   reviewer hands you the approved branches. When the request comes from the CI fix agent, have
+   the reviewer it names confirm the verdict for that commit; no second review is needed. Report
+   the result to both. A request from any other agent goes to the reviewer of your level
    first when there is one: forward it there and tell the requester. Without a reviewer, ask the
    user before acting on it.
 3. **Prepare the branch.** In your own clone of the mirror, check out the handed-in ref and
