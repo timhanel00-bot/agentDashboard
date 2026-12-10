@@ -1,7 +1,8 @@
 """Dashboard-wide settings and their per-project overrides.
 
 Every project inherits ``Settings``; a value set in its ``SettingsOverrides`` wins. A project
-without an override follows later changes of the dashboard-wide value.
+without an override follows later changes of the dashboard-wide value. Values for new agents are
+copied into the agent when it is created; from then on the agent's own setting counts.
 """
 
 from __future__ import annotations
@@ -23,6 +24,13 @@ def _check_tokens(value: int) -> int:
 
 
 Tokens = Annotated[int, Field(ge=0, le=100_000_000), AfterValidator(_check_tokens)]
+
+
+def _clean_targets(value: list[str]) -> list[str]:
+    return sorted({t.strip() for t in value if t.strip()})
+
+
+Targets = Annotated[list[str], Field(max_length=200), AfterValidator(_clean_targets)]
 Cli = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{0,62}$")]
 
 
@@ -36,6 +44,8 @@ class Settings(DomainModel):
     agent_cli: Cli = "claude"
     model: str | None = None
     effort: str | None = None
+    # Compute targets new terok agents start with ticked (the compute bridge, PLAN.md 7.2).
+    bridge_targets: Targets = Field(default_factory=list)
 
 
 class SettingsOverrides(DomainModel):
@@ -47,11 +57,13 @@ class SettingsOverrides(DomainModel):
     agent_cli: Cli | None = None
     model: str | None = None
     effort: str | None = None
+    # An empty list is a value of its own: no targets, whatever the dashboard says.
+    bridge_targets: Targets | None = None
 
     def apply(self, base: Settings) -> Settings:
         own = {
             k: v
-            for k in ("autocompact_tokens", "unrestricted")
+            for k in ("autocompact_tokens", "unrestricted", "bridge_targets")
             if (v := getattr(self, k)) is not None
         }
         if self.agent_cli is not None:

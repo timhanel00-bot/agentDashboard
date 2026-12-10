@@ -147,8 +147,8 @@ first if startup fails.
 ## Settings for every project
 
 **Dashboard settings → All projects** holds what applies everywhere: the number of tokens at
-which agents are auto-compacted, and the tool approvals, provider, model and effort of new
-agents. A project can set its own values in its **project settings** (or while you create it);
+which agents are auto-compacted, and the tool approvals, provider, model, effort and compute
+targets of new agents. A project can set its own values in its **project settings** (or while you create it);
 whatever it leaves empty follows the dashboard settings, also when those change later.
 Changed defaults for new agents leave existing agents as they are.
 

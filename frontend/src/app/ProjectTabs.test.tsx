@@ -30,7 +30,7 @@ function stubFetch() {
       return new Response(JSON.stringify(project('p1', (body as { name: string }).name, 0)), { status: 200 });
     if (path === '/api/models') return Response.json({ vendors: [] });
     if (path === '/api/settings')
-      return Response.json({ autocompact_tokens: 200000, unrestricted: false, agent_cli: 'claude', model: null, effort: null });
+      return Response.json({ autocompact_tokens: 200000, unrestricted: false, agent_cli: 'claude', model: null, effort: null, bridge_targets: [] });
     if (path === '/api/network')
       return new Response(JSON.stringify({ nodes: [], edges: [], channels: [], foreign: [], project: 'p3' }), {
         status: 200,
