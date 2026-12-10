@@ -58,7 +58,7 @@ def test_builtin_presets_match_the_plan(tmp_path):
     }
     assert presets["reporter"].wake_interval_s > 0
     assert presets["repo-controller"].capabilities == ["repos.manage"]
-    # CI fix reads CI and publishes through the host, and hands work to plain workers.
+    # CI fix reads CI and hands work to plain workers. It publishes only without a RepoController.
     assert presets["ci-fix"].capabilities == ["channels.manage", "repos.manage", "tasks.spawn"]
     assert presets["ci-fix"].spawns == ["worker"]
     for pid in ("reviewer", "benchmark", "worker"):

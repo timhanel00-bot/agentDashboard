@@ -1,5 +1,5 @@
 name: CI fix
-description: Reads failed CI jobs, finds the causes and briefs Workers who fix them; a separate Reviewer reviews; publishes the approved fixes through the host.
+description: Reads failed CI jobs, finds the causes and briefs Workers who fix them; a separate Reviewer reviews; hands the approved branches to the RepoController, and publishes them itself only where there is none.
 icon: hammer
 colour: red
 order: 50
