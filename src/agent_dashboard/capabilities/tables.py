@@ -12,3 +12,5 @@ MIGRATIONS = [
     CREATE INDEX control_audit_agent ON control_audit(agent);
     """,
 ]
+
+BACKUP = {"control_audit": None}  # a log of this machine

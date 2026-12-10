@@ -477,6 +477,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Backups */
+        get: operations["list_backups_api_backups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Backup */
+        post: operations["export_backup_api_backups_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import Backup */
+        post: operations["import_backup_api_backups_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Backup */
+        post: operations["inspect_backup_api_backups_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups/job": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job
+         * @description The running export or restore, or the last one since the dashboard started.
+         */
+        get: operations["get_job_api_backups_job_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/backups/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Backup */
+        delete: operations["delete_backup_api_backups__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridge/targets": {
         parameters: {
             query?: never;
@@ -1592,6 +1697,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_settings_get"];
+        /** Put Settings */
+        put: operations["put_settings_api_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shares": {
         parameters: {
             query?: never;
@@ -2461,6 +2584,166 @@ export interface components {
              * @default 0.8
              */
             threshold: number;
+        };
+        /** Backup */
+        Backup: {
+            /**
+             * Automatic
+             * @default false
+             */
+            automatic: boolean;
+            /** Created At */
+            created_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "all" | "project";
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Projects */
+            projects: components["schemas"]["BackupProject"][];
+            sections: components["schemas"]["BackupSections-Output"];
+            /** Size */
+            size: number;
+        };
+        /** BackupExport */
+        BackupExport: {
+            /** Folder */
+            folder?: string | null;
+            /** Project */
+            project?: string | null;
+            sections?: components["schemas"]["BackupSections-Input"];
+        };
+        /** BackupImport */
+        BackupImport: {
+            /** Path */
+            path: string;
+            /** Project */
+            project?: string | null;
+            sections?: components["schemas"]["BackupSections-Input"];
+        };
+        /** BackupInspect */
+        BackupInspect: {
+            /** Path */
+            path: string;
+        };
+        /** BackupJob */
+        BackupJob: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "export" | "import";
+            /**
+             * Bytes
+             * @default 0
+             */
+            bytes: number;
+            /** Error */
+            error: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /** Project */
+            project: string | null;
+            /** Safety Backup */
+            safety_backup: string | null;
+            /**
+             * State
+             * @default running
+             * @enum {string}
+             */
+            state: "running" | "done" | "failed";
+            /**
+             * Step
+             * @default
+             */
+            step: string;
+            /** Warnings */
+            warnings: string[];
+        };
+        /** BackupList */
+        BackupList: {
+            /** Backups */
+            backups: components["schemas"]["Backup"][];
+            /** Folder */
+            folder: string;
+        };
+        /** BackupProject */
+        BackupProject: {
+            /**
+             * Agents
+             * @default 0
+             */
+            agents: number;
+            /**
+             * Exists
+             * @default false
+             */
+            exists: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * BackupSections
+         * @description What a backup holds, or what is restored from it.
+         */
+        "BackupSections-Input": {
+            /**
+             * Chats
+             * @default true
+             */
+            chats?: boolean;
+            /**
+             * Graph
+             * @default true
+             */
+            graph?: boolean;
+            /**
+             * Messages
+             * @default false
+             */
+            messages?: boolean;
+            /**
+             * Workspaces
+             * @default false
+             */
+            workspaces?: boolean;
+        };
+        /**
+         * BackupSections
+         * @description What a backup holds, or what is restored from it.
+         */
+        "BackupSections-Output": {
+            /**
+             * Chats
+             * @default true
+             */
+            chats: boolean;
+            /**
+             * Graph
+             * @default true
+             */
+            graph: boolean;
+            /**
+             * Messages
+             * @default false
+             */
+            messages: boolean;
+            /**
+             * Workspaces
+             * @default false
+             */
+            workspaces: boolean;
         };
         /** BindingPreview */
         BindingPreview: {
@@ -3587,6 +3870,11 @@ export interface components {
             colour: string;
             /** Coordinator */
             coordinator: boolean;
+            /**
+             * Default Cli
+             * @default false
+             */
+            default_cli: boolean;
             /** Description */
             description: string;
             /** Effort */
@@ -3667,6 +3955,7 @@ export interface components {
             name?: string | null;
             /** Runtime */
             runtime?: string | null;
+            settings?: components["schemas"]["SettingsOverrides-Input"];
         };
         /** ProjectDeletePreview */
         ProjectDeletePreview: {
@@ -3695,6 +3984,7 @@ export interface components {
             order?: number | null;
             /** Runtime */
             runtime?: string | null;
+            settings?: components["schemas"]["SettingsOverrides-Input"] | null;
         };
         /** ProjectRemoved */
         ProjectRemoved: {
@@ -3717,6 +4007,7 @@ export interface components {
             created_at: string;
             /** Effective Runtime */
             effective_runtime: string;
+            effective_settings: components["schemas"]["Settings-Output"];
             /** Id */
             id: string;
             /** Name */
@@ -3731,6 +4022,7 @@ export interface components {
             /** Runtime */
             runtime: string | null;
             runtime_binding: components["schemas"]["RuntimeBinding"];
+            settings: components["schemas"]["SettingsOverrides-Output"];
         };
         /** PromptRequest */
         PromptRequest: {
@@ -4056,6 +4348,84 @@ export interface components {
             reply_to?: string | null;
             /** Target */
             target: string;
+        };
+        /** Settings */
+        "Settings-Input": {
+            /**
+             * Agent Cli
+             * @default claude
+             */
+            agent_cli?: string;
+            /**
+             * Autocompact Tokens
+             * @default 200000
+             */
+            autocompact_tokens?: number;
+            /** Effort */
+            effort?: string | null;
+            /** Model */
+            model?: string | null;
+            /**
+             * Unrestricted
+             * @default false
+             */
+            unrestricted?: boolean;
+        };
+        /** Settings */
+        "Settings-Output": {
+            /**
+             * Agent Cli
+             * @default claude
+             */
+            agent_cli: string;
+            /**
+             * Autocompact Tokens
+             * @default 200000
+             */
+            autocompact_tokens: number;
+            /** Effort */
+            effort: string | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Unrestricted
+             * @default false
+             */
+            unrestricted: boolean;
+        };
+        /**
+         * SettingsOverrides
+         * @description A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:
+         *     they count only when the project sets its own ``agent_cli``.
+         */
+        "SettingsOverrides-Input": {
+            /** Agent Cli */
+            agent_cli?: string | null;
+            /** Autocompact Tokens */
+            autocompact_tokens?: number | null;
+            /** Effort */
+            effort?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Unrestricted */
+            unrestricted?: boolean | null;
+        };
+        /**
+         * SettingsOverrides
+         * @description A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:
+         *     they count only when the project sets its own ``agent_cli``.
+         */
+        "SettingsOverrides-Output": {
+            /** Agent Cli */
+            agent_cli: string | null;
+            /** Autocompact Tokens */
+            autocompact_tokens: number | null;
+            /** Effort */
+            effort: string | null;
+            /** Model */
+            model: string | null;
+            /** Unrestricted */
+            unrestricted: boolean | null;
         };
         /** SetupConfirm */
         SetupConfirm: {
@@ -5583,6 +5953,174 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AttentionItem"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_backups_api_backups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupList"];
+                };
+            };
+        };
+    };
+    export_backup_api_backups_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupExport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_backup_api_backups_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupImport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJob"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_backup_api_backups_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupInspect"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Backup"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_api_backups_job_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJob"] | null;
+                };
+            };
+        };
+    };
+    delete_backup_api_backups__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -7865,6 +8403,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VaultStatus"];
+                };
+            };
+        };
+    };
+    get_settings_api_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings-Output"];
+                };
+            };
+        };
+    };
+    put_settings_api_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Settings-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settings-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

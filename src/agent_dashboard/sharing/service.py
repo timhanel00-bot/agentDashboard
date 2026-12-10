@@ -684,6 +684,16 @@ class ShareService:
                     continue
         self.publish_agent_files()
 
+    def remove_trees(self, project_id: str) -> None:
+        """Unlink the project's mirrors but keep the records (a restore replaces those)."""
+        for share in self.list():
+            if share.level != "shared" and share.project == project_id:
+                self._remove_tree(share)
+
+    def relink(self, share_id: str, source: Path) -> None:
+        """Point a share of ``create_internal`` at the place of its source on this machine."""
+        self._save(self.get(share_id), internal_source=str(source))
+
     def on_project_deleted(self, project_id: str) -> None:
         for share in self.list():
             if share.level != "shared" and share.project == project_id:

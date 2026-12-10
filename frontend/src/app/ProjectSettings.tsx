@@ -6,7 +6,9 @@
 import { useEffect, useState } from 'react';
 import { api, unwrap } from '../api/client';
 import type { Project } from '../api/types';
+import { BackupSection } from '../features/backup/BackupSection';
 import { SETUP_CONFIRM_TEXT, setProjectBridge, useBridge } from '../features/bridge/store';
+import { OverrideFields, tokensProblem, type Overrides, type Settings } from '../features/settings/SettingsFields';
 import { Badge, Button, Checkbox, ErrorText, Field, Section, Select, Stack, TextInput } from '../ui';
 import { confirmAction } from '../ui/confirm';
 import { renameProject } from './ProjectTabs';
@@ -202,6 +204,35 @@ function BridgeSettings({ project }: { project: Project }) {
   );
 }
 
+/** The project's own values for the dashboard-wide settings. */
+function Overriding({ project }: { project: Project }) {
+  const [general, setGeneral] = useState<Settings | null>(null);
+  const [value, setValue] = useState<Overrides>(project.settings);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    void unwrap(api.GET('/api/settings')).then(setGeneral, setError);
+  }, []);
+  const save = async (settings: Overrides) => {
+    const problem = tokensProblem(settings.autocompact_tokens);
+    setError(problem);
+    if (problem) return;
+    setValue(settings);
+    try {
+      replace(await unwrap(api.PATCH('/api/projects/{project_id}', { ...path(project.id), body: { settings } })));
+    } catch (err) {
+      setError(err);
+    }
+  };
+  return (
+    <Section title="Agents">
+      <Stack gap={2}>
+        {general && <OverrideFields value={value} general={general} onChange={(v) => void save(v)} />}
+        <ErrorText error={error} />
+      </Stack>
+    </Section>
+  );
+}
+
 export function ProjectSettings({ params, close }: { params: ViewParams; close: () => void }) {
   const project = useDashboard((s) => s.projects.find((p) => p.id === (params.project ?? s.projectId)));
   const runtimes = useDashboard((s) => s.runtimes);
@@ -282,6 +313,8 @@ export function ProjectSettings({ params, close }: { params: ViewParams; close: 
       </Field>
       {project.effective_runtime === 'terok' && <TerokBinding project={project} />}
       {project.effective_runtime === 'terok' && <BridgeSettings project={project} />}
+      <Overriding key={`settings-${project.id}`} project={project} />
+      <BackupSection key={project.id} projectId={project.id} />
       <Section title="Delete">
         <Stack gap={2}>
           <Button variant="danger" size="sm" disabled={count <= 1} onClick={() => void remove()}>

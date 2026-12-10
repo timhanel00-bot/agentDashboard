@@ -16,3 +16,5 @@ MIGRATIONS.append(
     ALTER TABLE attention ADD COLUMN project TEXT NOT NULL DEFAULT '';
     """
 )
+
+BACKUP = {"attention": ("messages", "project = :project")}

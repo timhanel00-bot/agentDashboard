@@ -1,3 +1,5 @@
+from agent_dashboard.store.backup import PROJECT_NODES
+
 MIGRATIONS = [
     """
     CREATE TABLE subagents (
@@ -12,3 +14,5 @@ MIGRATIONS = [
     CREATE UNIQUE INDEX subagents_ref ON subagents(agent, ref);
     """,
 ]
+
+BACKUP = {"subagents": ("messages", f"agent IN {PROJECT_NODES}")}

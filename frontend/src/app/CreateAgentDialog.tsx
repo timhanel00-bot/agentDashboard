@@ -85,8 +85,14 @@ export function SchemaFields({
 
 function emptyDraft(defaults: Record<string, unknown>): AgentDraft {
   // runtime null: the project's runtime (PLAN.md 11.3); another kind only under "Advanced".
-  const project = useDashboard.getState().projectId;
-  return { kind: 'agent', name: '', runtime: null, project, agent_cli: 'claude', role_instructions: '', ...defaults } as AgentDraft;
+  const { projectId: project, projects } = useDashboard.getState();
+  const settings = projects.find((p) => p.id === project)?.effective_settings;
+  const choice = {
+    agent_cli: settings?.agent_cli ?? 'claude',
+    model: settings?.model ?? null,
+    effort: settings?.effort ?? null,
+  };
+  return { kind: 'agent', name: '', runtime: null, project, ...choice, role_instructions: '', ...defaults } as AgentDraft;
 }
 
 export function CreateAgentDialog() {

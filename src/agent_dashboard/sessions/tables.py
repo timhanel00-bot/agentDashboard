@@ -1,3 +1,5 @@
+from agent_dashboard.store.backup import PROJECT_NODES
+
 MIGRATIONS = [
     """
     CREATE TABLE transcript (
@@ -11,3 +13,11 @@ MIGRATIONS = [
     CREATE INDEX transcript_agent ON transcript(agent, seq);
     """,
 ]
+
+BACKUP = {
+    "transcript": (
+        "messages",
+        f"(agent IN {PROJECT_NODES} OR agent IN "
+        f"(SELECT id FROM subagents WHERE agent IN {PROJECT_NODES}))",
+    ),
+}

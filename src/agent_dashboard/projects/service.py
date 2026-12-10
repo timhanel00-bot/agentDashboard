@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.domain.projects import Project, ProjectView, RuntimeBinding
+from agent_dashboard.domain.settings import SettingsOverrides
 from agent_dashboard.events import EventBus, now_iso
 from agent_dashboard.graph.core import GraphError, NotFound
 from agent_dashboard.store import Store, dumps, new_id
@@ -30,6 +31,7 @@ from agent_dashboard.store import Store, dumps, new_id
 if TYPE_CHECKING:
     from agent_dashboard.graph.service import GraphService
     from agent_dashboard.runtime import RuntimeRegistry
+    from agent_dashboard.settings.service import SettingsService
 
 log = logging.getLogger(__name__)
 
@@ -51,12 +53,18 @@ def clean_name(name: str) -> str:
 
 class ProjectService:
     def __init__(
-        self, store: Store, bus: EventBus, graph: GraphService, runtimes: RuntimeRegistry
+        self,
+        store: Store,
+        bus: EventBus,
+        graph: GraphService,
+        runtimes: RuntimeRegistry,
+        settings: SettingsService,
     ) -> None:
         self.store = store
         self.bus = bus
         self.graph = graph
         self.runtimes = runtimes
+        self.settings = settings
         self._bind_locks: dict[str, asyncio.Lock] = {}
         graph.default_project = self.default_id
 
@@ -115,6 +123,7 @@ class ProjectService:
         return ProjectView(
             **project.model_dump(),
             effective_runtime=self.effective_runtime(project),
+            effective_settings=self.settings.of(project),
             agents=agents,
             nodes=nodes,
         )
@@ -145,7 +154,12 @@ class ProjectService:
             n += 1
         return f"{base}_{n}"
 
-    def create(self, name: str | None = None, runtime: str | None = None) -> Project:
+    def create(
+        self,
+        name: str | None = None,
+        runtime: str | None = None,
+        settings: SettingsOverrides | None = None,
+    ) -> Project:
         if runtime:
             self.runtimes.get(runtime)  # unknown runtime -> 400
         order = max((p.order for p in self.list()), default=-1) + 1
@@ -155,6 +169,7 @@ class ProjectService:
             order=order,
             runtime=runtime or None,
             created_at=now_iso(),
+            settings=settings or SettingsOverrides(),
         )
         return self._save(project, "project.created")
 
@@ -165,6 +180,7 @@ class ProjectService:
         name: str | None = None,
         runtime: str | None = None,
         bridge_targets: list[str] | None = None,
+        settings: SettingsOverrides | None = None,
     ) -> tuple[Project, int]:
         """Rename, or change the runtime of a project. Returns the project and the number of
         agents that keep their runtime because they already have a backend object (task)."""
@@ -174,6 +190,8 @@ class ProjectService:
             project.name = clean_name(name)
         if bridge_targets is not None:
             project.bridge_targets = sorted({t.strip() for t in bridge_targets if t.strip()})
+        if settings is not None:
+            project.settings = settings
         if runtime is not None:
             if runtime:
                 self.runtimes.get(runtime)

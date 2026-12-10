@@ -36,9 +36,8 @@ class Config:
     # Runtime used by the create dialog when the user picks none. Falls back to "fake" when the
     # named runtime is not registered.
     default_runtime: str = "terok"
+    # Defaults of the dashboard-wide settings (domain/settings.py) until the user saves some.
     default_unrestricted: bool = False
-    # Every agent is compacted at the end of a turn once its reported context reaches this many
-    # tokens, whatever its own auto-compaction settings say; 0 turns the cap off.
     context_cap_tokens: int = 200_000
 
     @property

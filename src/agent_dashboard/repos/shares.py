@@ -235,6 +235,20 @@ class RepoShares:
             except (GitError, OSError, ValueError, NotFound) as exc:
                 log.warning("refreshing repo share %s failed: %s", record.id, exc)
 
+    async def restored(self, repo: Repo) -> None:
+        """After a backup was restored: place every share again from the mirror."""
+        for record in self.of_repo(repo.id):
+            record.sha = None
+            self._save(record)
+            mirror = self.repos.mirror(repo)
+            try:
+                self.sharing.relink(
+                    record.id, mirror if record.form == "mirror" else self.root / record.id / "tree"
+                )
+            except NotFound:
+                continue
+        await self.refresh(repo)
+
     # ------------------------------------------------------------------ checkout
 
     async def _sha(self, git_dir: Path, ref: str) -> str:

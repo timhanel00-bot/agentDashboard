@@ -76,13 +76,15 @@ async def create_node(body: NodeCreate, services: ServicesDep) -> AnyNode:
         fields["project"] = services.projects.resolve(body.project)
     if isinstance(body, AgentCreate):
         if "unrestricted" not in body.model_fields_set:
-            fields["unrestricted"] = services.config.default_unrestricted
+            fields["unrestricted"] = services.settings.for_project(fields["project"]).unrestricted
         fields["runtime"] = (
             "terok"
             if body.agent_cli == "claude-api"
             else body.runtime or services.projects.runtime_for(fields["project"])
         )
         services.runtimes.get(fields["runtime"])  # 400 if unknown
+        if not body.model_fields_set & {"agent_cli", "model", "effort"}:
+            fields |= services.settings.agent_defaults(fields["project"], fields["runtime"])
         if fields.get("bridge_targets") is None:
             fields["bridge_targets"] = (
                 list(services.projects.get(fields["project"]).bridge_targets)

@@ -31,3 +31,11 @@ MIGRATIONS = [
     );
     """,
 ]
+
+_REPOS = "repo IN (SELECT id FROM repos WHERE project = :project)"
+BACKUP = {
+    "repos": ("graph", "project = :project"),
+    "repo_requests": ("graph", "project = :project"),
+    "repo_agents": ("graph", _REPOS),
+    "repo_shares": ("graph", _REPOS),
+}

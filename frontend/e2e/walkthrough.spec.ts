@@ -553,6 +553,7 @@ test('a second project is blank and independent, and can be deleted', async () =
   const before = await cards.count();
   expect(before).toBeGreaterThan(1);
   await page.getByRole('button', { name: 'New project' }).click();
+  await page.getByRole('button', { name: 'Create project' }).click();
   await expect(tabs.getByRole('tab')).toHaveText(['Research', 'new_project']);
   await expect(tabs.getByRole('tab', { name: 'new_project' })).toHaveAttribute('aria-selected', 'true');
   // Blank: only its own orchestrator, not started, nothing from the first project.

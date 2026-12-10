@@ -17,3 +17,12 @@ MIGRATIONS = [
     );
     """,
 ]
+
+BACKUP = {
+    "shares": ("graph", "project = :project AND level != 'shared'"),
+    "share_mounts": (
+        "graph",
+        "share IN (SELECT id FROM shares WHERE project = :project AND level != 'shared')",
+    ),
+}
+BACKUP_GENERAL = {"shares": "level = 'shared'"}

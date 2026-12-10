@@ -93,6 +93,11 @@ MIGRATIONS = [
 ]
 ```
 
+Every table also says whether backups hold it, next to its migrations: `BACKUP` maps a table to
+its section (`graph`, `messages`) and the condition that selects one project's rows, or to `None`
+when it is left out on purpose; `BACKUP_GENERAL` selects rows that belong to no project. See
+`store/backup.py`; a test fails for a table that is in neither.
+
 Use `services.store`: `execute`, `query`, `query_one`, and `with services.store.tx():` for
 several writes. Ids come from `agent_dashboard.store.new_id()`; JSON columns from
 `store.dumps(...)`. Do not touch another package's tables; go through its service.

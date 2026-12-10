@@ -981,6 +981,338 @@
         "title": "AutocompactOptions",
         "type": "object"
       },
+      "Backup": {
+        "properties": {
+          "automatic": {
+            "default": false,
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "all",
+              "project"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/BackupProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/BackupSections-Output"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "name",
+          "size",
+          "created_at",
+          "kind",
+          "sections",
+          "projects",
+          "automatic"
+        ],
+        "title": "Backup",
+        "type": "object"
+      },
+      "BackupExport": {
+        "properties": {
+          "folder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/BackupSections-Input"
+          }
+        },
+        "title": "BackupExport",
+        "type": "object"
+      },
+      "BackupImport": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "sections": {
+            "$ref": "#/components/schemas/BackupSections-Input"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "BackupImport",
+        "type": "object"
+      },
+      "BackupInspect": {
+        "properties": {
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "BackupInspect",
+        "type": "object"
+      },
+      "BackupJob": {
+        "properties": {
+          "action": {
+            "enum": [
+              "export",
+              "import"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "bytes": {
+            "default": 0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "default": "",
+            "title": "Path",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "safety_backup": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Backup"
+          },
+          "state": {
+            "default": "running",
+            "enum": [
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "default": "",
+            "title": "Step",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "project",
+          "state",
+          "step",
+          "bytes",
+          "path",
+          "safety_backup",
+          "warnings",
+          "error"
+        ],
+        "title": "BackupJob",
+        "type": "object"
+      },
+      "BackupList": {
+        "properties": {
+          "backups": {
+            "items": {
+              "$ref": "#/components/schemas/Backup"
+            },
+            "title": "Backups",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "backups"
+        ],
+        "title": "BackupList",
+        "type": "object"
+      },
+      "BackupProject": {
+        "properties": {
+          "agents": {
+            "default": 0,
+            "title": "Agents",
+            "type": "integer"
+          },
+          "exists": {
+            "default": false,
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agents",
+          "exists"
+        ],
+        "title": "BackupProject",
+        "type": "object"
+      },
+      "BackupSections-Input": {
+        "description": "What a backup holds, or what is restored from it.",
+        "properties": {
+          "chats": {
+            "default": true,
+            "title": "Chats",
+            "type": "boolean"
+          },
+          "graph": {
+            "default": true,
+            "title": "Graph",
+            "type": "boolean"
+          },
+          "messages": {
+            "default": false,
+            "title": "Messages",
+            "type": "boolean"
+          },
+          "workspaces": {
+            "default": false,
+            "title": "Workspaces",
+            "type": "boolean"
+          }
+        },
+        "title": "BackupSections",
+        "type": "object"
+      },
+      "BackupSections-Output": {
+        "description": "What a backup holds, or what is restored from it.",
+        "properties": {
+          "chats": {
+            "default": true,
+            "title": "Chats",
+            "type": "boolean"
+          },
+          "graph": {
+            "default": true,
+            "title": "Graph",
+            "type": "boolean"
+          },
+          "messages": {
+            "default": false,
+            "title": "Messages",
+            "type": "boolean"
+          },
+          "workspaces": {
+            "default": false,
+            "title": "Workspaces",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "graph",
+          "chats",
+          "messages",
+          "workspaces"
+        ],
+        "title": "BackupSections",
+        "type": "object"
+      },
       "BindingPreview": {
         "properties": {
           "needs_confirmation": {
@@ -3847,6 +4179,11 @@
             "title": "Coordinator",
             "type": "boolean"
           },
+          "default_cli": {
+            "default": false,
+            "title": "Default Cli",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
@@ -3983,6 +4320,7 @@
           "capabilities",
           "skills",
           "bundles",
+          "default_cli",
           "wake_interval_s",
           "wake_prompt",
           "coordinator",
@@ -4087,6 +4425,9 @@
               }
             ],
             "title": "Runtime"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SettingsOverrides-Input"
           }
         },
         "title": "ProjectCreate",
@@ -4180,6 +4521,16 @@
               }
             ],
             "title": "Runtime"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettingsOverrides-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "ProjectPatch",
@@ -4224,6 +4575,9 @@
             "title": "Effective Runtime",
             "type": "string"
           },
+          "effective_settings": {
+            "$ref": "#/components/schemas/Settings-Output"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -4254,6 +4608,9 @@
           },
           "runtime_binding": {
             "$ref": "#/components/schemas/RuntimeBinding"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SettingsOverrides-Output"
           }
         },
         "required": [
@@ -4264,7 +4621,9 @@
           "runtime_binding",
           "created_at",
           "bridge_targets",
+          "settings",
           "effective_runtime",
+          "effective_settings",
           "agents",
           "nodes"
         ],
@@ -5178,6 +5537,242 @@
           "body"
         ],
         "title": "SendRequest",
+        "type": "object"
+      },
+      "Settings-Input": {
+        "properties": {
+          "agent_cli": {
+            "default": "claude",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "title": "Agent Cli",
+            "type": "string"
+          },
+          "autocompact_tokens": {
+            "default": 200000,
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Autocompact Tokens",
+            "type": "integer"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "unrestricted": {
+            "default": false,
+            "title": "Unrestricted",
+            "type": "boolean"
+          }
+        },
+        "title": "Settings",
+        "type": "object"
+      },
+      "Settings-Output": {
+        "properties": {
+          "agent_cli": {
+            "default": "claude",
+            "pattern": "^[a-z][a-z0-9-]{0,62}$",
+            "title": "Agent Cli",
+            "type": "string"
+          },
+          "autocompact_tokens": {
+            "default": 200000,
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Autocompact Tokens",
+            "type": "integer"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "unrestricted": {
+            "default": false,
+            "title": "Unrestricted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "autocompact_tokens",
+          "unrestricted",
+          "agent_cli",
+          "model",
+          "effort"
+        ],
+        "title": "Settings",
+        "type": "object"
+      },
+      "SettingsOverrides-Input": {
+        "description": "A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:\nthey count only when the project sets its own ``agent_cli``.",
+        "properties": {
+          "agent_cli": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Cli"
+          },
+          "autocompact_tokens": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autocompact Tokens"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrestricted"
+          }
+        },
+        "title": "SettingsOverrides",
+        "type": "object"
+      },
+      "SettingsOverrides-Output": {
+        "description": "A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:\nthey count only when the project sets its own ``agent_cli``.",
+        "properties": {
+          "agent_cli": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Cli"
+          },
+          "autocompact_tokens": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autocompact Tokens"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "unrestricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unrestricted"
+          }
+        },
+        "required": [
+          "autocompact_tokens",
+          "unrestricted",
+          "agent_cli",
+          "model",
+          "effort"
+        ],
+        "title": "SettingsOverrides",
         "type": "object"
       },
       "SetupConfirm": {
@@ -8042,6 +8637,215 @@
         "summary": "Resolve Attention",
         "tags": [
           "attention"
+        ]
+      }
+    },
+    "/api/backups": {
+      "get": {
+        "operationId": "list_backups_api_backups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Backups",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/backups/export": {
+      "post": {
+        "operationId": "export_backup_api_backups_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupExport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Backup",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/backups/import": {
+      "post": {
+        "operationId": "import_backup_api_backups_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupJob"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Backup",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/backups/inspect": {
+      "post": {
+        "operationId": "inspect_backup_api_backups_inspect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BackupInspect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Backup",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/backups/job": {
+      "get": {
+        "description": "The running export or restore, or the last one since the dashboard started.",
+        "operationId": "get_job_api_backups_job_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BackupJob"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Job Api Backups Job Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Job",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/api/backups/{name}": {
+      "delete": {
+        "operationId": "delete_backup_api_backups__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Backup",
+        "tags": [
+          "backups"
         ]
       }
     },
@@ -11397,6 +12201,66 @@
         "summary": "Vault Unlock",
         "tags": [
           "runtimes"
+        ]
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "operationId": "get_settings_api_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings-Output"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "put_settings_api_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings-Output"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Settings",
+        "tags": [
+          "settings"
         ]
       }
     },

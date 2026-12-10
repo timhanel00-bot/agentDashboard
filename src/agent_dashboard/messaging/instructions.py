@@ -20,8 +20,7 @@ def token_budget(services: Any, agent: AgentNode) -> str:
         if tier >= MID
         else ""
     )
-    config = getattr(services, "config", None)
-    cap = int(getattr(config, "context_cap_tokens", 0) or 0)
+    cap = services.settings.for_project(agent.project).autocompact_tokens
     compact = (
         f"- Your context is compacted at {cap:,} tokens. Keep what you must not lose (plan, "
         "open items, ids) in a notes file in your workspace.\n"

@@ -6,3 +6,6 @@ MIGRATIONS = [
     );
     """,
 ]
+
+BACKUP = {"skill_levels": ("graph", "scope = 'project:' || :project")}
+BACKUP_GENERAL = {"skill_levels": "scope = 'shared'"}
