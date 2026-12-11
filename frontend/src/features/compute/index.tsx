@@ -10,6 +10,7 @@ registerView({
   id: 'bridges',
   title: 'Compute',
   placement: 'fullscreen',
+  zone: 'area',
   order: 55,
   component: ComputeView,
 });

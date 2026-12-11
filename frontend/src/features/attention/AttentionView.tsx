@@ -56,11 +56,12 @@ export function AttentionBadge() {
   );
 }
 
-/** Select the agent and show the scope it lives in. */
+/** Select the agent and show the scope it lives in (on the canvas: an open area gives way). */
 export function revealAgent(agentId: string) {
-  const { nodes, select } = useDashboard.getState();
+  const { nodes, select, area, openArea } = useDashboard.getState();
   const node = nodes[agentId] as GraphNode | undefined;
   if (!node) return;
+  if (area) openArea(null);
   const parent = node.parent ?? null;
   const grand = parent ? ((nodes[parent] as GraphNode | undefined)?.parent ?? null) : null;
   useCanvas.getState().enter(parent, grand);

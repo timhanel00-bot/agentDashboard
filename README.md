@@ -113,8 +113,8 @@ in a terminal and press Start again. Without terok, everything runs on the fake 
 
 ## Set up an agent provider
 
-Open **Dashboard settings → Providers**. Select the provider you intend to use
-and complete its sign-in before selecting it on the agent.
+Open **Dashboard settings** (the gear at the right end of the header) **→ Providers**. Select the
+provider you intend to use and complete its sign-in before selecting it on the agent.
 
 | Provider | Set it up |
 | --- | --- |

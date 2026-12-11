@@ -15,6 +15,59 @@
 .ad-shell__title {
   font-size: var(--font-size-lg);
 }
+/* The area switch (PLAN.md 11.18): one frame, the active area filled. */
+.ad-areas {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+.ad-areas__item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background var(--transition),
+    color var(--transition);
+}
+.ad-areas__item:hover {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+.ad-areas__item[aria-current='page'] {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+.ad-areas__item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+/* An open tool: marked, but quieter than the area it lies over. */
+.ad-shell__header .ad-btn--ghost.ad-shell__tool--open {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 600;
+}
+.ad-shell__divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  background: var(--color-border);
+}
 .ad-shell__body {
   display: flex;
   flex: 1;

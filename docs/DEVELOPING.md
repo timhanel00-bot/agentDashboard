@@ -207,6 +207,7 @@ Register from `src/features/<name>/index.tsx` (see `app/registry.ts` for the typ
 ```tsx
 registerInspectorTab({ id: 'skills', title: 'Skills', kinds: ['agent', 'group'], component: SkillsTab });
 registerView({ id: 'messages', title: 'Messages', placement: 'drawer', component: MessagesView });
+registerView({ id: 'tasks', title: 'Tasks', placement: 'fullscreen', zone: 'area', component: BoardView });
 registerCreateAgentSection({ id: 'bridge', title: 'Bridge', component: ({ draft, update }) => ..., validate });
 registerNodeAction({ id: 'open-chat', label: 'Open chat', kinds: ['agent'], run: (n, ctx) => ctx.openView('chat', { agent: n.id }) });
 registerPaletteSection({ id: 'presets', title: 'Presets', component: PresetList });
@@ -214,13 +215,15 @@ setCanvas(DashboardCanvas);   // WP-A
 ```
 
 Same id again replaces the entry; lists sort by `order` (default 100). Views get
-`{ params, close }`; open one with `useDashboard.getState().openView(id, params)`.
+`{ params, close }`; open one with `useDashboard.getState().openView(id, params)`. A view's `zone`
+places it in the header (PLAN.md 11.18): `area` (the area switch beside the canvas), `tools`
+(default; opens over the current area) or `end` (dashboard-wide, at the right end).
 WP-A and WP-F own `features/canvas`, `features/inspector` and `features/chat`: those are thin
 placeholders, replace them freely (keep the `chat` view id and `open-chat` action, or register
 your own).
 
 State: `useDashboard` (zustand, `app/store.ts`) holds nodes, edges, channels, ports, levels,
-runtimes, loaded transcripts, queues, selection, open view, theme. Keep your feature's state in
+runtimes, loaded transcripts, queues, selection, open area and tool view, theme. Keep your feature's state in
 your own zustand store and subscribe to server events with `onEvent('message', fn)` or the
 `useServerEvent('message', fn)` hook. Never open a second WebSocket.
 

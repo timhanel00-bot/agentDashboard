@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentNode } from '../api/types';
 import { registerCreateAgentSection, registerInspectorTab, registerNodeAction, registerView } from './registry';
@@ -52,7 +52,7 @@ describe('Shell', () => {
         return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
       }),
     );
-    useDashboard.setState({ nodes: { a1: agent }, selectedId: null, view: null });
+    useDashboard.setState({ nodes: { a1: agent }, selectedId: null, area: null, view: null, createAgent: { open: false, defaults: {} } });
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -75,5 +75,52 @@ describe('Shell', () => {
     await act(async () => useDashboard.getState().loadRuntimes());
     act(() => useDashboard.getState().openCreateAgent());
     expect(screen.getByText('extra section')).toBeTruthy();
+  });
+
+  it('marks the active area in the switch; tools open over the area and return to it', () => {
+    registerView({ id: 'test-area', title: 'Board', placement: 'fullscreen', zone: 'area', component: () => <p>area body</p> });
+    registerView({ id: 'test-tool', title: 'Inbox', placement: 'drawer', component: ({ close }) => <button onClick={close}>done here</button> });
+    registerView({ id: 'test-end', title: 'Everything settings', placement: 'drawer', zone: 'end', icon: () => <svg />, component: () => <p>settings body</p> });
+    render(<Shell />);
+    const areas = screen.getByRole('navigation', { name: 'areas' });
+    const current = () => within(areas).getAllByRole('button').filter((b) => b.getAttribute('aria-current') === 'page').map((b) => b.textContent);
+    expect(current()).toEqual(['Canvas']);
+    // Areas are not tools, and the dashboard-wide view is an icon button at the end.
+    expect(within(screen.getByRole('navigation', { name: 'tools' })).queryByRole('button', { name: 'Board' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Everything settings' }).getAttribute('title')).toBe('Everything settings');
+
+    fireEvent.click(within(areas).getByRole('button', { name: 'Board' }));
+    expect(current()).toEqual(['Board']);
+    expect(screen.getByText('area body')).toBeTruthy();
+
+    // A tool opened from the area keeps it; closing the tool lands on the area again.
+    fireEvent.click(screen.getByRole('button', { name: 'Inbox' }));
+    expect(screen.getByRole('button', { name: 'done here' })).toBeTruthy();
+    expect(useDashboard.getState().area?.id).toBe('test-area');
+    fireEvent.click(screen.getByRole('button', { name: 'done here' }));
+    expect(useDashboard.getState().view).toBeNull();
+    expect(current()).toEqual(['Board']);
+    expect(screen.getByText('area body')).toBeTruthy();
+
+    // The tool's own close button and closeView() do the same; a second closeView() leaves the area.
+    act(() => useDashboard.getState().openView('test-tool'));
+    fireEvent.click(within(screen.getAllByRole('complementary', { name: 'drawer' })[1]).getByRole('button', { name: 'Close' }));
+    expect(current()).toEqual(['Board']);
+    act(() => useDashboard.getState().closeView());
+    expect(current()).toEqual(['Canvas']);
+
+    // openView of an area keeps its params; switching the area closes an open tool.
+    act(() => useDashboard.getState().openView('test-area', { task: 't1' }));
+    expect(useDashboard.getState().area).toEqual({ id: 'test-area', params: { task: 't1' } });
+    act(() => useDashboard.getState().openView('test-tool'));
+    fireEvent.click(within(areas).getByRole('button', { name: 'Canvas' }));
+    expect(useDashboard.getState().view).toBeNull();
+    expect(screen.queryByText('area body')).toBeNull();
+    expect(current()).toEqual(['Canvas']);
+
+    // The area's close button goes back to the canvas.
+    fireEvent.click(within(areas).getByRole('button', { name: 'Board' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to canvas' }));
+    expect(current()).toEqual(['Canvas']);
   });
 });

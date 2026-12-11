@@ -2108,3 +2108,28 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
 - **API**: `GET /api/board`; `POST|PATCH|DELETE /api/board/tasks[/{id}]`; `POST
   /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|reopen`; `POST /api/board/track`.
   Events `board.updated` (the item's view) and `board.deleted`, debounced.
+
+### 11.18 Areas and tools in the header (2026-12-11)
+
+Tasks and Compute are other parts of the dashboard, like the canvas itself; Attention, Messages,
+Skills, Files, Repos and Roles are tools that show aspects of one and the same dashboard. The
+header shows the difference:
+
+- **Area switch** after the title: a segmented control `Canvas | Tasks | Compute`, one frame with
+  the active segment filled (`aria-current="page"`). Canvas is active when no area is open. Tasks
+  keeps its badge.
+- **Tools** after a divider, as quiet buttons (Attention with its badge); an open tool is marked
+  in the soft accent colour.
+- **Dashboard settings** at the right end, as a gear beside the vault indicator, the "live"
+  badge and the theme switch: it is about the whole dashboard, not about what is shown.
+- **Two slots** in the store: `area` (null: the canvas) and `view` (the open tool). Opening a tool
+  keeps the area, closing it returns to the area (Escape closes the tool first); switching the
+  area closes an open tool. `openView(id, params)` routes by the view's registration, so links
+  such as `openView('tasks', { task })` or `openView('bridges')` switch the area; `closeView()`
+  closes the tool, else the area. A project tab, or the name of an agent in an attention item,
+  shows the canvas.
+- **Registration** (`ViewDef.zone`): `area`, `tools` (default) or `end`; `icon` puts an icon on the
+  button instead of the title (the title stays its name and tooltip). The board and Compute
+  register `area`, Dashboard settings `end`. The shell keys nothing on view ids.
+- Areas are still drawn by the full-screen drawer over the canvas; its close button is "Back to
+  canvas". Canvas keys are off while an area is open.

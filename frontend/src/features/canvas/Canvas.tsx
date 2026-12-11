@@ -477,6 +477,7 @@ function FlowCanvas() {
       const canvas = useCanvas.getState();
       if (canvas.renamingEdge) return;
       const state = useDashboard.getState();
+      if (state.area) return; // an area (Tasks, Compute) covers the canvas
       const all = state.nodes as Record<string, GraphNode>;
       const key = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (key === 'c' || key === 'x' || key === 'v')) {
