@@ -27,9 +27,14 @@ from agent_dashboard.bridge.models import (
     BridgeTargets,
     ComputeTopology,
     ConnectRequest,
+    ContainerLimits,
     EnvironmentChange,
     EnvironmentChanged,
     FactorRequest,
+    GatewayConfig,
+    GatewayFileEdit,
+    GatewayFileResult,
+    GatewayFileText,
     NewEnvironment,
     NewTarget,
     OfferRequest,
@@ -37,6 +42,7 @@ from agent_dashboard.bridge.models import (
     ProjectBridgeResult,
     ScopeBridges,
     ScopeState,
+    SessionLimits,
     SharedJobRequest,
     SharedJobResult,
     SlurmConfig,
@@ -182,8 +188,60 @@ async def add_environment(machine: str, body: NewEnvironment, services: Services
 async def change_environment(
     bridge_id: str, body: EnvironmentChange, services: ServicesDep
 ) -> EnvironmentChanged:
-    """Change the image, GPUs or idle stop of an environment the dashboard may edit."""
+    """Change the settings of an environment the dashboard may edit."""
     return await bridge(services).change_environment(bridge_id, body)
+
+
+@router.patch("/api/bridges/{machine}/limits", response_model=EnvironmentChanged)
+async def change_limits(
+    machine: str, body: ContainerLimits, services: ServicesDep
+) -> EnvironmentChanged:
+    """CPUs and memory of a machine's default container (0: no limit, null: not set). A running
+    container gets them at its next start."""
+    return await bridge(services).set_limits(machine, body)
+
+
+# The gateway's configuration files. They can hold commands the machines run, so nothing but the
+# page may reach these routes, like every other route here (``security.LoopbackGuard``); a file
+# is one of ``gateway_config`` and never a path of the request (``config_files``).
+
+
+@router.get("/api/compute/config", response_model=GatewayConfig)
+async def gateway_config(services: ServicesDep) -> GatewayConfig:
+    """The files of the gateway's configuration, its session limits, and what waits for a
+    restart."""
+    return await bridge(services).gateway_config()
+
+
+@router.get("/api/compute/config/file", response_model=GatewayFileText)
+async def gateway_file(name: str, services: ServicesDep) -> GatewayFileText:
+    """One file's text, without the clients of the dashboard's tasks and with tokens hidden."""
+    return await bridge(services).gateway_file(name)
+
+
+@router.post("/api/compute/config/check", response_model=GatewayFileResult)
+async def check_gateway_file(body: GatewayFileEdit, services: ServicesDep) -> GatewayFileResult:
+    """What the gateway's own loader says about an edited file. Changes nothing."""
+    return await bridge(services).edit_gateway_file(body, save=False)
+
+
+@router.put("/api/compute/config/file", response_model=GatewayFileResult)
+async def save_gateway_file(body: GatewayFileEdit, services: ServicesDep) -> GatewayFileResult:
+    """Check an edited file, write it and reload the gateway; the old text comes back when the
+    gateway refuses. Answers 409 with ``changed`` when the file changed since it was opened."""
+    return await bridge(services).edit_gateway_file(body, save=True)
+
+
+@router.put("/api/compute/config/sessions", response_model=GatewayConfig)
+async def save_session_limits(body: SessionLimits, services: ServicesDep) -> GatewayConfig:
+    """Write ``[sessions]``; it counts from the gateway's next start."""
+    return await bridge(services).set_sessions(body)
+
+
+@router.post("/api/compute/gateway/restart", response_model=GatewayConfig)
+async def restart_gateway(body: UpdateRequest, services: ServicesDep) -> GatewayConfig:
+    """Restart the gateway's service. Answers 409 with ``needs_confirm`` first."""
+    return await bridge(services).restart_gateway(body.confirm)
 
 
 @router.get("/api/bridges/{machine}/slurm", response_model=SlurmConfig)

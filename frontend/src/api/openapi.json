@@ -1677,6 +1677,17 @@
             ],
             "title": "Connected Since"
           },
+          "cpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
           "editable": {
             "default": false,
             "title": "Editable",
@@ -1733,6 +1744,17 @@
             "title": "Login",
             "type": "string"
           },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -1750,6 +1772,9 @@
             },
             "title": "Open",
             "type": "array"
+          },
+          "own": {
+            "$ref": "#/components/schemas/EnvironmentOptions"
           },
           "own_file": {
             "default": false,
@@ -1822,6 +1847,9 @@
           "home",
           "own_file",
           "jobs",
+          "cpus",
+          "memory",
+          "own",
           "offers",
           "open"
         ],
@@ -2069,6 +2097,11 @@
             "title": "Kit",
             "type": "boolean"
           },
+          "limits": {
+            "default": false,
+            "title": "Limits",
+            "type": "boolean"
+          },
           "setup_paths": {
             "items": {
               "type": "string"
@@ -2111,6 +2144,7 @@
           "container_key",
           "setup_paths",
           "environments",
+          "limits",
           "can_update",
           "source"
         ],
@@ -2820,6 +2854,31 @@
         "title": "ComputeTopology",
         "type": "object"
       },
+      "ConfigProblem": {
+        "properties": {
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "line"
+        ],
+        "title": "ConfigProblem",
+        "type": "object"
+      },
       "ConnectRequest": {
         "description": "One connection attempt of a unit; the factor is passed on once and never stored.",
         "properties": {
@@ -2862,6 +2921,39 @@
           "confirm"
         ],
         "title": "Consequence",
+        "type": "object"
+      },
+      "ContainerLimits": {
+        "description": "What a Docker container may use; null: not set, 0: no limit.",
+        "properties": {
+          "cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "pattern": "^0$|^[1-9][0-9]*[KMGTkmgt]i?B?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          }
+        },
+        "title": "ContainerLimits",
         "type": "object"
       },
       "ContextUsage": {
@@ -3512,8 +3604,47 @@
         "type": "object"
       },
       "EnvironmentChange": {
-        "description": "New values of an environment; null fields stay as they are.",
+        "description": "New values of an environment; null ``image``, ``gpus`` and ``idle_stop`` stay as they are.\nThe other settings stay when they are left out, and null takes the key out of the file.",
         "properties": {
+          "auto_connect": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Connect"
+          },
+          "build_location": {
+            "anyOf": [
+              {
+                "enum": [
+                  "login",
+                  "compute"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Build Location"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
           "gpus": {
             "anyOf": [
               {
@@ -3532,6 +3663,19 @@
               }
             ],
             "title": "Gpus"
+          },
+          "host_home": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^$|^/[A-Za-z0-9_./@+-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Home"
           },
           "idle_stop": {
             "anyOf": [
@@ -3558,6 +3702,30 @@
               }
             ],
             "title": "Image"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "pattern": "^0$|^[1-9][0-9]*[KMGTkmgt]i?B?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox"
           }
         },
         "title": "EnvironmentChange",
@@ -3579,6 +3747,97 @@
           "note"
         ],
         "title": "EnvironmentChanged",
+        "type": "object"
+      },
+      "EnvironmentOptions": {
+        "description": "Rarer settings of an environment; null: not set, so the machine's value or\ncomputeMCP's default counts.",
+        "properties": {
+          "auto_connect": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Connect"
+          },
+          "build_location": {
+            "anyOf": [
+              {
+                "enum": [
+                  "login",
+                  "compute"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Build Location"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "host_home": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^$|^/[A-Za-z0-9_./@+-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Home"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "pattern": "^0$|^[1-9][0-9]*[KMGTkmgt]i?B?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox"
+          }
+        },
+        "required": [
+          "cpus",
+          "memory",
+          "host_home",
+          "auto_connect",
+          "sandbox",
+          "build_location"
+        ],
+        "title": "EnvironmentOptions",
         "type": "object"
       },
       "EnvironmentSpec": {
@@ -3886,6 +4145,214 @@
           "truncated"
         ],
         "title": "FsListing",
+        "type": "object"
+      },
+      "GatewayConfig": {
+        "description": "The gateway's configuration as the Compute view edits it.",
+        "properties": {
+          "can_restart": {
+            "default": false,
+            "title": "Can Restart",
+            "type": "boolean"
+          },
+          "directory": {
+            "title": "Directory",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/GatewayFile"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "restart": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restart",
+            "type": "array"
+          },
+          "sessions": {
+            "$ref": "#/components/schemas/SessionLimits-Output"
+          },
+          "sessions_file": {
+            "default": "",
+            "title": "Sessions File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "directory",
+          "files",
+          "sessions",
+          "sessions_file",
+          "restart",
+          "can_restart"
+        ],
+        "title": "GatewayConfig",
+        "type": "object"
+      },
+      "GatewayFile": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "reason",
+          "targets"
+        ],
+        "title": "GatewayFile",
+        "type": "object"
+      },
+      "GatewayFileEdit": {
+        "properties": {
+          "hash": {
+            "maxLength": 64,
+            "title": "Hash",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 500,
+            "title": "Name",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1048576,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text",
+          "hash"
+        ],
+        "title": "GatewayFileEdit",
+        "type": "object"
+      },
+      "GatewayFileResult": {
+        "description": "What a check found or a save did.",
+        "properties": {
+          "commands": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commands",
+            "type": "array"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GatewayFileText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ConfigProblem"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "reconnect": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reconnect",
+            "type": "array"
+          },
+          "restart": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Restart",
+            "type": "array"
+          },
+          "saved": {
+            "default": false,
+            "title": "Saved",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved",
+          "problems",
+          "restart",
+          "reconnect",
+          "commands",
+          "note",
+          "file"
+        ],
+        "title": "GatewayFileResult",
+        "type": "object"
+      },
+      "GatewayFileText": {
+        "properties": {
+          "clients": {
+            "default": 0,
+            "title": "Clients",
+            "type": "integer"
+          },
+          "hash": {
+            "title": "Hash",
+            "type": "string"
+          },
+          "hidden": {
+            "default": 0,
+            "title": "Hidden",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "text",
+          "hash",
+          "clients",
+          "hidden"
+        ],
+        "title": "GatewayFileText",
         "type": "object"
       },
       "GroupCreate": {
@@ -4573,6 +5040,45 @@
       "NewEnvironment": {
         "description": "A further container on a machine, behind the machine's login.",
         "properties": {
+          "auto_connect": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Connect"
+          },
+          "build_location": {
+            "anyOf": [
+              {
+                "enum": [
+                  "login",
+                  "compute"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Build Location"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
           "gpus": {
             "anyOf": [
               {
@@ -4591,6 +5097,19 @@
               }
             ],
             "title": "Gpus"
+          },
+          "host_home": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "pattern": "^$|^/[A-Za-z0-9_./@+-]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host Home"
           },
           "idle_stop": {
             "default": 0,
@@ -4612,6 +5131,19 @@
             ],
             "title": "Image"
           },
+          "memory": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "pattern": "^0$|^[1-9][0-9]*[KMGTkmgt]i?B?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
           "name": {
             "maxLength": 60,
             "minLength": 1,
@@ -4629,6 +5161,17 @@
               }
             ],
             "title": "Offer"
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sandbox"
           }
         },
         "required": [
@@ -4671,6 +5214,16 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$",
             "title": "Image",
             "type": "string"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContainerLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "manual": {
             "anyOf": [
@@ -6881,6 +7434,52 @@
           "body"
         ],
         "title": "SendRequest",
+        "type": "object"
+      },
+      "SessionLimits-Input": {
+        "description": "``[sessions]``: the terminal sessions agents hold in containers.",
+        "properties": {
+          "idle_timeout": {
+            "default": 3600,
+            "maximum": 31536000.0,
+            "minimum": 60.0,
+            "title": "Idle Timeout",
+            "type": "integer"
+          },
+          "max_per_client": {
+            "default": 16,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Per Client",
+            "type": "integer"
+          }
+        },
+        "title": "SessionLimits",
+        "type": "object"
+      },
+      "SessionLimits-Output": {
+        "description": "``[sessions]``: the terminal sessions agents hold in containers.",
+        "properties": {
+          "idle_timeout": {
+            "default": 3600,
+            "maximum": 31536000.0,
+            "minimum": 60.0,
+            "title": "Idle Timeout",
+            "type": "integer"
+          },
+          "max_per_client": {
+            "default": 16,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Per Client",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "max_per_client",
+          "idle_timeout"
+        ],
+        "title": "SessionLimits",
         "type": "object"
       },
       "Settings-Input": {
@@ -12901,7 +13500,7 @@
     },
     "/api/bridges/{bridge_id}/environment": {
       "patch": {
-        "description": "Change the image, GPUs or idle stop of an environment the dashboard may edit.",
+        "description": "Change the settings of an environment the dashboard may edit.",
         "operationId": "change_environment_api_bridges__bridge_id__environment_patch",
         "parameters": [
           {
@@ -13348,6 +13947,59 @@
           }
         },
         "summary": "Add Environment",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{machine}/limits": {
+      "patch": {
+        "description": "CPUs and memory of a machine's default container (0: no limit, null: not set). A running\ncontainer gets them at its next start.",
+        "operationId": "change_limits_api_bridges__machine__limits_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContainerLimits"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Limits",
         "tags": [
           "bridge"
         ]
@@ -13873,6 +14525,237 @@
         "summary": "Merge Channel",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/compute/config": {
+      "get": {
+        "description": "The files of the gateway's configuration, its session limits, and what waits for a\nrestart.",
+        "operationId": "gateway_config_api_compute_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Gateway Config",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/config/check": {
+      "post": {
+        "description": "What the gateway's own loader says about an edited file. Changes nothing.",
+        "operationId": "check_gateway_file_api_compute_config_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayFileEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayFileResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Gateway File",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/config/file": {
+      "get": {
+        "description": "One file's text, without the clients of the dashboard's tasks and with tokens hidden.",
+        "operationId": "gateway_file_api_compute_config_file_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayFileText"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gateway File",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "put": {
+        "description": "Check an edited file, write it and reload the gateway; the old text comes back when the\ngateway refuses. Answers 409 with ``changed`` when the file changed since it was opened.",
+        "operationId": "save_gateway_file_api_compute_config_file_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GatewayFileEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayFileResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Gateway File",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/config/sessions": {
+      "put": {
+        "description": "Write ``[sessions]``; it counts from the gateway's next start.",
+        "operationId": "save_session_limits_api_compute_config_sessions_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionLimits-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Session Limits",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/gateway/restart": {
+      "post": {
+        "description": "Restart the gateway's service. Answers 409 with ``needs_confirm`` first.",
+        "operationId": "restart_gateway_api_compute_gateway_restart_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restart Gateway",
+        "tags": [
+          "bridge"
         ]
       }
     },

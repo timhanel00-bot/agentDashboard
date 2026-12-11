@@ -80,7 +80,11 @@ class TargetConfig:
     environment_of: str | None = None
     # Seconds without use after which the gateway stops an environment's container (0: never).
     idle_stop: int = 0
-    # The keys an environment's own table sets (everything else comes from its machine).
+    # Limits of its container, as configured (None: not set; 0: no limit).
+    cpus: int | None = None
+    memory: str | None = None
+    # The keys its own table sets: an environment's (everything else comes from its machine), or
+    # a machine's ``[container]`` and ``auto_connect``.
     own: dict[str, Any] = field(default_factory=dict, hash=False, compare=False)
     # A machine with ``[container]`` and ``[bundle]``: the gateway accepts environments for it.
     can_have_environments: bool = False
@@ -145,6 +149,9 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
             container_user=str(raw.get("container_user") or "ubuntu"),
             can_have_environments=bool(container) and isinstance(raw.get("bundle"), dict),
             storage=str(container.get("storage-root") or ""),
+            cpus=_cpus(container.get("cpus")),
+            memory=_memory(container.get("memory")),
+            own={**container, **{k: raw[k] for k in ("auto_connect",) if k in raw}},
         )
         machine = replace(machine, home=_home(name, container.get("host-home"), machine.storage))
         found[name] = machine
@@ -160,6 +167,8 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
                 gpus=tuple(str(g) for g in table["gpus"]) if "gpus" in table else machine.gpus,
                 environment_of=name,
                 idle_stop=_seconds(table.get("idle_stop")),
+                cpus=_cpus(table["cpus"]) if "cpus" in table else machine.cpus,
+                memory=_memory(table["memory"]) if "memory" in table else machine.memory,
                 own=dict(table),
                 can_have_environments=False,
             )
@@ -178,6 +187,14 @@ def _image(value: Any) -> str:
 
 def _seconds(value: Any) -> int:
     return int(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0
+
+
+def _cpus(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _memory(value: Any) -> str | None:
+    return str(value) if isinstance(value, int | str) and not isinstance(value, bool) else None
 
 
 def _load_merged(path: Path, seen: set[Path] | None = None) -> dict[str, Any]:

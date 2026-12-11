@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from pydantic import (
@@ -74,6 +75,44 @@ class OpenTask(DomainModel):
     active: bool = False
 
 
+# Memory in Slurm's units, as computeMCP takes it; "0" is no limit.
+_LIMIT_MEMORY = r"^0$|^[1-9][0-9]*[KMGTkmgt]i?B?$"
+# Absolute: the helper on the host expands neither "~" nor "$HOME" in it.
+_HOME_DIR = r"^$|^/[A-Za-z0-9_./@+-]+$"
+
+
+class ContainerLimits(DomainModel):
+    """What a Docker container may use; null: not set, 0: no limit."""
+
+    cpus: int | None = Field(default=None, ge=0, le=100_000)
+    memory: str | None = Field(default=None, max_length=20, pattern=_LIMIT_MEMORY)
+
+    @field_validator("memory")
+    @classmethod
+    def _enough(cls, value: str | None) -> str | None:
+        """A container with less than 256 MiB cannot start the gateway's SSH server."""
+        if value and value != "0":
+            digits = re.match(r"\d+", value)
+            unit = value[len(digits[0]) :][0].upper() if digits else "M"
+            mib = int(digits[0]) * {"K": 1 / 1024, "M": 1, "G": 1024, "T": 1024**2}[unit]
+            if mib < 256:
+                raise ValueError("give the container at least 256M of memory, or 0 for no limit")
+        return value
+
+
+class EnvironmentOptions(ContainerLimits):
+    """Rarer settings of an environment; null: not set, so the machine's value or
+    computeMCP's default counts."""
+
+    # Directory on the host mounted as the container's home ("" or null: one of its own).
+    host_home: str | None = Field(default=None, max_length=500, pattern=_HOME_DIR)
+    # Connect when the gateway starts (never for a login that asks for a second factor).
+    auto_connect: bool | None = None
+    # Apptainer: a writable copy of the image, and where that is built.
+    sandbox: bool | None = None
+    build_location: Literal["login", "compute"] | None = None
+
+
 class Bridge(DomainModel):
     """One unit of the registry: a machine (its default environment, ``parent`` null) or one of
     its environments. Each is a target of the gateway and is offered and opened on its own."""
@@ -118,6 +157,11 @@ class Bridge(DomainModel):
     own_file: bool = False
     # A multi-job Slurm target: jobs run in containers built from the image.
     jobs: bool = False
+    # What its container may use (an environment: its own value, else its machine's; null: set
+    # nowhere, 0: no limit), and what its own table sets.
+    cpus: int | None = None
+    memory: str | None = None
+    own: EnvironmentOptions = Field(default_factory=EnvironmentOptions)
     offers: list[ScopeOffer] = Field(default_factory=list)
     open: list[OpenTask] = Field(default_factory=list)
 
@@ -202,6 +246,8 @@ class BridgeTargets(DomainModel):
     setup_paths: list[str] = Field(default_factory=list)
     # The gateway knows environments (every route entry has ``environment_of``).
     environments: bool = False
+    # The gateway knows limits of a container (its routes have ``container_limits``).
+    limits: bool = False
     # The dashboard can update the gateway to ``source`` (it runs as the dashboard's service).
     can_update: bool = False
     # The computeMCP the dashboard installs: a pip requirement or a checkout.
@@ -217,7 +263,7 @@ GpuKind = Literal["nvidia", "amd", "intel"]
 _IMAGE = r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$"
 
 
-class NewEnvironment(DomainModel):
+class NewEnvironment(EnvironmentOptions):
     """A further container on a machine, behind the machine's login."""
 
     # Shown to the user and changeable later; the short name in the id is made from it.
@@ -241,8 +287,9 @@ class NewEnvironment(DomainModel):
         return value.removeprefix("docker://") if value else None
 
 
-class EnvironmentChange(DomainModel):
-    """New values of an environment; null fields stay as they are."""
+class EnvironmentChange(EnvironmentOptions):
+    """New values of an environment; null ``image``, ``gpus`` and ``idle_stop`` stay as they are.
+    The other settings stay when they are left out, and null takes the key out of the file."""
 
     image: str | None = Field(default=None, max_length=255, pattern=_IMAGE)
     gpus: list[GpuKind] | None = None
@@ -359,6 +406,8 @@ class NewTarget(DomainModel):
     restart_gateway: bool = False
     # A Slurm cluster: its containers run in Slurm jobs; the rest is set in its settings.
     slurm: SlurmStart | None = None
+    # What its default container may use (Docker).
+    limits: ContainerLimits | None = None
 
     @field_validator("name")
     @classmethod
@@ -679,6 +728,83 @@ class SharedJobResult(DomainModel):
     job: SlurmJob | None = None
     # Why an existing shared job was kept as it is ("" when nothing to say).
     note: str = ""
+
+
+# ---------------------------------------------------------------------- the gateway's files
+
+
+class GatewayFile(DomainModel):
+    # As the editor names it: relative to the configuration directory.
+    name: str
+    path: str
+    # Why it cannot be opened here ("": it can).
+    reason: str = ""
+    # The machines it defines.
+    targets: list[str] = Field(default_factory=list)
+
+
+class SessionLimits(DomainModel):
+    """``[sessions]``: the terminal sessions agents hold in containers."""
+
+    # Open at a time per client; every task has one client per unit.
+    max_per_client: int = Field(default=16, ge=1, le=1000)
+    # Seconds without input or output after which a session is closed.
+    idle_timeout: int = Field(default=3600, ge=60, le=31_536_000)
+
+
+class GatewayConfig(DomainModel):
+    """The gateway's configuration as the Compute view edits it."""
+
+    directory: str
+    files: list[GatewayFile] = Field(default_factory=list)
+    sessions: SessionLimits = Field(default_factory=SessionLimits)
+    # Where [sessions] stands when it is not ``config.toml``: it is changed there.
+    sessions_file: str = ""
+    # Saved settings the running gateway does not use before a restart.
+    restart: list[str] = Field(default_factory=list)
+    # The dashboard can restart the gateway (it runs as a service).
+    can_restart: bool = False
+
+
+class GatewayFileText(DomainModel):
+    name: str
+    path: str
+    text: str
+    # Of ``text``: sent back when saving, which is refused when the file changed meanwhile.
+    hash: str
+    # Clients of the dashboard's tasks that stand in the file and are left out of ``text``.
+    clients: int = 0
+    # Tokens and hashes replaced by a placeholder.
+    hidden: int = 0
+
+
+class GatewayFileEdit(DomainModel):
+    name: str = Field(max_length=500)
+    text: str = Field(max_length=1_048_576)
+    hash: str = Field(max_length=64)
+
+
+class ConfigProblem(DomainModel):
+    message: str
+    # Counted from 1; null when it is not about one line of this file.
+    line: int | None = None
+
+
+class GatewayFileResult(DomainModel):
+    """What a check found or a save did."""
+
+    saved: bool = False
+    # Why it was not saved, or could not be.
+    problems: list[ConfigProblem] = Field(default_factory=list)
+    # Changed settings that need a restart of the gateway instead of a reload.
+    restart: list[str] = Field(default_factory=list)
+    # Connected units that use their changed settings only when they connect again.
+    reconnect: list[str] = Field(default_factory=list)
+    # New or changed values that run a command, in words.
+    commands: list[str] = Field(default_factory=list)
+    note: str = ""
+    # The file as it is now, after saving.
+    file: GatewayFileText | None = None
 
 
 ComputeTopology.model_rebuild()

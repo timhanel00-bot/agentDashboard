@@ -1058,7 +1058,7 @@ export interface paths {
         head?: never;
         /**
          * Change Environment
-         * @description Change the image, GPUs or idle stop of an environment the dashboard may edit.
+         * @description Change the settings of an environment the dashboard may edit.
          */
         patch: operations["change_environment_api_bridges__bridge_id__environment_patch"];
         trace?: never;
@@ -1228,6 +1228,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridges/{machine}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Limits
+         * @description CPUs and memory of a machine's default container (0: no limit, null: not set). A running
+         *     container gets them at its next start.
+         */
+        patch: operations["change_limits_api_bridges__machine__limits_patch"];
+        trace?: never;
+    };
     "/api/bridges/{machine}/slurm": {
         parameters: {
             query?: never;
@@ -1382,6 +1403,112 @@ export interface paths {
          *     and message history), so one channel and one port remain.
          */
         post: operations["merge_channel_api_channels__channel_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gateway Config
+         * @description The files of the gateway's configuration, its session limits, and what waits for a
+         *     restart.
+         */
+        get: operations["gateway_config_api_compute_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/config/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Gateway File
+         * @description What the gateway's own loader says about an edited file. Changes nothing.
+         */
+        post: operations["check_gateway_file_api_compute_config_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/config/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gateway File
+         * @description One file's text, without the clients of the dashboard's tasks and with tokens hidden.
+         */
+        get: operations["gateway_file_api_compute_config_file_get"];
+        /**
+         * Save Gateway File
+         * @description Check an edited file, write it and reload the gateway; the old text comes back when the
+         *     gateway refuses. Answers 409 with ``changed`` when the file changed since it was opened.
+         */
+        put: operations["save_gateway_file_api_compute_config_file_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/config/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Session Limits
+         * @description Write ``[sessions]``; it counts from the gateway's next start.
+         */
+        put: operations["save_session_limits_api_compute_config_sessions_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/gateway/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart Gateway
+         * @description Restart the gateway's service. Answers 409 with ``needs_confirm`` first.
+         */
+        post: operations["restart_gateway_api_compute_gateway_restart_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3568,6 +3695,8 @@ export interface components {
             configured: boolean;
             /** Connected Since */
             connected_since: string | null;
+            /** Cpus */
+            cpus: number | null;
             /**
              * Editable
              * @default false
@@ -3617,12 +3746,15 @@ export interface components {
              * @default
              */
             login: string;
+            /** Memory */
+            memory: string | null;
             /** Name */
             name: string;
             /** Offers */
             offers: components["schemas"]["ScopeOffer"][];
             /** Open */
             open: components["schemas"]["OpenTask"][];
+            own: components["schemas"]["EnvironmentOptions"];
             /**
              * Own File
              * @default false
@@ -3781,6 +3913,11 @@ export interface components {
              * @default false
              */
             kit: boolean;
+            /**
+             * Limits
+             * @default false
+             */
+            limits: boolean;
             /** Setup Paths */
             setup_paths: string[];
             /**
@@ -4063,6 +4200,13 @@ export interface components {
             /** Units */
             units: components["schemas"]["Bridge"][];
         };
+        /** ConfigProblem */
+        ConfigProblem: {
+            /** Line */
+            line: number | null;
+            /** Message */
+            message: string;
+        };
         /**
          * ConnectRequest
          * @description One connection attempt of a unit; the factor is passed on once and never stored.
@@ -4082,6 +4226,16 @@ export interface components {
             id: string;
             /** Text */
             text: string;
+        };
+        /**
+         * ContainerLimits
+         * @description What a Docker container may use; null: not set, 0: no limit.
+         */
+        ContainerLimits: {
+            /** Cpus */
+            cpus?: number | null;
+            /** Memory */
+            memory?: string | null;
         };
         /** ContextUsage */
         ContextUsage: {
@@ -4369,15 +4523,28 @@ export interface components {
         };
         /**
          * EnvironmentChange
-         * @description New values of an environment; null fields stay as they are.
+         * @description New values of an environment; null ``image``, ``gpus`` and ``idle_stop`` stay as they are.
+         *     The other settings stay when they are left out, and null takes the key out of the file.
          */
         EnvironmentChange: {
+            /** Auto Connect */
+            auto_connect?: boolean | null;
+            /** Build Location */
+            build_location?: ("login" | "compute") | null;
+            /** Cpus */
+            cpus?: number | null;
             /** Gpus */
             gpus?: ("nvidia" | "amd" | "intel")[] | null;
+            /** Host Home */
+            host_home?: string | null;
             /** Idle Stop */
             idle_stop?: number | null;
             /** Image */
             image?: string | null;
+            /** Memory */
+            memory?: string | null;
+            /** Sandbox */
+            sandbox?: boolean | null;
         };
         /** EnvironmentChanged */
         EnvironmentChanged: {
@@ -4387,6 +4554,25 @@ export interface components {
              */
             note: string;
             unit: components["schemas"]["Bridge"];
+        };
+        /**
+         * EnvironmentOptions
+         * @description Rarer settings of an environment; null: not set, so the machine's value or
+         *     computeMCP's default counts.
+         */
+        EnvironmentOptions: {
+            /** Auto Connect */
+            auto_connect: boolean | null;
+            /** Build Location */
+            build_location: ("login" | "compute") | null;
+            /** Cpus */
+            cpus: number | null;
+            /** Host Home */
+            host_home: string | null;
+            /** Memory */
+            memory: string | null;
+            /** Sandbox */
+            sandbox: boolean | null;
         };
         /**
          * EnvironmentSpec
@@ -4514,6 +4700,98 @@ export interface components {
              * @default false
              */
             truncated: boolean;
+        };
+        /**
+         * GatewayConfig
+         * @description The gateway's configuration as the Compute view edits it.
+         */
+        GatewayConfig: {
+            /**
+             * Can Restart
+             * @default false
+             */
+            can_restart: boolean;
+            /** Directory */
+            directory: string;
+            /** Files */
+            files: components["schemas"]["GatewayFile"][];
+            /** Restart */
+            restart: string[];
+            sessions: components["schemas"]["SessionLimits-Output"];
+            /**
+             * Sessions File
+             * @default
+             */
+            sessions_file: string;
+        };
+        /** GatewayFile */
+        GatewayFile: {
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Targets */
+            targets: string[];
+        };
+        /** GatewayFileEdit */
+        GatewayFileEdit: {
+            /** Hash */
+            hash: string;
+            /** Name */
+            name: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * GatewayFileResult
+         * @description What a check found or a save did.
+         */
+        GatewayFileResult: {
+            /** Commands */
+            commands: string[];
+            file: components["schemas"]["GatewayFileText"] | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Problems */
+            problems: components["schemas"]["ConfigProblem"][];
+            /** Reconnect */
+            reconnect: string[];
+            /** Restart */
+            restart: string[];
+            /**
+             * Saved
+             * @default false
+             */
+            saved: boolean;
+        };
+        /** GatewayFileText */
+        GatewayFileText: {
+            /**
+             * Clients
+             * @default 0
+             */
+            clients: number;
+            /** Hash */
+            hash: string;
+            /**
+             * Hidden
+             * @default 0
+             */
+            hidden: number;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Text */
+            text: string;
         };
         /** GroupCreate */
         GroupCreate: {
@@ -4774,8 +5052,16 @@ export interface components {
          * @description A further container on a machine, behind the machine's login.
          */
         NewEnvironment: {
+            /** Auto Connect */
+            auto_connect?: boolean | null;
+            /** Build Location */
+            build_location?: ("login" | "compute") | null;
+            /** Cpus */
+            cpus?: number | null;
             /** Gpus */
             gpus?: ("nvidia" | "amd" | "intel")[] | null;
+            /** Host Home */
+            host_home?: string | null;
             /**
              * Idle Stop
              * @default 0
@@ -4783,10 +5069,14 @@ export interface components {
             idle_stop?: number;
             /** Image */
             image?: string | null;
+            /** Memory */
+            memory?: string | null;
             /** Name */
             name: string;
             /** Offer */
             offer?: string | null;
+            /** Sandbox */
+            sandbox?: boolean | null;
         };
         /**
          * NewTarget
@@ -4812,6 +5102,7 @@ export interface components {
              * @default ubuntu:24.04
              */
             image?: string;
+            limits?: components["schemas"]["ContainerLimits"] | null;
             manual?: components["schemas"]["ManualHost"] | null;
             /** Name */
             name: string;
@@ -5652,6 +5943,38 @@ export interface components {
             reply_to?: string | null;
             /** Target */
             target: string;
+        };
+        /**
+         * SessionLimits
+         * @description ``[sessions]``: the terminal sessions agents hold in containers.
+         */
+        "SessionLimits-Input": {
+            /**
+             * Idle Timeout
+             * @default 3600
+             */
+            idle_timeout?: number;
+            /**
+             * Max Per Client
+             * @default 16
+             */
+            max_per_client?: number;
+        };
+        /**
+         * SessionLimits
+         * @description ``[sessions]``: the terminal sessions agents hold in containers.
+         */
+        "SessionLimits-Output": {
+            /**
+             * Idle Timeout
+             * @default 3600
+             */
+            idle_timeout: number;
+            /**
+             * Max Per Client
+             * @default 16
+             */
+            max_per_client: number;
         };
         /** Settings */
         "Settings-Input": {
@@ -9137,6 +9460,41 @@ export interface operations {
             };
         };
     };
+    change_limits_api_bridges__machine__limits_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainerLimits"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentChanged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     slurm_settings_api_bridges__machine__slurm_get: {
         parameters: {
             query?: never;
@@ -9496,6 +9854,189 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    gateway_config_api_compute_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayConfig"];
+                };
+            };
+        };
+    };
+    check_gateway_file_api_compute_config_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayFileEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayFileResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    gateway_file_api_compute_config_file_get: {
+        parameters: {
+            query: {
+                name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayFileText"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_gateway_file_api_compute_config_file_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewayFileEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayFileResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_session_limits_api_compute_config_sessions_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionLimits-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayConfig"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restart_gateway_api_compute_gateway_restart_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewayConfig"];
                 };
             };
             /** @description Validation Error */
