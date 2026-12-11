@@ -47,7 +47,7 @@ export interface DashboardState {
   /** A tab the inspector should switch to (set by focusSettings, consumed by the inspector). */
   inspectorTab: string | null;
   view: { id: string; params: ViewParams } | null;
-  createAgent: { open: boolean; defaults: Record<string, unknown> };
+  createAgent: { open: boolean; defaults: Record<string, unknown>; onCreated?: (node: GraphNode) => void };
   theme: Theme;
 
   setNetwork(network: Network): void;
@@ -62,7 +62,8 @@ export interface DashboardState {
   focusSettings(id: string): void;
   openView(id: string, params?: ViewParams): void;
   closeView(): void;
-  openCreateAgent(defaults?: Record<string, unknown>): void;
+  /** `onCreated` runs after the dialog created the agent (the Tasks board adds it to an item). */
+  openCreateAgent(defaults?: Record<string, unknown>, onCreated?: (node: GraphNode) => void): void;
   closeCreateAgent(): void;
   setTheme(theme: Theme): void;
   applyEvent(event: ServerEvent): void;
@@ -203,8 +204,8 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
   closeView() {
     set({ view: null });
   },
-  openCreateAgent(defaults = {}) {
-    set({ createAgent: { open: true, defaults } });
+  openCreateAgent(defaults = {}, onCreated) {
+    set({ createAgent: { open: true, defaults, onCreated } });
   },
   closeCreateAgent() {
     set({ createAgent: { open: false, defaults: {} } });

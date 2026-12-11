@@ -61,7 +61,8 @@ export function revealAgent(agentId: string) {
   select(agentId);
 }
 
-function Item({ item }: { item: AttentionItem }) {
+/** One item with its actions; `agentName` names an agent of another project than the one shown. */
+export function AttentionRow({ item, agentName }: { item: AttentionItem; agentName?: string }) {
   const agent = useDashboard((s) => s.nodes[item.agent]) as GraphNode | undefined;
   const resolve = useAttention((s) => s.resolve);
   const [error, setError] = useState<unknown>(null);
@@ -83,7 +84,7 @@ function Item({ item }: { item: AttentionItem }) {
             disabled={!agent}
             title={agent ? 'Show this agent on the canvas' : 'Agent no longer exists'}
           >
-            {agent?.name ?? item.agent}
+            {agent?.name ?? agentName ?? item.agent}
           </button>
           <span className="ad-spacer" />
           <time className="ad-attention__time" dateTime={item.created_at} title={item.created_at}>
@@ -132,7 +133,7 @@ export function AttentionView() {
   return (
     <ul className="ad-attention">
       {open.map((item) => (
-        <Item key={item.id} item={item} />
+        <AttentionRow key={item.id} item={item} />
       ))}
     </ul>
   );

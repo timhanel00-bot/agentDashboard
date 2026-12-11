@@ -604,6 +604,213 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Board
+         * @description Every item with its team and metrics, and each project's groups that a to-do can adopt.
+         */
+        get: operations["get_board_api_board_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Task */
+        post: operations["create_task_api_board_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Task
+         * @description With ``delete_group`` also the group with everything inside it, after a 409 with
+         *     ``needs_confirm`` that names the number of agents.
+         */
+        delete: operations["delete_task_api_board_tasks__task_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Task */
+        patch: operations["patch_task_api_board_tasks__task_id__patch"];
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}/assign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assign Task
+         * @description To a project (a new group is created there) or to an existing group (adopted).
+         */
+        post: operations["assign_task_api_board_tasks__task_id__assign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close Task */
+        post: operations["close_task_api_board_tasks__task_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}/joined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Task Joined
+         * @description The user created ``agent`` for the item: start the item, or bring the agent in.
+         */
+        post: operations["task_joined_api_board_tasks__task_id__joined_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen Task */
+        post: operations["reopen_task_api_board_tasks__task_id__reopen_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Task */
+        post: operations["start_task_api_board_tasks__task_id__start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}/tell": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell Task
+         * @description A prompt from the user to the item's lead.
+         */
+        post: operations["tell_task_api_board_tasks__task_id__tell_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/tasks/{task_id}/unassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Unassign Task */
+        post: operations["unassign_task_api_board_tasks__task_id__unassign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Track Group
+         * @description An item for a group built by hand, so manual work shows on the board too.
+         */
+        post: operations["track_group_api_board_track_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridge/scope": {
         parameters: {
             query?: never;
@@ -2946,6 +3153,13 @@ export interface components {
             /** Nodes */
             nodes?: number | null;
         };
+        /** AssignRequest */
+        AssignRequest: {
+            /** Group */
+            group?: string | null;
+            /** Project */
+            project?: string | null;
+        };
         /**
          * Attachment
          * @description A file sent with a message (PLAN.md 11.9).
@@ -3221,6 +3435,31 @@ export interface components {
              * @default false
              */
             owned: boolean;
+        };
+        /** Board */
+        Board: {
+            /** Projects */
+            projects: components["schemas"]["BoardProject"][];
+            /** Tasks */
+            tasks: components["schemas"]["TaskView"][];
+        };
+        /** BoardGroup */
+        BoardGroup: {
+            /** Agents */
+            agents: number;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** BoardProject */
+        BoardProject: {
+            /** Groups */
+            groups: components["schemas"]["BoardGroup"][];
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
         };
         /** BootstrapResult */
         BootstrapResult: {
@@ -3663,6 +3902,14 @@ export interface components {
         ClaudeApiUpdate: {
             /** Api Key */
             api_key: string;
+        };
+        /** CloseRequest */
+        CloseRequest: {
+            /**
+             * Stop Agents
+             * @default false
+             */
+            stop_agents?: boolean;
         };
         /**
          * ComputeTopology
@@ -4219,6 +4466,11 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** JoinedRequest */
+        JoinedRequest: {
+            /** Agent */
+            agent: string;
+        };
         /**
          * LevelSkills
          * @description Skills assigned at the project level or the shared level (every project).
@@ -4300,6 +4552,19 @@ export interface components {
             reply_to: string | null;
             /** Sender */
             sender: string;
+        };
+        /** Milestone */
+        Milestone: {
+            /** At */
+            at: string;
+            /** By */
+            by: string;
+            /** Id */
+            id: string;
+            /** Percent */
+            percent: number | null;
+            /** Text */
+            text: string;
         };
         /** ModelApplyResult */
         ModelApplyResult: {
@@ -6241,6 +6506,185 @@ export interface components {
              */
             wanted: boolean;
         };
+        /** TaskCreate */
+        TaskCreate: {
+            /**
+             * Autostart
+             * @default true
+             */
+            autostart?: boolean;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Difficulty */
+            difficulty?: number | null;
+            /** Max Agents */
+            max_agents?: number | null;
+            /** Project */
+            project?: string | null;
+            /** Title */
+            title: string;
+        };
+        /** TaskMember */
+        TaskMember: {
+            /** Id */
+            id: string;
+            /** Lead */
+            lead: boolean;
+            /** Name */
+            name: string;
+            /** Other Tasks */
+            other_tasks: string[];
+            /** Preset */
+            preset: string | null;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "plain" | "coordinator" | "manager";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "created" | "starting" | "idle" | "working" | "waiting" | "blocked" | "stopped" | "error";
+            /** Tier */
+            tier: string;
+        };
+        /** TaskMetrics */
+        TaskMetrics: {
+            /** Agents */
+            agents: number;
+            /** Messages */
+            messages: number;
+            /** Tokens */
+            tokens: number;
+        };
+        /** TaskPatch */
+        TaskPatch: {
+            /** Agents */
+            agents?: string[] | null;
+            /** Autostart */
+            autostart?: boolean | null;
+            /** Description */
+            description?: string | null;
+            /** Difficulty */
+            difficulty?: number | null;
+            /** Lead Pin */
+            lead_pin?: string | null;
+            /** Max Agents */
+            max_agents?: number | null;
+            /** Order */
+            order?: number | null;
+            /** Title */
+            title?: string | null;
+        };
+        /** TaskRemoved */
+        TaskRemoved: {
+            /** Id */
+            id: string;
+            /** Removed */
+            removed: string[];
+        };
+        /** TaskView */
+        TaskView: {
+            /** Agents */
+            agents: string[];
+            /** Attention */
+            attention: number;
+            /**
+             * Autostart
+             * @default true
+             */
+            autostart: boolean;
+            /** Created At */
+            created_at: string;
+            /**
+             * Created By
+             * @default user
+             */
+            created_by: string;
+            /** Created By Name */
+            created_by_name: string | null;
+            /**
+             * Created Group
+             * @default false
+             */
+            created_group: boolean;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Description By */
+            description_by: string | null;
+            /** Difficulty */
+            difficulty: number | null;
+            /** Difficulty By */
+            difficulty_by: string | null;
+            /** Done At */
+            done_at: string | null;
+            /** Group */
+            group: string | null;
+            /** Group Name */
+            group_name: string | null;
+            /** Id */
+            id: string;
+            /** Lead */
+            lead: string | null;
+            /** Lead Pin */
+            lead_pin: string | null;
+            /** Max Agents */
+            max_agents: number | null;
+            /** Members */
+            members: components["schemas"]["TaskMember"][];
+            metrics: components["schemas"]["TaskMetrics"];
+            /** Milestones */
+            milestones: components["schemas"]["Milestone"][];
+            /**
+             * Order
+             * @default 0
+             */
+            order: number;
+            /**
+             * Origin
+             * @default user
+             * @enum {string}
+             */
+            origin: "user" | "observed";
+            /** Progress */
+            progress: number | null;
+            /** Project */
+            project: string | null;
+            /** Started At */
+            started_at: string | null;
+            /**
+             * State
+             * @default todo
+             * @enum {string}
+             */
+            state: "todo" | "staffing" | "running" | "review" | "done";
+            /** Title */
+            title: string;
+            /**
+             * Title By
+             * @default user
+             */
+            title_by: string;
+            /** Warnings */
+            warnings: ("no_agents" | "no_lead" | "over_limit" | "lead_stopped")[];
+        };
+        /** TellRequest */
+        TellRequest: {
+            /** Text */
+            text: string;
+        };
+        /** TrackRequest */
+        TrackRequest: {
+            /** Group */
+            group: string;
+        };
         /** TranscriptEntry */
         TranscriptEntry: {
             /** Agent */
@@ -7447,6 +7891,394 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_board_api_board_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+        };
+    };
+    create_task_api_board_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_task_api_board_tasks__task_id__delete: {
+        parameters: {
+            query?: {
+                delete_group?: boolean;
+                confirm?: boolean;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskRemoved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_task_api_board_tasks__task_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assign_task_api_board_tasks__task_id__assign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_task_api_board_tasks__task_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_joined_api_board_tasks__task_id__joined_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reopen_task_api_board_tasks__task_id__reopen_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_task_api_board_tasks__task_id__start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tell_task_api_board_tasks__task_id__tell_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TellRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unassign_task_api_board_tasks__task_id__unassign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    track_group_api_board_track_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"];
+                };
             };
             /** @description Validation Error */
             422: {

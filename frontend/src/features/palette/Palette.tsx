@@ -25,17 +25,19 @@ function freeSpot(scope: string | null): { x: number; y: number } {
   return { x: Math.round(maxX + 280), y: Math.round(minY) };
 }
 
-function startDrag(e: DragEvent, mime: string, value: string) {
+export function startDrag(e: DragEvent, mime: string, value: string) {
   e.dataTransfer.setData(mime, value);
   e.dataTransfer.setData('text/plain', value);
   e.dataTransfer.effectAllowed = 'copy';
 }
 
-function PaletteItem({
+/** One draggable entry; the Tasks board lists presets with the same look. */
+export function PaletteItem({
   title,
   description,
   icon,
   colour,
+  hint = 'Drag onto the canvas, or click to add.',
   onDragStart,
   onActivate,
 }: {
@@ -43,6 +45,7 @@ function PaletteItem({
   description?: string;
   icon: React.ReactNode;
   colour?: string;
+  hint?: string;
   onDragStart: (e: DragEvent) => void;
   onActivate: () => void;
 }) {
@@ -53,7 +56,7 @@ function PaletteItem({
       draggable
       onDragStart={onDragStart}
       onClick={onActivate}
-      title={`${description ? description + '\n\n' : ''}Drag onto the canvas, or click to add.`}
+      title={`${description ? description + '\n\n' : ''}${hint}`}
       style={{ '--item-accent': colour ?? 'var(--color-accent)' } as React.CSSProperties}
     >
       <span className="ad-palette__icon">{icon}</span>

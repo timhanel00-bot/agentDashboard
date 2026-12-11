@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentNode, GraphNode } from '../../api/types';
-import { draftOf, patchOf, reachText, roleOf, roleText, runtimeLock, scopeOf, validate } from './settings';
+import { draftOf, patchOf, reachText, roleOf, roleText, runtimeLock, scopeOf, toggleCapability, validate } from './settings';
 
 const node = {
   id: 'a1',
@@ -116,5 +116,13 @@ describe('scope', () => {
   it('says when the scope is empty', () => {
     expect(reachText(scopeOf('w3', nodes))).toMatch(/empty/);
     expect(reachText(scopeOf('sib', { sib: nodes.sib, x: n('x', 'agent', 'G1') }))).toBe('Reaches 1 agent: all beside it.');
+  });
+});
+
+describe('toggleCapability', () => {
+  it('brings the base of tasks.observe along and drops it with the base', () => {
+    expect(toggleCapability(['network.read'], 'tasks.observe', true)).toEqual(['network.read', 'transcripts.read', 'tasks.observe']);
+    expect(toggleCapability(['transcripts.read', 'tasks.observe'], 'transcripts.read', false)).toEqual([]);
+    expect(toggleCapability(['transcripts.read', 'tasks.observe'], 'tasks.observe', false)).toEqual(['transcripts.read']);
   });
 });

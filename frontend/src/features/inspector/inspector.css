@@ -16,6 +16,9 @@
   flex-direction: column;
   gap: 6px;
 }
+.ad-settings__needs {
+  padding-left: var(--space-5);
+}
 .ad-settings__cap {
   display: inline-flex;
   flex-wrap: wrap;
