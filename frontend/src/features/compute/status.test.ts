@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { missingSoftware } from '../bridge/GpuNote';
 import { unit, topology } from './fixture';
-import { blockOf, containerText, duration, runtimeHint, stateOf } from './status';
+import { apptainerLine, apptainerProblem, blockOf, containerText, duration, stateOf, withModule } from './status';
 
 describe('the words of the Map', () => {
   it('says how long a container runs, and never more than it knows', () => {
@@ -15,11 +15,31 @@ describe('the words of the Map', () => {
     expect(stateOf(unit({ id: 'a', configured: false }), now).text).toBe('not set up');
   });
 
-  it('helps when a host has no Apptainer, and only then', () => {
-    expect(runtimeHint('connect failed: apptainer not found on login1: no module provides it; see provision-env')).toMatch(/setup lines/);
-    expect(runtimeHint('apptainer not found on login1: none')).not.toMatch(/newer computeMCP/);
-    expect(runtimeHint('exit 1: apptainer not found.')).toMatch(/setup lines.*newer computeMCP/);
-    expect(runtimeHint('Permission denied (publickey)')).toBeNull();
+  it('warns when Apptainer cannot start, and is quiet when the dashboard set it up', () => {
+    const lines = ['source /etc/profile.d/lmod.sh', 'module load apptainer >&2'];
+    const search = { running: false, written: false, docker: true, slurm: false, version: '1.3.4', problem: '', lines: [], modules: [], tried: [], searched: [] };
+    const machine = (apptainer: object | null, over = {}) =>
+      unit({ id: 'x', name: 'X', runtime: 'apptainer', ...over, apptainer: apptainer && { ...search, ...apptainer } } as never);
+    const problem = (m: ReturnType<typeof machine>) => apptainerProblem(m, [m]);
+    const failed = { route: 'failed', error: 'exit 1: apptainer not found.' };
+
+    expect(problem(machine(null))).toBeNull();
+    expect(problem(machine({ source: 'path' }))).toBeNull();
+    const written = machine({ source: 'module', lines, written: true });
+    expect(problem(written)).toBeNull();
+    expect(apptainerLine(written)).toBe('Apptainer 1.3.4 found as a module: module load apptainer.');
+
+    const none = problem(machine({ searched: ['path', 'module', 'spack'], tried: ['/etc/profile.d/lmod.sh'] }));
+    expect(none?.what).toBe('Apptainer cannot start on X.');
+    expect(none?.why).toMatch(/PATH and the usual folders, modules and Spack \(\/etc\/profile.d\/lmod.sh\)/);
+    expect(none?.todo).toMatch(/provision-env.*docker/);
+    expect(problem(machine({ problem: 'The login needs a one-time code.' }))?.what).toMatch(/not known/);
+    expect(problem(machine(null, failed))?.what).toBe('Apptainer cannot start on X.');
+    // Lines of the user: the found ones are only shown.
+    expect(problem(machine({ source: 'module', lines }, { ...failed, setup_lines: ['mine'] }))?.lines).toEqual(lines);
+    expect(problem(machine(null, { route: 'failed', error: 'Permission denied' }))).toBeNull();
+
+    expect(withModule(lines, 'apptainer/1.2')).toEqual([lines[0], 'module load apptainer/1.2 >&2']);
   });
 
   it('names why a machine takes no environment', () => {

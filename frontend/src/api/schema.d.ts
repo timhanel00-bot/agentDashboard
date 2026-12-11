@@ -1207,6 +1207,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridges/{machine}/apptainer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search Apptainer
+         * @description Look for Apptainer on the machine's host (up to a minute) and write the setup lines it
+         *     needs, unless the machine has some already.
+         */
+        post: operations["search_apptainer_api_bridges__machine__apptainer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridges/{machine}/environments": {
         parameters: {
             query?: never;
@@ -3683,6 +3704,7 @@ export interface components {
          *     its environments. Each is a target of the gateway and is offered and opened on its own.
          */
         Bridge: {
+            apptainer: components["schemas"]["RuntimeSearch"] | null;
             /**
              * Can Have Environments
              * @default false
@@ -3787,6 +3809,8 @@ export interface components {
              * @default 0
              */
             sessions: number;
+            /** Setup Lines */
+            setup_lines: string[];
             /**
              * Storage
              * @default
@@ -5817,6 +5841,56 @@ export interface components {
             options_schema: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * RuntimeSearch
+         * @description What the dashboard found when it looked for Apptainer on a machine's host.
+         */
+        RuntimeSearch: {
+            /**
+             * Docker
+             * @default false
+             */
+            docker: boolean;
+            /** Lines */
+            lines: string[];
+            /** Modules */
+            modules: string[];
+            /**
+             * Problem
+             * @default
+             */
+            problem: string;
+            /**
+             * Running
+             * @default false
+             */
+            running: boolean;
+            /** Searched */
+            searched: ("path" | "module" | "spack")[];
+            /**
+             * Slurm
+             * @default false
+             */
+            slurm: boolean;
+            /**
+             * Source
+             * @default
+             * @enum {string}
+             */
+            source: "" | "path" | "folder" | "module" | "spack";
+            /** Tried */
+            tried: string[];
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            /**
+             * Written
+             * @default false
+             */
+            written: boolean;
         };
         /** RuntimeStatus */
         RuntimeStatus: {
@@ -9412,6 +9486,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Bridge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_apptainer_api_bridges__machine__apptainer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuntimeSearch"];
                 };
             };
             /** @description Validation Error */

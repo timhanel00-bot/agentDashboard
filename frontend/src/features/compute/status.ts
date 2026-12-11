@@ -102,11 +102,86 @@ export function containerText(unit: Unit, host: string): string[] {
   return out;
 }
 
-/** What helps when a connect error says that the host has no Apptainer; null for other errors.
- * computeMCP names the host since it looks for Apptainer's module itself; an older one does not. */
-export function runtimeHint(error: string): string | null {
-  const at = /apptainer not found(\s+on\s+\S)?/i.exec(error);
-  if (!at) return null;
-  const lines = 'If Apptainer has to be loaded or added to the PATH first, put the command into the setup lines of the machine.';
-  return at[1] ? lines : `${lines} A newer computeMCP finds Apptainer modules by itself: updating it may be enough.`;
+/** A connect error that says the host has no Apptainer (computeMCP's helper scripts). */
+const NO_APPTAINER = /apptainer not found/i;
+
+const FOUND_AS: Record<string, string> = {
+  path: 'on the PATH',
+  folder: 'in a folder outside the PATH',
+  module: 'as a module',
+  spack: 'with Spack',
+};
+
+const STEPS: Record<string, string> = { path: 'the PATH and the usual folders', module: 'modules', spack: 'Spack' };
+
+export interface Problem {
+  what: string;
+  why: string;
+  todo?: string;
+  lines?: string[];
+}
+
+/** The places that were gone through, in words; '' when the search did not get that far. */
+function searchedWords(search: NonNullable<Unit['apptainer']>): string {
+  const steps = (search.searched ?? []).map((s) => STEPS[s]);
+  if (!steps.length) return '';
+  const all = steps.length > 1 ? `${steps.slice(0, -1).join(', ')} and ${steps.at(-1)}` : steps[0];
+  return `Searched on the host without success: ${all}${search.tried?.length ? ` (${search.tried.join(', ')})` : ''}.`;
+}
+
+/** Why Apptainer does not work on the machine, from the search on its host and the last connects
+ * of its `units`; null when nothing is known to be wrong. */
+export function apptainerProblem(machine: Unit, units: Unit[]): Problem | null {
+  const search = machine.apptainer;
+  const failed = units.some((u) => NO_APPTAINER.test(u.error ?? ''));
+  if (!failed && (machine.runtime !== 'apptainer' || units.some((u) => u.route === 'connected'))) return null;
+  if (search?.running) return null;
+  const what = `Apptainer cannot start on ${machine.name}.`;
+  const mine = (machine.setup_lines ?? []).length > 0;
+  const lines = search?.written ? [] : (search?.lines ?? []);
+  if (search?.source) {
+    const found = `The dashboard found it on the host ${FOUND_AS[search.source]}`;
+    if (lines.length && mine)
+      return failed
+        ? { what, why: `The setup lines in its file do not make it available. ${found}, with other lines; yours were left as they are.`, lines }
+        : null;
+    if (lines.length) return { what, why: `${found}, but could not save the setup lines: ${search.problem}`, lines };
+    if (!failed) return null;
+    return {
+      what,
+      why: `${found}${search.written ? ' and wrote the setup lines' : ''}, but the gateway does not find it there.`,
+      todo: machine.jobs ? 'The compute nodes may be set up differently from the login node.' : undefined,
+    };
+  }
+  if (!failed && (!search || mine)) return null;
+  const ask =
+    'Ask the site how Apptainer is made available (often a module) and put the commands into provision-env.' +
+    (search?.docker && !search.slurm ? ' The host has Docker: runtime = "docker" in [container] works as well.' : '');
+  if (!search) return { what, why: 'The gateway did not find it on the host.', todo: ask };
+  const why = [searchedWords(search), search.problem].filter(Boolean).join(' ');
+  if (failed || search.searched?.length) return { what, why, todo: ask };
+  return { what: `It is not known whether Apptainer starts on ${machine.name}.`, why, todo: `${ask} If it is on the PATH, nothing is needed.` };
+}
+
+/** One quiet line about setup lines that the dashboard wrote; null when it wrote none. */
+export function apptainerLine(machine: Unit): string | null {
+  const search = machine.apptainer;
+  if (!search?.written || !search.lines?.length) return null;
+  const command = search.lines.at(-1)!.replace(/ >&2$/, '');
+  return `Apptainer${search.version ? ` ${search.version}` : ''} found ${FOUND_AS[search.source ?? '']}: ${command}.`;
+}
+
+/** The module a set of setup lines loads Apptainer from; null when none does. */
+export function loadedModule(lines: string[]): string | null {
+  for (const line of lines) {
+    const m = /^\s*module load (\S*apptainer\S*)\s*(?:>&2)?\s*$/.exec(line);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+/** The same lines with another version of that module. */
+export function withModule(lines: string[], name: string): string[] {
+  const now = loadedModule(lines);
+  return now === null ? lines : lines.map((line) => (loadedModule([line]) === now ? `module load ${name} >&2` : line));
 }

@@ -33,6 +33,9 @@ import {
   type Stage,
 } from './slurm';
 import { loadSlurm, saveSlurm } from './store';
+import type { Unit } from './derive';
+import { loadedModule, withModule } from './status';
+import { EditConfig, SearchApptainer, Warning } from './Warning';
 import { WhatIf } from './WhatIf';
 
 /** The settings with the option rows beside them; partition and time have controls of their own. */
@@ -79,7 +82,7 @@ const OPEN = {
 } as const;
 
 /** `setup` is a new object for every request to show the setup lines. */
-export function SlurmEditor({ machine, name, setup = null }: { machine: string; name: string; setup?: object | null }) {
+export function SlurmEditor({ machine, name, unit, setup = null }: { machine: string; name: string; unit?: Unit; setup?: object | null }) {
   const revision = useBridge((s) => s.revision);
   const [config, setConfig] = useState<SlurmConfig | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -173,7 +176,12 @@ export function SlurmEditor({ machine, name, setup = null }: { machine: string; 
           },
         ]}
       />
-      {!config.editable && <div className="cx-sheet__note">{config.reason}</div>}
+      {!config.editable &&
+        (unit?.own_file ? (
+          <Warning what="These settings cannot be changed here." why={config.reason ?? ''} machine={machine} />
+        ) : (
+          <div className="cx-sheet__note">{config.reason}</div>
+        ))}
       {settings.jobs && !before.jobs && <Readiness config={config} />}
       {settings.jobs && before.jobs && (
         <div className="cx-slurm__preview">
@@ -224,7 +232,7 @@ export function SlurmEditor({ machine, name, setup = null }: { machine: string; 
           </motion.div>
         )}
       </AnimatePresence>
-      <Setup draft={draft} set={set} off={off} show={setup} />
+      <Setup draft={draft} set={set} off={off} show={setup} unit={unit} />
       <AnimatePresence initial={false}>
         {dirty && config.editable && (
           <motion.div key="save" className="cx-slurm__save" {...OPEN}>
@@ -578,8 +586,12 @@ function Bundle({ draft, set, off }: Part) {
 }
 
 /** Shell lines before the container runtime is used, on every machine the gateway sets up. */
-function Setup({ draft, set, off, show }: Part & { show: object | null }) {
+function Setup({ draft, set, off, show, unit }: Part & { show: object | null; unit?: Unit }) {
   const { bundle, jobs } = draft.settings;
+  const apptainer = unit?.runtime === 'apptainer';
+  const module = loadedModule(bundle.provision_env);
+  const versions = (unit?.apptainer?.modules ?? []).filter((m) => m !== 'apptainer');
+  const change = (provision_env: string[]) => set({ bundle: { ...bundle, provision_env } });
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!show) return;
@@ -596,12 +608,29 @@ function Setup({ draft, set, off, show }: Part & { show: object | null }) {
         title="Setup lines"
         text={
           <>
-            Commands that run on {jobs ? 'the cluster' : 'the host'} before the container runtime is used. Normally empty: Apptainer modules are
-            found automatically. They count from the next connect.
+            Commands that run on {jobs ? 'the cluster' : 'the host'} before the container runtime is used.{' '}
+            {apptainer && 'The dashboard looks for Apptainer there and fills them in when it needs some. '}They count from the next connect.
           </>
         }
       >
-        <Lines value={bundle.provision_env} disabled={off} onChange={(provision_env) => set({ bundle: { ...bundle, provision_env } })} />
+        <Lines value={bundle.provision_env} disabled={off} onChange={change} />
+        {module && (versions.length > 1 || (versions.length === 1 && versions[0] !== module)) && (
+          <Field label="Apptainer version">
+            {(id) => (
+              <Select
+                id={id}
+                value={module}
+                disabled={off}
+                options={[
+                  { value: 'apptainer', label: "the site's default" },
+                  ...[...new Set([...versions, ...(module === 'apptainer' ? [] : [module])])].map((v) => ({ value: v, label: v })),
+                ]}
+                onChange={(e) => change(withModule(bundle.provision_env, e.target.value))}
+              />
+            )}
+          </Field>
+        )}
+        {apptainer && !bundle.provision_env.length && <SearchApptainer machine={unit} label="Find Apptainer on the host" />}
       </Group>
     </div>
   );
@@ -615,7 +644,7 @@ function Lines({ value, disabled, onChange }: { value: string[]; disabled: boole
           <TextInput
             aria-label={`Setup line ${i + 1}`}
             value={line}
-            placeholder="module load apptainer"
+            placeholder="a shell command"
             disabled={disabled}
             onChange={(e) => onChange(value.map((l, j) => (j === i ? e.target.value : l)))}
           />
@@ -748,6 +777,9 @@ function Readiness({ config }: { config: SlurmConfig }) {
             <span>
               <span className="cx-ready__label">{check.label}</span>
               {check.detail && <span className="cx-ready__detail">{check.detail}</span>}
+              {check.state === 'missing' && check.id !== 'gateway' && (
+                <EditConfig machine={config.machine} table={`targets.${config.machine}.bundle`} />
+              )}
             </span>
           </motion.li>
         ))}

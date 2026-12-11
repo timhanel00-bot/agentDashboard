@@ -21,6 +21,7 @@ import {
   type Settings,
 } from './slurm';
 import { previewAllocation, useCompute } from './store';
+import { Warning } from './Warning';
 
 const NONE: Request = {};
 
@@ -153,7 +154,15 @@ export function WhatIf({
         )}
       </div>
       <div className="cx-lines" aria-live="polite">
-        {refused && <div className="cx-lines__refused">The gateway refuses this: {refused.message}</div>}
+        {refused && refused.field && <div className="cx-lines__refused">The gateway refuses this: {refused.message}</div>}
+        {refused && !refused.field && (
+          <Warning
+            what="The gateway cannot render a job with these settings."
+            why={refused.message}
+            machine={unit.split('.')[0]}
+            table={`targets.${unit.split('.')[0]}.slurm`}
+          />
+        )}
         {preview && (
           <div className={refused ? 'cx-lines__stale' : undefined}>
             <Line name="sbatch" args={preview.sbatch} manual={manual} />

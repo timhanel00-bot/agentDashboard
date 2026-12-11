@@ -54,8 +54,9 @@ interface ComputeStore {
   formH: number;
   /** The gateway's files, as of the last load or change; null: not asked yet. */
   config: GatewayConfig | null;
-  /** The file editor: which file it opens first, and at which table. */
-  editor: { file: string; table: string } | null;
+  /** The file editor: which file it opens first, at which table, and lines to show next to the
+   * text. */
+  editor: { file: string; table: string; lines?: string[] } | null;
   /** A rack that refused an image: it shakes once more for every refusal. */
   shake: { machine: string; n: number } | null;
   /** The computeMCP update, wherever it was started. */
@@ -72,7 +73,7 @@ interface ComputeStore {
   closeForm(): void;
   setFormH(height: number): void;
   loadConfig(): Promise<void>;
-  openFile(file: string, table?: string): void;
+  openFile(file: string, table?: string, lines?: string[]): void;
   closeFile(): void;
   refuse(machine: string): void;
   runUpdate(): Promise<void>;
@@ -150,7 +151,7 @@ export const useCompute = create<ComputeStore>()((set, get) => ({
   async loadConfig() {
     set({ config: await unwrap(api.GET('/api/compute/config')) });
   },
-  openFile: (file, table = '') => set({ editor: { file, table } }),
+  openFile: (file, table = '', lines) => set({ editor: { file, table, lines } }),
   closeFile: () => set({ editor: null }),
   setWhatIf: (unit, request) => set((s) => ({ whatIf: { ...s.whatIf, [unit]: request } })),
   refuse: (machine) => set((s) => ({ shake: { machine, n: (s.shake?.n ?? 0) + 1 } })),
@@ -248,6 +249,16 @@ export async function changeLimits(machine: string, body: Schemas['ContainerLimi
   const result = await unwrap(api.PATCH('/api/bridges/{machine}/limits', { ...machinePath(machine), body }));
   bump();
   return result;
+}
+
+/** Look for Apptainer on the machine's host, up to a minute; setup lines are written when the
+ * machine has none. */
+export async function searchApptainer(machine: string) {
+  try {
+    return await unwrap(api.POST('/api/bridges/{machine}/apptainer', machinePath(machine)));
+  } finally {
+    bump();
+  }
 }
 
 export function readFile(name: string): Promise<GatewayFileText> {

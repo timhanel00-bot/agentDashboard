@@ -2,7 +2,7 @@
  * The side sheet: everything about the selection, and the click equivalent of every gesture of
  * the Map (offer in the scope tree, new environment, connect, stop, remove).
  */
-import { Bot, FileCode2, FolderKanban, LayoutDashboard, Pencil, Plug, Power, Router, Server, Settings, SquareTerminal, Trash2, Users, X } from 'lucide-react';
+import { Bot, FolderKanban, LayoutDashboard, Pencil, Plug, Power, Router, Server, Settings, SquareTerminal, Trash2, Users, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { GraphNode } from '../../api/types';
@@ -16,13 +16,14 @@ import { GpuNote } from '../bridge/GpuNote';
 import { GatewaySheet } from './GatewaySheet';
 import { JobSheet, UnitJobs } from './Jobs';
 import { SlurmEditor } from './SlurmEditor';
+import { ApptainerNote, EditConfig } from './Warning';
 import { UpdateAction } from './Banner';
 import { openBridgeTerminal, removeBridge, renameBridge, type Bridge } from '../bridge/store';
 import { unitColour } from '../bridge/units';
 import { idleText, type Gateway, type Model, type Unit } from './derive';
 import { Advanced, badHome, changedKeys, limitsLine, limitsOf, LimitsField, MachineLimits, MoreOptions, NextStart, type Options } from './EnvOptions';
 import { BlockPanel, forget, LOGIN_TEXT, NameEdit } from './Machine';
-import { blockOf, containerText, duration, ledOf, runtimeHint, stateOf } from './status';
+import { blockOf, containerText, duration, ledOf, stateOf } from './status';
 import { changeEnvironment, connectUnit, stopUnit, useCompute, useNow, type Selection } from './store';
 
 const SHEET = { type: 'spring', stiffness: 320, damping: 34 } as const;
@@ -147,27 +148,8 @@ function Title({ id, name, label }: { id: string; name: string; label: string })
   );
 }
 
-/** Why the last connect failed, and what helps when that is known. */
-function ConnectError({ unit }: { unit: Unit }) {
-  const select = useCompute((s) => s.select);
-  if (!unit.error) return null;
-  const hint = runtimeHint(unit.error);
-  return (
-    <>
-      <pre className="ad-bridge__hint">{unit.error}</pre>
-      {hint && (
-        <div className="cx-sheet__notice cx-sheet__notice--hint">
-          {hint}
-          <div className="cx-sheet__row">
-            <Button size="sm" onClick={() => select({ kind: 'machine', id: unit.parent ?? unit.id, at: 'setup' })}>
-              <SquareTerminal size={13} /> Open setup lines
-            </Button>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
+/** The machine and its environments. */
+const unitsOf = (m: Model, machine: string): Unit[] => Object.values(m.units).filter((u) => u.id === machine || u.parent === machine);
 
 /** What the names are: the one shown here can change, the id and the server name stay. */
 function Names({ unit }: { unit: Unit }) {
@@ -257,7 +239,8 @@ function UnitSheet({ unit, m }: { unit: Unit; m: Model }) {
       <div className="cx-sheet__status">
         <span className={`cx-led cx-led--${state.led}`} /> {state.text}
       </div>
-      <ConnectError unit={unit} />
+      {unit.error && <pre className="ad-bridge__hint">{unit.error}</pre>}
+      {machine && <ApptainerNote machine={machine} units={unitsOf(m, machine.id)} />}
       <Names unit={unit} />
       {unit.editable && machine ? (
         <EnvironmentEditor unit={unit} machine={machine} gateway={m.topology.gateway} />
@@ -380,31 +363,6 @@ function Facts({ unit, machine }: { unit: Unit; machine: boolean }) {
   );
 }
 
-/** Opens the file that defines a machine in the editor, at the table of `unit`. */
-function EditFile({ unit }: { unit: Unit }) {
-  const machine = unit.parent ?? unit.id;
-  const table = unit.parent ? `targets.${machine}.environments.${unit.env}` : `targets.${machine}`;
-  const config = useCompute((s) => s.config);
-  const loadConfig = useCompute((s) => s.loadConfig);
-  const openFile = useCompute((s) => s.openFile);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    loadConfig().catch(setError);
-  }, [loadConfig]);
-  const file = config?.files.find((f) => f.targets.includes(machine));
-  if (error != null) return <ErrorText error={error} />;
-  return (
-    <Button
-      size="sm"
-      disabled={!file || !!file.reason}
-      title={file?.reason || (file ? `Edit ${file.name} here, every setting included` : 'No file of the gateway defines it')}
-      onClick={() => file && openFile(file.name, table)}
-    >
-      <FileCode2 size={13} /> Edit file
-    </Button>
-  );
-}
-
 /** Where a machine's image and GPUs are changed. */
 function FileNote({ machine }: { machine: Unit }) {
   return (
@@ -412,7 +370,7 @@ function FileNote({ machine }: { machine: Unit }) {
       <span className="cx-sheet__note">
         Image, GPUs and everything else are in {machine.own_file ? <code>systems/{machine.id}.toml</code> : 'the gateway file that defines it'}.
       </span>
-      <EditFile unit={machine} />
+      <EditConfig label="Edit file" machine={machine.id} />
     </div>
   );
 }
@@ -497,7 +455,7 @@ function EnvironmentEditor({ unit, machine, gateway }: { unit: Unit; machine: Un
         )}
         {busy && <Spinner />}
         <span className="cx-sheet__push">
-          <EditFile unit={unit} />
+          <EditConfig label="Edit file" machine={machine.id} table={`targets.${machine.id}.environments.${unit.env}`} />
         </span>
       </div>
       {!changed && <NextStart note={note} unit={unit} onDone={() => setNote('')} />}
@@ -572,7 +530,8 @@ function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | 
         <BlockPanel block={block!} gateway={m.topology.gateway} group={group} shaken={false} />
       ) : (
         <>
-          {machine && <ConnectError unit={machine} />}
+          {machine?.error && <pre className="ad-bridge__hint">{machine.error}</pre>}
+          {machine && <ApptainerNote machine={machine} units={unitsOf(m, id)} />}
           {machine && <Names unit={machine} />}
           <dl className="cx-facts">
             <dt>Host</dt>
@@ -597,7 +556,7 @@ function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | 
           )}
           {machine && machine.configured && (
             <Section title="Where containers run">
-              <SlurmEditor machine={id} name={name} setup={setup} />
+              <SlurmEditor machine={id} name={name} setup={setup} unit={machine} />
             </Section>
           )}
           {machine && (

@@ -32,14 +32,14 @@ import logging
 import re
 import shutil
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from agent_dashboard.bridge import config_files, mounts, slurm, ssh_config
+from agent_dashboard.bridge import config_files, mounts, runtime_search, slurm, ssh_config
 from agent_dashboard.bridge.clients import (
     PREFIX,
     ClientRecord,
@@ -78,6 +78,7 @@ from agent_dashboard.bridge.models import (
     OfferEntry,
     OpenTask,
     ProjectBridgeResult,
+    RuntimeSearch,
     ScopeBridge,
     ScopeBridges,
     ScopeLine,
@@ -127,6 +128,8 @@ LOST = "The connection was lost, so the bridge was closed. Tick it to connect ag
 # Private Slurm jobs an agent's client may hold on a multi-job target, unless the machine's
 # settings say otherwise (computeMCP's default as well).
 JOB_LIMIT = 1
+# How a connect error says that the host has no Apptainer (computeMCP's helper scripts).
+NO_APPTAINER = "apptainer not found"
 # The gateway plans and previews such a job; its helper on the cluster refuses to submit it.
 MULTI_NODE = (
     "computeMCP cannot run a job on several nodes yet; it can only be previewed. Ask for one node."
@@ -289,6 +292,12 @@ class BridgeService:
         # What the running gateway started with, once it was changed here: the settings that
         # differ from it wait for a restart.
         self._started_with: dict[str, Any] | None = None
+        # Machine -> the last search for Apptainer on its host, the one running now, and the
+        # machine's configuration after the last one: the same is not searched twice by itself.
+        self._searches: dict[str, RuntimeSearch] = {}
+        self._search_tasks: dict[str, asyncio.Task[RuntimeSearch]] = {}
+        self._searched: dict[str, str] = {}
+        self.search_host: Any = runtime_search.search
 
     # ------------------------------------------------------------------ targets
 
@@ -435,6 +444,8 @@ class BridgeService:
                     f"'{target.name}' is saved, but the gateway did not reload: {exc.message}",
                 ) from exc
             await self.targets(refresh=True)
+        if target.runtime == "apptainer":
+            self._start_search(bridge)  # its answer comes later, whatever it is
         if target.scope is not None:
             await self.set_offer(bridge, target.scope, True, confirm=True)
         else:
@@ -496,6 +507,8 @@ class BridgeService:
             except GatewayError as exc:
                 log.warning("stopping the container of %s failed: %s", unit, exc)
         self.registry.forget(unit)
+        self._searches.pop(unit, None)
+        self._searched.pop(unit, None)
         self._answers.pop(unit, None)
         for servers in self._sessions.values():
             servers.discard(unit)
@@ -759,6 +772,8 @@ class BridgeService:
             raise HTTPException(409, f"Could not connect {name}: {exc.message}") from exc
         finally:
             self._changed()
+        with contextlib.suppress(GatewayError):
+            await self._route(unit)  # what the connect made of it
         return await self._unit(unit)
 
     async def stop_unit(self, unit: str, confirm: bool) -> Bridge:
@@ -1119,7 +1134,11 @@ class BridgeService:
                 raise HTTPException(
                     409, f"{name} needs your second factor (one-time code) to log in."
                 )
-            result = await self.gateway.shared(unit, body.request.overrides(), body.factor)
+            result = await self._with_apptainer(
+                unit,
+                lambda: self.gateway.shared(unit, body.request.overrides(), body.factor),
+                body.factor,
+            )
         except GatewayError as exc:
             raise HTTPException(
                 409, f"Could not start the shared job of {name}: {exc.message}"
@@ -1285,6 +1304,7 @@ class BridgeService:
         """Check the edited text with the gateway's own loader, and with ``save`` write it and
         reload the gateway. Refused (409 with ``changed``) when the file is not the one that was
         opened; a text the loader or the gateway refuses comes back with the problems."""
+        _, old = await self._target_info()
         async with self._host_lock, self._config_lock:
             entry, raw, view = await asyncio.to_thread(self._open_file, body.name)
             if view.hash != body.hash:
@@ -1303,6 +1323,12 @@ class BridgeService:
             if result.saved:
                 result.file = await self.gateway_file(body.name)
         if result.saved:
+            _, configs = await self._target_info()
+            for name, cfg in configs.items():
+                switched = name not in old or old[name].runtime != "apptainer"
+                if cfg.runtime == "apptainer" and switched and not cfg.environment_of:
+                    if not cfg.setup_lines:
+                        self._start_search(name)
             self._changed()
             await self._refresh_shown()
         return result
@@ -1507,6 +1533,8 @@ class BridgeService:
                     cpus=cfg.cpus if cfg else None,
                     memory=cfg.memory if cfg else None,
                     own=_own_options(cfg) if cfg else EnvironmentOptions(),
+                    setup_lines=list(cfg.setup_lines) if cfg and not parent else [],
+                    apptainer=self._searches.get(bridge),
                     offers=offers.offers_of(bridge),
                     open=open_tasks.get(bridge, []),
                 )
@@ -2000,11 +2028,108 @@ class BridgeService:
 
     async def _connect(self, target: str, factor: str | None = None) -> dict[str, Any]:
         lock = self._target_locks.setdefault(target, asyncio.Lock())
-        try:
+
+        async def connect() -> dict[str, Any]:
             async with lock:
                 return await self.gateway.connect(target, factor)
+
+        try:
+            return await self._with_apptainer(target, connect, factor)
         finally:
             self._routes_at = 0.0  # read the route again, also after a failed connect
+
+    # ------------------------------------------------------------------ Apptainer on the host
+
+    async def _with_apptainer(
+        self, target: str, work: Callable[[], Awaitable[Any]], factor: str | None
+    ) -> Any:
+        """``work`` (a connect), and once more when it failed because the host has no Apptainer
+        and the machine got other settings meanwhile: the setup lines of the search."""
+        _, configs = await self._target_info()
+        machine = machine_of(configs[target]) if target in configs else target
+        before = await asyncio.to_thread(self._settings_of, machine)
+        try:
+            return await work()
+        except GatewayError as exc:
+            if NO_APPTAINER not in exc.message.lower() or target not in configs:
+                raise
+            self._changed()
+            await self.find_apptainer(machine, again=False)
+            if await asyncio.to_thread(self._settings_of, machine) == before:
+                raise
+            if factor:
+                raise GatewayError(
+                    exc.status,
+                    "Apptainer was not found at first; the dashboard found it and saved the setup "
+                    "lines. Connect once more, with a new code.",
+                ) from exc
+        return await work()
+
+    def _settings_of(self, machine: str) -> str:
+        """The machine's configuration, to see whether it changed."""
+        try:
+            raw = (_load_merged(self.gateway.files.config).get("targets") or {}).get(machine)
+        except (OSError, ValueError):
+            return ""
+        return json.dumps(raw, sort_keys=True, default=str)
+
+    def _start_search(self, machine: str) -> asyncio.Task[RuntimeSearch]:
+        """The running search of the machine, or a new one."""
+        task = self._search_tasks.get(machine)
+        if task is None or task.done():
+            self._searches[machine] = RuntimeSearch(running=True)
+            task = asyncio.create_task(self._search(machine))
+            self._search_tasks[machine] = task
+        return task
+
+    async def find_apptainer(self, machine: str, again: bool = True) -> RuntimeSearch:
+        """Search on the machine's host and write the setup lines when it has none. ``again``
+        false: not for settings that were searched with already."""
+        _, configs = await self._target_info()
+        self._machine(machine, configs)
+        running = (task := self._search_tasks.get(machine)) is not None and not task.done()
+        settings = await asyncio.to_thread(self._settings_of, machine)
+        if not running and not again and self._searched.get(machine) == settings:
+            return self._searches.get(machine) or RuntimeSearch()
+        return await asyncio.shield(self._start_search(machine))
+
+    async def _search(self, machine: str) -> RuntimeSearch:
+        self._changed()
+        try:
+            _, configs = await self._target_info()
+            result = await self.search_host(self.gateway.files, self._machine(machine, configs))
+            if result.lines:
+                await self._write_found(machine, result)
+        except HTTPException as exc:
+            result = RuntimeSearch(problem=str(exc.detail))
+        except Exception:
+            log.exception("searching Apptainer on %s failed", machine)
+            result = RuntimeSearch(problem="The search failed; the dashboard's log says why.")
+        self._searches[machine] = result
+        self._searched[machine] = await asyncio.to_thread(self._settings_of, machine)
+        self._changed()
+        return result
+
+    async def _write_found(self, machine: str, result: RuntimeSearch) -> None:
+        """Write the found lines into the machine's own file; lines it has stay as they are."""
+        files = self.gateway.files
+        async with self._host_lock, self._config_lock:
+            _, configs = await self._target_info(refresh=True)
+            if self._machine(machine, configs).setup_lines:
+                return
+            try:
+                old = await asyncio.to_thread(
+                    self.host.set_setup_lines, files, machine, result.lines
+                )
+                await self._reload_or_restore(machine, old, "Saving the setup lines")
+            except (SetupError, OSError) as exc:
+                result.problem = str(exc)
+                return
+            except HTTPException as exc:
+                result.problem = str(exc.detail)
+                return
+            result.written = True
+            await self._target_info(refresh=True)
 
     # ------------------------------------------------------------------ open and close
 

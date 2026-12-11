@@ -88,6 +88,10 @@ class TargetConfig:
     own: dict[str, Any] = field(default_factory=dict, hash=False, compare=False)
     # A machine with ``[container]`` and ``[bundle]``: the gateway accepts environments for it.
     can_have_environments: bool = False
+    # ``[bundle] provision-env``: shell lines the gateway runs on the host before the runtime.
+    setup_lines: tuple[str, ...] = ()
+    # The confirmed key of the SSH host (``route_host_key_sha256``), '' when none is set.
+    host_pin: str = ""
     # The container's ``storage-root`` on the host (environments inherit it).
     storage: str = ""
     # The container's home directory on the host: ``host-home`` (never inherited by an
@@ -137,6 +141,7 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
             continue
         container = raw.get("container")
         container = container if isinstance(container, dict) else {}
+        bundle = raw.get("bundle")
         machine = TargetConfig(
             name=name,
             interactive_auth=bool(raw.get("interactive_auth")),
@@ -147,7 +152,9 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
             gpus=tuple(str(g) for g in container.get("gpus") or []),
             client_key=str(raw.get("client_key") or ""),
             container_user=str(raw.get("container_user") or "ubuntu"),
-            can_have_environments=bool(container) and isinstance(raw.get("bundle"), dict),
+            can_have_environments=bool(container) and isinstance(bundle, dict),
+            setup_lines=_lines(bundle.get("provision-env") if isinstance(bundle, dict) else None),
+            host_pin=str(raw.get("route_host_key_sha256") or ""),
             storage=str(container.get("storage-root") or ""),
             cpus=_cpus(container.get("cpus")),
             memory=_memory(container.get("memory")),
@@ -173,6 +180,10 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
                 can_have_environments=False,
             )
     return found
+
+
+def _lines(value: Any) -> tuple[str, ...]:
+    return tuple(str(v) for v in value) if isinstance(value, list) else ()
 
 
 def _home(name: str, host_home: Any, storage: str) -> str:
