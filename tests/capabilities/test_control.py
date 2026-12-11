@@ -79,8 +79,8 @@ def _args(op: str, net: dict) -> dict:
 def test_every_operation_has_a_case():
     # The repos.* and bundles.* operations need a repo and a mirror; tests/repos covers them.
     repos = {op for op in OPERATIONS if op.startswith(("repos.", "bundles."))}
-    # tasks.restart and bridges.* are role-gated (no capability); test_roles covers them.
-    repos |= {"tasks.restart", "bridges.open", "bridges.close"}
+    # tasks.restart and bridges.close are role-gated (no capability); test_roles covers them.
+    repos |= {"tasks.restart", "bridges.close"}
     assert set(VALID_CALLS) == set(OPERATIONS) - {"control.list"} - repos
 
 

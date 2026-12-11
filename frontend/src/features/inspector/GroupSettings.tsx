@@ -3,9 +3,10 @@ import { LogOut, Plug, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { isGroup, type Edge, type GraphNode, type GroupNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
-import { Badge, Button, EmptyState, ErrorText, Field, Row, Section, TextInput } from '../../ui';
+import { Badge, Button, EmptyState, ErrorText, Field, Row, Section, TextInput, Topic } from '../../ui';
 import { moveNode, renameNode } from '../canvas/actions';
 import { useCanvas } from '../canvas/canvasStore';
+import { ScopeBridges } from '../bridge/ScopeBridges';
 import { childrenOf, derivePorts } from '../canvas/model';
 
 export function GroupSettings({ node }: { node: GraphNode }) {
@@ -94,6 +95,9 @@ function GroupForm({ group }: { group: GroupNode }) {
           <div className="ad-muted ad-settings__note">A group left with one member dissolves.</div>
         )}
       </Section>
+      <Topic title="Bridges">
+        <ScopeBridges scope={`node:${group.id}`} kind="group" />
+      </Topic>
       <Section title="Ports">
         {!ports.length && <div className="ad-muted">No channel reaches this group from outside.</div>}
         {ports.map((p) => (

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
+import tomllib
 from collections.abc import Callable
 from typing import Any
 
@@ -86,7 +88,7 @@ class FakeComputeGateway:
     """Stands in for the computeMCP gateway's HTTP API (``bridge.gateway.GatewayClient``).
 
     Its configuration files are real (``directory``), so revocation is tested against the
-    gateway's own file format; routes, clients, enrollments and jobs live in memory. Every
+    gateway's own file format; routes, clients and jobs live in memory. Every
     call is recorded in ``calls``.
     """
 
@@ -100,7 +102,7 @@ class FakeComputeGateway:
         self.files.directory.mkdir(parents=True, exist_ok=True)
         self.files.operator_token.write_text("admin-token\n")
         targets = {"hal": {}, "rosi": {}} if targets is None else targets
-        lines = ["[server]", "allow_enrollment = true", ""]
+        lines = ["[server]", "port = 2222", ""]
         for name, extra in targets.items():
             lines.append(f"[targets.{name}]")
             lines.append(f'ssh_targets = ["{name}"]')
@@ -118,7 +120,6 @@ class FakeComputeGateway:
         self.up = True
         self.connect_error: str | None = None
         self.factor_ok = "123456"
-        self._n = 0
 
     def _check(self) -> None:
         from agent_dashboard.bridge.gateway import GatewayError
@@ -165,31 +166,17 @@ class FakeComputeGateway:
         self.calls.append(("cancel_job", job_id))
 
     async def reload(self) -> None:
+        """Takes over the clients of the configuration file; refuses one the gateway would."""
+        from agent_dashboard.bridge.gateway import GatewayError
+
         self._check()
         self.calls.append(("reload",))
-        text = self.files.config.read_text()
-        for name in list(self.clients_):
-            if f"[clients.{name}]" not in text:
-                del self.clients_[name]
-
-    async def enroll(self, client_id, targets, label, job_limits=None) -> str:
-        """Both handshake halves, as the gateway would: the client is appended to the config
-        and its token hash to tokens.toml."""
-        self._check()
-        self._n += 1
-        token = f"token-{self._n}"
-        self.calls.append(("enroll", client_id, tuple(targets), label, job_limits))
-        block = [f"\n[clients.{client_id}]", f"targets = {list(targets)!r}".replace("'", '"')]
-        block.append(f'label = "{label}"')
-        if job_limits:
-            rendered = ", ".join(f'"{k}" = {v}' for k, v in job_limits.items())
-            block.append(f"job_limits = {{ {rendered} }}")
-        with self.files.config.open("a") as fh:
-            fh.write("\n".join(block) + "\n")
-        with self.files.tokens.open("a") as fh:
-            fh.write(f'"{client_id}" = "sha256:{self._n:064d}"\n')
-        self.clients_[client_id] = {"name": client_id, "targets": list(targets), "label": label}
-        return token
+        config = tomllib.loads(self.files.config.read_text())
+        targets = config.get("targets", {})
+        for name, client in config.get("clients", {}).items():
+            if unknown := set(client["targets"]) - set(targets):
+                raise GatewayError(400, f"[clients.{name}] references unknown target {unknown}")
+        self.clients_ = config.get("clients", {})
 
     def _target_block(self, target: str) -> str:
         text = self.files.config.read_text()
@@ -198,4 +185,12 @@ class FakeComputeGateway:
         return text[start : end if end != -1 else None]
 
     def enrolled(self) -> list[str]:
-        return [c[1] for c in self.calls if c[0] == "enroll"]
+        """The dashboard's clients the running gateway accepts."""
+        return [c for c in self.clients_ if c.startswith("agentdash-")]
+
+    def accepts(self, token: str) -> list[str]:
+        """The targets a bearer token is good for, as the gateway would check it."""
+        digest = "sha256:" + hashlib.sha256(token.encode()).hexdigest()
+        return [
+            t for c in self.clients_.values() if c["token_hash"] == digest for t in c["targets"]
+        ]

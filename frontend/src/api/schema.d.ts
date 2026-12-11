@@ -32,8 +32,8 @@ export interface paths {
         put?: never;
         /**
          * Close Bridge
-         * @description Untick a target: end the agent's sessions and private jobs there and revoke its
-         *     computeMCP client. The target's route stays for other agents.
+         * @description Close a bridge for this agent: end its sessions and private jobs there and have the
+         *     gateway refuse its token. The target's route stays for other agents.
          */
         post: operations["close_bridge_api_agents__agent_id__bridge__target__close_post"];
         delete?: never;
@@ -53,7 +53,7 @@ export interface paths {
         put?: never;
         /**
          * Bridge Factor
-         * @description Log a ticked target with a second factor in (OTP or password typed into the panel). The
+         * @description Log an opened bridge with a second factor in (OTP or password typed into the panel). The
          *     factor goes to the computeMCP gateway for this one login and is never stored.
          */
         post: operations["bridge_factor_api_agents__agent_id__bridge__target__factor_post"];
@@ -74,9 +74,10 @@ export interface paths {
         put?: never;
         /**
          * Open Bridge
-         * @description Tick a target. In a dashboard-made project without the bridge mounts this answers 409
-         *     with ``needs_setup``; ``setup`` (the user confirmed) sets the project up first and
-         *     recreates the agent's container (now when it runs), then the target opens.
+         * @description Open a bridge for this agent; refused (409) when it is not offered to it. In a
+         *     dashboard-made project without the bridge mounts this answers 409 with ``needs_setup``;
+         *     ``setup`` (the user confirmed) sets the project up first and recreates the agent's container
+         *     (now when it runs), then the bridge opens.
          */
         post: operations["open_bridge_api_agents__agent_id__bridge__target__open_post"];
         delete?: never;
@@ -246,6 +247,27 @@ export interface paths {
         put?: never;
         /** Open Agent */
         post: operations["open_agent_api_agents__agent_id__open_ide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agents/{agent_id}/open-terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Agent Terminal
+         * @description A shell in the agent's workspace, inside its container, in a terminal window on this
+         *     computer.
+         */
+        post: operations["open_agent_terminal_api_agents__agent_id__open_terminal_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -582,6 +604,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridge/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scope Bridges
+         * @description Every bridge as seen from ``dashboard``, ``project:<id>`` or ``node:<id>``.
+         */
+        get: operations["scope_bridges_api_bridge_scope_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridge/setup": {
         parameters: {
             query?: never;
@@ -633,19 +675,40 @@ export interface paths {
         /** Bridge Targets */
         get: operations["bridge_targets_api_bridge_targets_get"];
         put?: never;
-        /**
-         * Add Bridge Target
-         * @description Add a compute target to the gateway's configuration. It connects when it is ticked. The
-         *     first ``manual`` host answers 409 with ``needs_restart`` unless ``restart_gateway`` is set.
-         */
-        post: operations["add_bridge_target_api_bridge_targets_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/bridge/targets/{target}": {
+    "/api/bridges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Bridges
+         * @description The registry: every bridge, the scopes it is offered at and the tasks that have it open.
+         */
+        get: operations["list_bridges_api_bridges_get"];
+        put?: never;
+        /**
+         * Add Bridge
+         * @description Add a bridge to the gateway's configuration, offered at ``scope`` if given. It connects
+         *     when it is opened for a task. The first ``manual`` host answers 409 with ``needs_restart``
+         *     unless ``restart_gateway`` is set.
+         */
+        post: operations["add_bridge_api_bridges_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -656,11 +719,76 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Remove Bridge Target
-         * @description Revoke every agent's client for a target and take it out of the gateway's
-         *     configuration.
+         * Remove Bridge
+         * @description Close a bridge for every task and take it out of the gateway's configuration.
          */
-        delete: operations["remove_bridge_target_api_bridge_targets__target__delete"];
+        delete: operations["remove_bridge_api_bridges__bridge_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename Bridge
+         * @description Change the display name. The gateway's name for it and its container stay.
+         */
+        patch: operations["rename_bridge_api_bridges__bridge_id__patch"];
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}/offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Offer Bridge
+         * @description Offer a bridge at a scope or leave the scope out. Opening stays a step of its own for
+         *     each task. Answers 409 with ``needs_confirm`` when this closes bridges or changes containers;
+         *     ``confirm`` goes ahead.
+         */
+        put: operations["offer_bridge_api_bridges__bridge_id__offer_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}/open-terminal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Bridge Terminal
+         * @description A shell in the bridge's container, in a terminal window on this computer.
+         */
+        post: operations["open_bridge_terminal_api_bridges__bridge_id__open_terminal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}/scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bridge Scopes
+         * @description The tree of all scopes with whether the bridge is offered there.
+         */
+        get: operations["bridge_scopes_api_bridges__bridge_id__scopes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2280,11 +2408,6 @@ export interface components {
             /** Project Id */
             project_id: string | null;
             /**
-             * Restart Note
-             * @default An agent session gets the MCP server of a newly ticked target at its next start (restart the agent to use it now).
-             */
-            restart_note: string;
-            /**
              * Status
              * @enum {string}
              */
@@ -2301,8 +2424,8 @@ export interface components {
              * @default claude
              */
             agent_cli?: string;
-            /** Bridge Targets */
-            bridge_targets?: string[] | null;
+            /** Bridges */
+            bridges?: string[] | null;
             /** Bundles */
             bundles?: string[];
             /** Capabilities */
@@ -2875,6 +2998,57 @@ export interface components {
             agents: components["schemas"]["Branch"][];
             /** Upstream */
             upstream: components["schemas"]["Branch"][];
+        };
+        /**
+         * Bridge
+         * @description One bridge of the registry.
+         */
+        Bridge: {
+            /**
+             * Configured
+             * @default true
+             */
+            configured: boolean;
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /** Gpus */
+            gpus: string[];
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /** Id */
+            id: string;
+            /**
+             * Image
+             * @default
+             */
+            image: string;
+            /** Name */
+            name: string;
+            /** Offers */
+            offers: components["schemas"]["ScopeOffer"][];
+            /** Open */
+            open: components["schemas"]["OpenTask"][];
+            /**
+             * Route
+             * @default
+             */
+            route: string;
+            /**
+             * Runtime
+             * @default
+             */
+            runtime: string;
+        };
+        /** BridgeName */
+        BridgeName: {
+            /** Name */
+            name: string;
         };
         /** BridgeTargets */
         BridgeTargets: {
@@ -3768,6 +3942,11 @@ export interface components {
         };
         /** MoveRequest */
         MoveRequest: {
+            /**
+             * Close Bridges
+             * @default false
+             */
+            close_bridges?: boolean;
             /** Parent */
             parent?: string | null;
             position?: components["schemas"]["Position-Input"] | null;
@@ -3796,7 +3975,7 @@ export interface components {
         };
         /**
          * NewTarget
-         * @description A compute target without a scheduler: the gateway logs in to the host (``ssh_host``, a
+         * @description A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a
          *     name from the user's SSH configuration, or ``manual``) and builds its container there.
          *     Slurm targets are configured in the gateway's files.
          */
@@ -3813,6 +3992,11 @@ export interface components {
              * @default
              */
             host_key_sha256?: string;
+            /**
+             * Image
+             * @default ubuntu:24.04
+             */
+            image?: string;
             manual?: components["schemas"]["ManualHost"] | null;
             /** Name */
             name: string;
@@ -3827,6 +4011,8 @@ export interface components {
              * @enum {string}
              */
             runtime?: "docker" | "apptainer";
+            /** Scope */
+            scope?: string | null;
             /**
              * Second Factor
              * @default false
@@ -3852,8 +4038,6 @@ export interface components {
         NodePatch: {
             /** Agent Cli */
             agent_cli?: string | null;
-            /** Bridge Targets */
-            bridge_targets?: string[] | null;
             /** Capabilities */
             capabilities?: string[] | null;
             /** Effort */
@@ -3879,6 +4063,18 @@ export interface components {
             /** Unrestricted */
             unrestricted?: boolean | null;
         };
+        /** OfferRequest */
+        OfferRequest: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm?: boolean;
+            /** Offered */
+            offered: boolean;
+            /** Scope */
+            scope: string;
+        };
         /** OpenAgentBody */
         OpenAgentBody: {
             /**
@@ -3891,6 +4087,32 @@ export interface components {
              * @default
              */
             path?: string;
+        };
+        /**
+         * OpenTask
+         * @description A task the user opened a bridge for.
+         */
+        OpenTask: {
+            /**
+             * Active
+             * @default false
+             */
+            active: boolean;
+            /** Agent */
+            agent: string;
+            /** Name */
+            name: string;
+            /**
+             * Project
+             * @default
+             */
+            project: string;
+            /**
+             * State
+             * @default Unknown
+             * @enum {string}
+             */
+            state: "Open" | "Closed" | "Unavailable" | "Unknown";
         };
         /** Opened */
         Opened: {
@@ -3917,6 +4139,11 @@ export interface components {
          * @description Paste copied or cut nodes (PLAN.md 11.12).
          */
         PasteRequest: {
+            /**
+             * Close Bridges
+             * @default false
+             */
+            close_bridges?: boolean;
             /**
              * Mode
              * @default copy
@@ -4486,6 +4713,82 @@ export interface components {
             state: "running" | "stopped" | "starting" | "missing" | "error" | "unknown";
         };
         /**
+         * ScopeBridge
+         * @description One bridge as seen from a scope.
+         */
+        ScopeBridge: {
+            /**
+             * Configured
+             * @default true
+             */
+            configured: boolean;
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /** Id */
+            id: string;
+            /**
+             * Image
+             * @default
+             */
+            image: string;
+            /** Name */
+            name: string;
+            /**
+             * Offered
+             * @default false
+             */
+            offered: boolean;
+            /** Open */
+            open: components["schemas"]["OpenTask"][];
+            origin: components["schemas"]["ScopeRef"] | null;
+        };
+        /** ScopeBridges */
+        ScopeBridges: {
+            /** Bridges */
+            bridges: components["schemas"]["ScopeBridge"][];
+            scope: components["schemas"]["ScopeRef"];
+        };
+        /** ScopeOffer */
+        ScopeOffer: {
+            /** Excluded */
+            excluded: components["schemas"]["ScopeRef"][];
+            scope: components["schemas"]["ScopeRef"];
+        };
+        /**
+         * ScopeRef
+         * @description A place a bridge can be offered at: ``dashboard``, ``project:<id>`` or ``node:<id>``.
+         */
+        ScopeRef: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "dashboard" | "project" | "group" | "task";
+            /** Name */
+            name: string;
+            /**
+             * Project
+             * @default
+             */
+            project: string;
+            /** Scope */
+            scope: string;
+        };
+        /**
+         * ScopeState
+         * @description One line of the scope tree: whether a bridge is offered there.
+         */
+        ScopeState: {
+            /** Level */
+            level: number;
+            /** Offered */
+            offered: boolean;
+            scope: components["schemas"]["ScopeRef"];
+        };
+        /**
          * SendRequest
          * @description ``POST /api/messages``: the user sends on a channel or to a node.
          */
@@ -4511,8 +4814,6 @@ export interface components {
              * @default 200000
              */
             autocompact_tokens?: number;
-            /** Bridge Targets */
-            bridge_targets?: string[];
             /** Effort */
             effort?: string | null;
             /** Model */
@@ -4535,8 +4836,6 @@ export interface components {
              * @default 200000
              */
             autocompact_tokens: number;
-            /** Bridge Targets */
-            bridge_targets: string[];
             /** Effort */
             effort: string | null;
             /** Model */
@@ -4557,8 +4856,6 @@ export interface components {
             agent_cli?: string | null;
             /** Autocompact Tokens */
             autocompact_tokens?: number | null;
-            /** Bridge Targets */
-            bridge_targets?: string[] | null;
             /** Effort */
             effort?: string | null;
             /** Model */
@@ -4576,8 +4873,6 @@ export interface components {
             agent_cli: string | null;
             /** Autocompact Tokens */
             autocompact_tokens: number | null;
-            /** Bridge Targets */
-            bridge_targets: string[] | null;
             /** Effort */
             effort: string | null;
             /** Model */
@@ -4944,6 +5239,11 @@ export interface components {
         /** StackRequest */
         StackRequest: {
             /**
+             * Close Bridges
+             * @default false
+             */
+            close_bridges?: boolean;
+            /**
              * Group Name
              * @default Group
              */
@@ -5086,12 +5386,22 @@ export interface components {
              */
             error: string;
             /**
+             * Label
+             * @default
+             */
+            label: string;
+            /**
              * Login
              * @default false
              */
             login: boolean;
             /** Name */
             name: string;
+            /**
+             * Needs Restart
+             * @default false
+             */
+            needs_restart: boolean;
             /**
              * Observed
              * @default Unknown
@@ -5672,6 +5982,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Opened"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_agent_terminal_api_agents__agent_id__open_terminal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -6301,6 +6640,37 @@ export interface operations {
             };
         };
     };
+    scope_bridges_api_bridge_scope_get: {
+        parameters: {
+            query: {
+                scope: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeBridges"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_up_gateway_api_bridge_setup_post: {
         parameters: {
             query?: never;
@@ -6372,7 +6742,27 @@ export interface operations {
             };
         };
     };
-    add_bridge_target_api_bridge_targets_post: {
+    list_bridges_api_bridges_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"][];
+                };
+            };
+        };
+    };
+    add_bridge_api_bridges_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -6386,12 +6776,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BridgeTargets"];
+                    "application/json": components["schemas"]["Bridge"];
                 };
             };
             /** @description Validation Error */
@@ -6405,12 +6795,12 @@ export interface operations {
             };
         };
     };
-    remove_bridge_target_api_bridge_targets__target__delete: {
+    remove_bridge_api_bridges__bridge_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                target: string;
+                bridge_id: string;
             };
             cookie?: never;
         };
@@ -6422,7 +6812,137 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BridgeTargets"];
+                    "application/json": components["schemas"]["Bridge"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rename_bridge_api_bridges__bridge_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BridgeName"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    offer_bridge_api_bridges__bridge_id__offer_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeBridges"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_bridge_terminal_api_bridges__bridge_id__open_terminal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bridge_scopes_api_bridges__bridge_id__scopes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeState"][];
                 };
             };
             /** @description Validation Error */

@@ -4,20 +4,29 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import shlex
+from collections.abc import Callable, Coroutine
+from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from agent_dashboard.bridge.models import (
     AgentBridge,
+    Bridge,
+    BridgeName,
     BridgeTargets,
     FactorRequest,
     NewTarget,
+    OfferRequest,
     ProjectBridgeRequest,
     ProjectBridgeResult,
+    ScopeBridges,
+    ScopeState,
     SshHosts,
 )
 from agent_dashboard.bridge.service import POLL_S, BridgeService
 from agent_dashboard.domain.graph import AgentNode
+from agent_dashboard.runtime.terok.vault import TerminalUnavailable, open_command_terminal
 from agent_dashboard.services import Services, ServicesDep
 
 log = logging.getLogger(__name__)
@@ -34,37 +43,52 @@ def register(services: Services) -> None:
     services.provide("bridge", service)
 
     async def on_started(agent: AgentNode) -> None:
-        service.task_stopped(agent.id)  # a new start may open the stored targets again
+        service.task_stopped(agent.id)  # a new start may connect the opened bridges again
         if agent.runtime == "terok":
             await service.refresh(agent.id)
 
     async def on_stopped(agent: AgentNode) -> None:
         service.task_stopped(agent.id)
 
-    def on_deleted(event) -> None:  # revoke the deleted agent's clients
-        agent_id = (event.data or {}).get("id", "")
-        service.forget(agent_id)
-        if agent_id:
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                return
-            task = loop.create_task(service.end_sessions(agent_id))
-            pending.add(task)
-            task.add_done_callback(pending.discard)
-
-    def on_created(event) -> None:
-        # "Open for new agents" (PLAN.md 7.2, WP-E2): agents made by any route other than
-        # POST /api/nodes (which applies the project's targets itself), e.g. a preset drop.
-        data = event.data if isinstance(event.data, dict) else {}
-        if data.get("kind") == "agent":
-            service.apply_new_agent_defaults(str(data.get("id", "")))
-
     pending: set[asyncio.Task] = set()
+
+    def soon(work: Callable[[], Coroutine[Any, Any, None]]) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:  # no server is running; the poll catches up
+            return
+        task = loop.create_task(work())
+        pending.add(task)
+        task.add_done_callback(pending.discard)
+
+    parents: dict[str, tuple] = {}
+
+    def on_node(event) -> None:
+        """Moved and deleted nodes may lose bridges, new ones may be in a project that has no
+        client kit yet."""
+        data = event.data if isinstance(event.data, dict) else {}
+        node_id = str(data.get("id", ""))
+        if event.type == "node.deleted":
+            parents.pop(node_id, None)
+            service.forget(node_id)
+            soon(service.reconcile)
+            return
+        place = (data.get("parent"), data.get("project"))
+        moved = parents.get(node_id, place) != place
+        parents[node_id] = place
+        if event.type == "node.created":
+            soon(service.give_client)
+        elif moved:
+            soon(service.reconcile)
+
     services.sessions.on_started.append(on_started)
     services.sessions.on_stopped.append(on_stopped)
-    services.bus.subscribe("node.deleted", on_deleted)
-    services.bus.subscribe("node.created", on_created)
+    services.sessions.instruction_providers.append(service.instructions)
+    for node in services.graph.load().nodes.values():
+        parents[node.id] = (node.parent, node.project)
+    for kind in ("node.created", "node.updated", "node.deleted"):
+        services.bus.subscribe(kind, on_node)
+    service.registry.migrate(services.graph.load(), services.projects.names())
 
 
 async def poll_bridges(services: Services) -> None:
@@ -90,18 +114,65 @@ async def set_up_gateway(services: ServicesDep) -> BridgeTargets:
     return await bridge(services).set_up_gateway()
 
 
-@router.post("/api/bridge/targets", response_model=BridgeTargets)
-async def add_bridge_target(body: NewTarget, services: ServicesDep) -> BridgeTargets:
-    """Add a compute target to the gateway's configuration. It connects when it is ticked. The
-    first ``manual`` host answers 409 with ``needs_restart`` unless ``restart_gateway`` is set."""
-    return await bridge(services).add_target(body)
+@router.get("/api/bridges", response_model=list[Bridge])
+async def list_bridges(services: ServicesDep) -> list[Bridge]:
+    """The registry: every bridge, the scopes it is offered at and the tasks that have it open."""
+    return await bridge(services).bridges()
 
 
-@router.delete("/api/bridge/targets/{target}", response_model=BridgeTargets)
-async def remove_bridge_target(target: str, services: ServicesDep) -> BridgeTargets:
-    """Revoke every agent's client for a target and take it out of the gateway's
-    configuration."""
-    return await bridge(services).remove_target(target)
+@router.post("/api/bridges", response_model=Bridge, status_code=201)
+async def add_bridge(body: NewTarget, services: ServicesDep) -> Bridge:
+    """Add a bridge to the gateway's configuration, offered at ``scope`` if given. It connects
+    when it is opened for a task. The first ``manual`` host answers 409 with ``needs_restart``
+    unless ``restart_gateway`` is set."""
+    return await bridge(services).add_bridge(body)
+
+
+@router.patch("/api/bridges/{bridge_id}", response_model=list[Bridge])
+async def rename_bridge(bridge_id: str, body: BridgeName, services: ServicesDep) -> list[Bridge]:
+    """Change the display name. The gateway's name for it and its container stay."""
+    await bridge(services).rename(bridge_id, body.name)
+    return await bridge(services).bridges()
+
+
+@router.delete("/api/bridges/{bridge_id}", response_model=list[Bridge])
+async def remove_bridge(bridge_id: str, services: ServicesDep) -> list[Bridge]:
+    """Close a bridge for every task and take it out of the gateway's configuration."""
+    await bridge(services).remove_bridge(bridge_id)
+    return await bridge(services).bridges()
+
+
+@router.put("/api/bridges/{bridge_id}/offer", response_model=ScopeBridges)
+async def offer_bridge(bridge_id: str, body: OfferRequest, services: ServicesDep) -> ScopeBridges:
+    """Offer a bridge at a scope or leave the scope out. Opening stays a step of its own for
+    each task. Answers 409 with ``needs_confirm`` when this closes bridges or changes containers;
+    ``confirm`` goes ahead."""
+    await bridge(services).set_offer(bridge_id, body.scope, body.offered, body.confirm)
+    return await bridge(services).scope_bridges(body.scope)
+
+
+@router.get("/api/bridges/{bridge_id}/scopes", response_model=list[ScopeState])
+async def bridge_scopes(bridge_id: str, services: ServicesDep) -> list[ScopeState]:
+    """The tree of all scopes with whether the bridge is offered there."""
+    return bridge(services).offers().tree(bridge_id)
+
+
+@router.get("/api/bridge/scope", response_model=ScopeBridges)
+async def scope_bridges(scope: str, services: ServicesDep) -> ScopeBridges:
+    """Every bridge as seen from ``dashboard``, ``project:<id>`` or ``node:<id>``."""
+    return await bridge(services).scope_bridges(scope)
+
+
+@router.post("/api/bridges/{bridge_id}/open-terminal", status_code=204)
+async def open_bridge_terminal(bridge_id: str, services: ServicesDep) -> None:
+    """A shell in the bridge's container, in a terminal window on this computer."""
+    command = await bridge(services).terminal_command(bridge_id)
+    try:
+        await open_command_terminal(
+            f"Bridge {bridge_id}", "The connection ended with an error.", *command
+        )
+    except TerminalUnavailable as exc:
+        raise HTTPException(409, f"{exc}. Command: {shlex.join(command)}") from None
 
 
 @router.post("/api/bridge/ssh-hosts", response_model=SshHosts)
@@ -120,9 +191,10 @@ async def agent_bridge(agent_id: str, services: ServicesDep) -> AgentBridge:
 async def open_bridge(
     agent_id: str, target: str, services: ServicesDep, setup: bool = False
 ) -> AgentBridge:
-    """Tick a target. In a dashboard-made project without the bridge mounts this answers 409
-    with ``needs_setup``; ``setup`` (the user confirmed) sets the project up first and
-    recreates the agent's container (now when it runs), then the target opens."""
+    """Open a bridge for this agent; refused (409) when it is not offered to it. In a
+    dashboard-made project without the bridge mounts this answers 409 with ``needs_setup``;
+    ``setup`` (the user confirmed) sets the project up first and recreates the agent's container
+    (now when it runs), then the bridge opens."""
     return await bridge(services).open(agent_id, target, setup=setup)
 
 
@@ -130,7 +202,7 @@ async def open_bridge(
 async def bridge_factor(
     agent_id: str, target: str, body: FactorRequest, services: ServicesDep
 ) -> AgentBridge:
-    """Log a ticked target with a second factor in (OTP or password typed into the panel). The
+    """Log an opened bridge with a second factor in (OTP or password typed into the panel). The
     factor goes to the computeMCP gateway for this one login and is never stored."""
     return await bridge(services).submit_factor(agent_id, target, body.factor)
 
@@ -150,6 +222,6 @@ async def set_project_bridge(
 
 @router.post("/api/agents/{agent_id}/bridge/{target}/close", response_model=AgentBridge)
 async def close_bridge(agent_id: str, target: str, services: ServicesDep) -> AgentBridge:
-    """Untick a target: end the agent's sessions and private jobs there and revoke its
-    computeMCP client. The target's route stays for other agents."""
+    """Close a bridge for this agent: end its sessions and private jobs there and have the
+    gateway refuse its token. The target's route stays for other agents."""
     return await bridge(services).close(agent_id, target)

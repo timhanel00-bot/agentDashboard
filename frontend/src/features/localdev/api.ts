@@ -9,6 +9,7 @@ export const localApi = {
   workspace: (agentId: string) => unwrap(api.GET('/api/agents/{agent_id}/workspace', agent(agentId))),
   openAgent: (agentId: string, path = '', force = false) =>
     unwrap(api.POST('/api/agents/{agent_id}/open-ide', { ...agent(agentId), body: { path, force } })),
+  openTerminal: (agentId: string) => unwrap(api.POST('/api/agents/{agent_id}/open-terminal', agent(agentId))),
   candidates: (repoId: string) => unwrap(api.GET('/api/repos/{repo_id}/local-candidates', repo(repoId))),
   exportBranch: (repoId: string, branch: string, opts: { name?: string; force?: boolean; open?: boolean } = {}) =>
     unwrap(api.POST('/api/repos/{repo_id}/export', { ...repo(repoId), body: { branch, ...opts } })),

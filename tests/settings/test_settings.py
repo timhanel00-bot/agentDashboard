@@ -1,7 +1,6 @@
 """Dashboard-wide settings, what a project overrides, and where they take effect."""
 
 from agent_dashboard.domain.graph import AgentOptions, AutocompactOptions
-from agent_dashboard.domain.projects import Project
 from agent_dashboard.domain.settings import SettingsOverrides
 from agent_dashboard.messaging.instructions import token_budget
 from agent_dashboard.testing import add_agent, await_until, create_agent
@@ -28,7 +27,6 @@ def test_defaults_come_from_the_config_file_until_saved(app, client):
         "agent_cli": "claude",
         "model": None,
         "effort": None,
-        "bridge_targets": [],
     }
     _save(client, unrestricted=False)
     assert client.get("/api/settings").json()["unrestricted"] is False
@@ -83,13 +81,6 @@ def test_new_agents_start_with_the_settings(client):
     worker = client.post("/api/presets/worker/instantiate", json={"project": project})
     if worker.status_code < 300:
         assert worker.json()["model"] == "sonnet"
-
-
-def test_stored_projects_keep_the_targets_they_had():
-    old = {"id": "p", "name": "p", "bridge_targets": ["hal"], "settings": {"unrestricted": True}}
-    project = Project.model_validate(old)
-    assert project.settings.bridge_targets == ["hal"] and project.settings.unrestricted is True
-    assert Project.model_validate({**old, "bridge_targets": []}).settings.bridge_targets is None
 
 
 async def test_the_limit_compacts_at_the_projects_value(services):

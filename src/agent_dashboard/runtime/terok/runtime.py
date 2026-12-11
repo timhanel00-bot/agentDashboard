@@ -985,20 +985,20 @@ class TerokRuntime(AgentRuntime):
     # ------------------------------------------------------------------ sessions
 
     async def opencode_login_command(self, agent: AgentNode) -> list[str]:
+        why = "Start the Terok agent before signing in to OpenCode."
+        return await self._interactive(agent, why, "opencode", "auth", "login")
+
+    async def shell_command(self, agent: AgentNode) -> list[str]:
+        """A shell in the agent's workspace, inside its container."""
+        why = "Start the agent first: its container is not running."
+        return await self._interactive(agent, why, "bash", "-l")
+
+    async def _interactive(self, agent: AgentNode, stopped: str, *command: str) -> list[str]:
         state = self.task_info(agent)
         if not state or (await self.status(agent)).state != "running":
-            raise RuntimeFailure("Start the Terok agent before signing in to OpenCode.")
-        return [
-            self._require_cli().podman,
-            "exec",
-            "-it",
-            "-w",
-            CONTAINER_WORKSPACE,
-            state["container"],
-            "opencode",
-            "auth",
-            "login",
-        ]
+            raise RuntimeFailure(stopped)
+        podman = self._require_cli().podman
+        return [podman, "exec", "-it", "-w", CONTAINER_WORKSPACE, state["container"], *command]
 
     async def open_session(self, agent: AgentNode, resume: str | None) -> AgentSession:
         cli = self._require_cli()

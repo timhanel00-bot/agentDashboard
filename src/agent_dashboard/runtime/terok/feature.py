@@ -17,6 +17,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from agent_dashboard import features as features_mod
+from agent_dashboard.runtime.base import RuntimeFailure
 from agent_dashboard.runtime.terok.cli import TerokCli, find_terok_python
 from agent_dashboard.runtime.terok.runtime import TerokRuntime
 from agent_dashboard.runtime.terok.vault import POLL_S as VAULT_POLL_S
@@ -53,7 +54,7 @@ def build_runtime(services: Services) -> TerokRuntime | None:
     runtime.on_headless_session_id = remember_headless_session
 
     async def mcp_servers_of(agent) -> list[dict]:
-        # The compute bridge's MCP servers for the agent's ticked targets (PLAN.md 7.2).
+        # The compute bridge's MCP servers for what is offered to the agent (PLAN.md 7.2).
         try:
             bridge = services.get("bridge")
         except LookupError:
@@ -188,6 +189,26 @@ async def authenticate_provider(
     except TerminalUnavailable as exc:
         raise HTTPException(
             409, f"Could not open a terminal: {exc}. Run {title!r} in a terminal."
+        ) from exc
+
+
+@router.post("/api/agents/{agent_id}/open-terminal", status_code=204)
+async def open_agent_terminal(agent_id: str, services: ServicesDep) -> None:
+    """A shell in the agent's workspace, inside its container, in a terminal window on this
+    computer."""
+    agent = services.graph.get_agent(agent_id)
+    runtime = _runtime(services)
+    if runtime is None or agent.runtime != "terok":
+        raise HTTPException(409, "Only terok agents have a container to open a terminal in.")
+    try:
+        command = await runtime.shell_command(agent)
+    except RuntimeFailure as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        await open_command_terminal(agent.name, "The shell ended with an error.", *command)
+    except TerminalUnavailable as exc:
+        raise HTTPException(
+            409, f"Could not open a terminal: {exc}. Run {shlex.join(command)!r} in a terminal."
         ) from exc
 
 

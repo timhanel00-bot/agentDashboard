@@ -113,7 +113,6 @@ COPIED_AGENT_FIELDS = (
     "options",
     "capabilities",
     "skills",
-    "bridge_targets",
 )
 
 
@@ -891,18 +890,22 @@ class GraphState:
         project: str,
         positions: dict[str, Position],
         agent_fields: Callable[[AgentNode], dict[str, Any]] | None = None,
+        copies: dict[str, str] | None = None,
     ) -> list[str]:
         """Paste copies of ``roots`` (PLAN.md 11.12) into ``parent`` of ``project``, each root
         at ``positions[root]``. Groups come with everything inside; channels are copied when
         both ends of an edge lie in the copy (a group's port only with its outer edge). Agents
         start fresh, with the configuration of the original (``agent_fields`` may override
-        it). Root names get a number free at the target level. Returns the new root ids."""
+        it). Root names get a number free at the target level. Returns the new root ids; ``copies``
+        gets every pair of old and new id."""
         if parent is not None and self.group(parent).project != project:
             raise GraphError("a group holds nodes of its own project only")
         inside: list[str] = []
         for root in roots:
             inside += [root, *self.descendants(root)]
         mapping = {old: new_id() for old in inside}
+        if copies is not None:
+            copies.update(mapping)
         root_set = set(roots)
         taken = {n.name for n in self.children(parent, project)}
         # ``descendants`` lists parents before their children, so a new parent exists first.

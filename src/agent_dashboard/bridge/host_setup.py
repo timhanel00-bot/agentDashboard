@@ -2,7 +2,7 @@
 
 The gateway runs once per host; task containers only get the client kit (``mounts.py``). This
 module does what the manual installation did: a venv with computeMCP in the dashboard's state
-directory, the first gateway configuration with enrollment allowed and a systemd user service. An
+directory, the first gateway configuration and a systemd user service. An
 existing configuration or gateway service of the user is used as it is. A target is added as
 computeMCP's own wizard does it, as a file under ``systems/`` next to ``config.toml``; the SSH
 side is in ``ssh_config.py``.
@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_dashboard.bridge import mounts, ssh_config
-from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged
+from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, parse_targets
 
 UNIT = "agentdash-compute-gateway.service"
 # The unit computeMCP ships: a gateway the user installed by hand is started, not replaced.
@@ -34,8 +34,9 @@ BOOTSTRAP_SCRIPT = """
 import json, sys
 from compute_mcp.setup import Wizard, run_bootstrap
 a = json.load(sys.stdin)
-# Listen address, port, allow enrollment, set up a target now.
-answers = iter(["127.0.0.1", str(a["port"]), "y", "n"])
+# Listen address, port, allow enrollment, set up a target now. No enrollment: the dashboard adds
+# its clients itself, and nobody else can ask for access then.
+answers = iter(["127.0.0.1", str(a["port"]), "n", "n"])
 wizard = Wizard(input_fn=lambda _: next(answers), print_fn=lambda *_: None, terminal=True)
 sys.exit(run_bootstrap(a["config"], wizard=wizard))
 """
@@ -58,7 +59,7 @@ answers = setup.TargetAnswers(
     auto_connect=False,
     container_runtime=a["runtime"],
     container_storage_root=a["storage"],
-    container_image=("docker://" if a["runtime"] == "apptainer" else "") + "ubuntu:24.04",
+    container_image=("docker://" if a["runtime"] == "apptainer" else "") + a["image"],
     container_gpus=tuple(a["gpus"]),
     bundle=True,
 )
@@ -115,6 +116,40 @@ class HostSetup:
         agents can never read (file policy)."""
         return files.directory / "container_key"
 
+    def free_id(self, files: GatewayFiles, target: dict[str, Any]) -> str:
+        """The target name for a new bridge: made from its display name, and not one that stands
+        for something else. The host keeps the container of a removed target under its name, so
+        that name is used again only for the same host and image."""
+        base = re.sub(r"[^A-Za-z0-9_-]+", "-", target["name"]).strip("-_").lower()[:36] or "bridge"
+        try:
+            known = {n.lower() for n in files.targets()}
+        except (OSError, ValueError) as exc:
+            raise SetupError(f"The gateway configuration cannot be read: {exc}") from exc
+        number, name = 1, base
+        while name in known or not self._reusable(files, name, target):
+            number += 1
+            name = f"{base}-{number}"
+        return name
+
+    def _reusable(self, files: GatewayFiles, name: str, target: dict[str, Any]) -> bool:
+        if self._target_file(files, name).exists():
+            return False
+        path = self._target_file(files, name)
+        removed = path.with_name(path.name + ".removed")
+        if not removed.exists():
+            return True
+        try:
+            old = parse_targets(tomllib.loads(removed.read_text())).get(name)
+        except (OSError, ValueError):
+            return False
+        # A typed host may be another one than last time.
+        host = target.get("ssh_host")
+        return (
+            old is not None
+            and host is not None
+            and (old.host, old.image) == (host, target["image"])
+        )
+
     def add_target(self, files: GatewayFiles, target: dict[str, Any]) -> bool:
         """Write ``systems/<name>.toml`` and include it; the caller reloads the gateway. Returns
         whether the gateway was restarted. Raises ``RestartNeeded`` when a manual host needs
@@ -155,7 +190,7 @@ class HostSetup:
                     "ssh_host": ssh_host,
                     **{
                         k: target[k]
-                        for k in ("name", "runtime", "gpus", "storage", "second_factor")
+                        for k in ("name", "runtime", "image", "gpus", "storage", "second_factor")
                     },
                 },
             )
@@ -198,14 +233,9 @@ class HostSetup:
     @staticmethod
     def _check_config(files: GatewayFiles) -> None:
         try:
-            server = _load_merged(files.config).get("server") or {}
+            _load_merged(files.config)
         except (OSError, ValueError) as exc:
             raise SetupError(f"{files.config} cannot be read: {exc}") from exc
-        if not server.get("allow_enrollment"):
-            raise SetupError(
-                f"{files.config} exists and does not allow enrollment. The dashboard does not "
-                "change it: set allow_enrollment = true under [server], then try again."
-            )
 
     def _install_package(self) -> None:
         source = mounts.source_spec()

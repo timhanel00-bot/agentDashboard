@@ -168,6 +168,45 @@ textarea.ad-input {
 .ad-section:last-child {
   border-bottom: none;
 }
+.ad-topic {
+  border-bottom: 1px solid var(--color-border);
+}
+.ad-topic:last-child {
+  border-bottom: none;
+}
+.ad-topic__summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  cursor: pointer;
+  list-style: none;
+}
+.ad-topic__summary::-webkit-details-marker {
+  display: none;
+}
+.ad-topic__summary::before {
+  content: '▸';
+  color: var(--color-text-muted);
+}
+.ad-topic[open] > .ad-topic__summary::before {
+  content: '▾';
+}
+.ad-topic__summary:hover {
+  background: var(--color-surface-2);
+}
+.ad-topic__state {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+  text-align: right;
+}
+.ad-topic__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) var(--space-3);
+}
+
 .ad-section__title {
   margin: 0;
   font-size: var(--font-size-xs);

@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
+import { confirmedMove } from './actions';
 import type { Scope, XY } from './model';
 
 export const CLIPBOARD_KEY = 'agentDashboard.canvas.clipboard';
@@ -112,11 +113,14 @@ export async function pasteClip(target?: PasteTarget): Promise<GraphNode[]> {
   }
   const to = target ?? besideOriginals(clip);
   const position = to.position ? { x: Math.round(to.position.x), y: Math.round(to.position.y) } : null;
-  const result = await unwrap(
-    api.POST('/api/nodes/paste', {
-      body: { nodes: clip.nodes, mode: clip.mode, project: projectId, parent: to.parent, position },
-    }),
+  const result = await confirmedMove((close_bridges) =>
+    unwrap(
+      api.POST('/api/nodes/paste', {
+        body: { nodes: clip.nodes, mode: clip.mode, project: projectId, parent: to.parent, position, close_bridges },
+      }),
+    ),
   );
+  if (!result) return [];
   if (clip.mode === 'cut') useClipboard.getState().set(null);
   const first = result.nodes[0];
   if (first) useDashboard.getState().select(first.id);

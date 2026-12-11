@@ -34,6 +34,9 @@ def test_bridge_switch_adds_and_removes_exactly_its_mount_and_grant(
         return False
 
     bridge.container_has_kit = no_kit  # type: ignore[method-assign]
+    offers = bridge.offers()
+    offers.set("hal", "dashboard", True)
+    bridge.registry.save(offers)
     project_id = services.projects.default_id()
     name = runtime.provisioned_name(project_id)
     original = [

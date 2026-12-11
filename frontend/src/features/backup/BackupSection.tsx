@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import type { Schemas } from '../../api/types';
-import { Button, Checkbox, ErrorText, Field, Section, Spinner, Stack, TextInput } from '../../ui';
+import { Button, Checkbox, ErrorText, Field, Spinner, Stack, TextInput, Topic } from '../../ui';
 import { confirmAction } from '../../ui/confirm';
 import { formatBytes } from '../files/api';
 import { PathPicker } from '../files/PathPicker';
@@ -182,7 +182,7 @@ export function BackupSection({ projectId, reload = () => window.location.reload
     });
 
   return (
-    <Section title="Backup">
+    <Topic title="Backup">
       <Stack gap={2}>
         <span className="ad-muted">
           {projectId
@@ -262,6 +262,6 @@ export function BackupSection({ projectId, reload = () => window.location.reload
         {job && <JobStatus job={job} />}
         <ErrorText error={error} />
       </Stack>
-    </Section>
+    </Topic>
   );
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from fastapi import APIRouter
 
 from agent_dashboard.domain.graph import (
@@ -30,7 +32,7 @@ from agent_dashboard.graph.schemas import (
     StackRequest,
     StackResult,
 )
-from agent_dashboard.services import ServicesDep
+from agent_dashboard.services import Services, ServicesDep
 from agent_dashboard.store import new_id
 
 router = APIRouter(tags=["graph"])
@@ -46,8 +48,21 @@ AGENT_ONLY = {
     "unrestricted",
     "options",
     "capabilities",
-    "bridge_targets",
 }
+
+
+async def _move[T](
+    services: Services, change: Callable[[GraphState], T], close_bridges: bool = False
+) -> T:
+    """Apply a change that gives nodes another place. 409 with ``needs_confirm`` when it would
+    close bridges that are not offered there, unless the user agreed."""
+    bridge = services.extras.get("bridge")
+    if bridge is not None and not close_bridges:
+        bridge.check_graph_change(change)
+    result = services.graph.mutate(change)
+    if bridge is not None:
+        await bridge.reconcile()
+    return result
 
 
 @router.get("/api/network", response_model=Network)
@@ -67,6 +82,7 @@ async def get_node(node_id: str, services: ServicesDep) -> AnyNode:
 async def create_node(body: NodeCreate, services: ServicesDep) -> AnyNode:
     fields = body.model_dump()
     bundles = fields.pop("bundles", None) or []
+    bridges = fields.pop("bridges", None)
     if body.parent is not None:
         parent = services.graph.get_node(body.parent)
         if body.project and parent.project != body.project:
@@ -85,19 +101,13 @@ async def create_node(body: NodeCreate, services: ServicesDep) -> AnyNode:
         services.runtimes.get(fields["runtime"])  # 400 if unknown
         if not body.model_fields_set & {"agent_cli", "model", "effort"}:
             fields |= services.settings.agent_defaults(fields["project"], fields["runtime"])
-        if fields.get("bridge_targets") is None:
-            fields["bridge_targets"] = (
-                services.settings.for_project(fields["project"]).bridge_targets
-                if fields["runtime"] == "terok"
-                else []
-            )
         node: AnyNode = AgentNode(id=new_id(), **fields)
-        bridge = services.extras.get("bridge")
-        if bridge is not None:
-            bridge.created_by_api(node.id)  # its targets are already as the caller asked
     else:
         node = GroupNode(id=new_id(), **fields)
     created = services.graph.mutate(lambda s: s.add_node(node))
+    bridge = services.extras.get("bridge")
+    if bridge is not None and bridges is not None:
+        bridge.set_task_offers(created.id, bridges)
     if bundles:
         # File bundles ticked in the create dialog (PLAN.md 11.7), shared at task level.
         await services.get("sharing").apply_bundles_to_agent(created.id, bundles)
@@ -159,7 +169,9 @@ async def delete_node(node_id: str, services: ServicesDep) -> Removed:
 
 @router.post("/api/nodes/{node_id}/stack", response_model=StackResult)
 async def stack_node(node_id: str, body: StackRequest, services: ServicesDep) -> StackResult:
-    group = services.graph.mutate(lambda s: s.stack(node_id, body.target, body.group_name))
+    group = await _move(
+        services, lambda s: s.stack(node_id, body.target, body.group_name), body.close_bridges
+    )
     return StackResult(group=group)
 
 
@@ -169,7 +181,7 @@ async def move_node(node_id: str, body: MoveRequest, services: ServicesDep) -> A
         state.move(node_id, body.parent, body.position)
         return state.node(node_id).model_copy(deep=True)
 
-    return services.graph.mutate(apply)
+    return await _move(services, apply, body.close_bridges)
 
 
 # A copy pasted without a pointer position lands this far from its original.
@@ -216,7 +228,7 @@ async def paste_nodes(body: PasteRequest, services: ServicesDep) -> PasteResult:
                 state.move(root, body.parent, places[root] if body.position else None)
             return [state.node(r).model_copy(deep=True) for r in roots]
 
-        return PasteResult(nodes=services.graph.mutate(move))
+        return PasteResult(nodes=await _move(services, move, body.close_bridges))
 
     state = services.graph.load()
     roots = state.top_nodes(body.nodes)
@@ -225,7 +237,6 @@ async def paste_nodes(body: PasteRequest, services: ServicesDep) -> PasteResult:
         raise GraphError("the copied nodes belong to different projects")
     same_project = sources == {project}
     project_runtime = services.projects.runtime_for(project)
-    project_targets = services.settings.for_project(project).bridge_targets
 
     def agent_fields(src: AgentNode) -> dict:
         """Within its project a copy keeps the runtime; elsewhere it takes the project's."""
@@ -233,27 +244,20 @@ async def paste_nodes(body: PasteRequest, services: ServicesDep) -> PasteResult:
         services.runtimes.get(runtime)  # 400 if unknown
         if runtime == src.runtime:
             return {}
-        return {
-            "runtime": runtime,
-            "runtime_options": {},
-            "bridge_targets": project_targets if runtime == "terok" else [],
-        }
+        return {"runtime": runtime, "runtime_options": {}}
 
-    bridge = services.extras.get("bridge")
+    copies: dict[str, str] = {}
 
     def copy(state: GraphState) -> list[AnyNode]:
         roots = state.top_nodes(body.nodes)
         places = _paste_positions(state, roots, body.position, PASTE_OFFSET)
-        new = state.copy_nodes(roots, body.parent, project, places, agent_fields)
-        if bridge is not None:
-            # The copies carry their bridge targets already: no "new agent" defaults on top.
-            for node_id in new:
-                for agent in [node_id, *state.descendant_agents(node_id)]:
-                    if isinstance(state.nodes[agent], AgentNode):
-                        bridge.created_by_api(agent)
+        new = state.copy_nodes(roots, body.parent, project, places, agent_fields, copies)
         return [state.node(r).model_copy(deep=True) for r in new]
 
     created = services.graph.mutate(copy)
+    bridge = services.extras.get("bridge")
+    if bridge is not None:
+        bridge.copy_offers(copies)
     return PasteResult(nodes=created)
 
 

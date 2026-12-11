@@ -24,8 +24,6 @@ DEFAULT_PORT = 2222
 # Gateway calls that may log into a target (2FA, slow Slurm allocations) get this long.
 CONNECT_TIMEOUT_S = 600.0
 STATUS_TIMEOUT_S = 10.0
-ENROLL_POLL_S = 0.2
-ENROLL_WAIT_S = 30.0
 
 
 class GatewayError(Exception):
@@ -73,12 +71,18 @@ class TargetConfig:
     name: str
     interactive_auth: bool = False  # needs a second factor at every login
     multijob: bool = False  # 0.2.0 multi-job Slurm target (shared/private jobs)
-    label: str = ""
+    host: str = ""  # the first SSH route
+    runtime: str = ""
+    image: str = ""
+    gpus: tuple[str, ...] = ()
+    # How the gateway logs in to the container at the end of the route.
+    client_key: str = ""
+    container_user: str = "ubuntu"
 
 
 @dataclass
 class GatewayFiles:
-    """The operator's view of the gateway configuration (read only, except revocation)."""
+    """The operator's view of the gateway configuration."""
 
     directory: Path = field(default_factory=config_dir)
 
@@ -106,18 +110,28 @@ class GatewayFiles:
     def targets(self) -> dict[str, TargetConfig]:
         """Targets from ``config.toml`` and its ``include`` chain. Raises ``OSError`` or
         ``ValueError`` for a missing or broken file."""
-        merged = _load_merged(self.config)
-        found: dict[str, TargetConfig] = {}
-        for name, raw in (merged.get("targets") or {}).items():
-            if not isinstance(raw, dict):
-                continue
-            found[name] = TargetConfig(
-                name=name,
-                interactive_auth=bool(raw.get("interactive_auth")),
-                multijob=bool(raw.get("slurm")) and bool(raw.get("bundle")),
-                label=str(raw.get("label") or ""),
-            )
-        return found
+        return parse_targets(_load_merged(self.config))
+
+
+def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
+    found: dict[str, TargetConfig] = {}
+    for name, raw in (config.get("targets") or {}).items():
+        if not isinstance(raw, dict):
+            continue
+        container = raw.get("container")
+        container = container if isinstance(container, dict) else {}
+        found[name] = TargetConfig(
+            name=name,
+            interactive_auth=bool(raw.get("interactive_auth")),
+            multijob=bool(raw.get("slurm")) and bool(raw.get("bundle")),
+            host=str(next(iter(raw.get("ssh_targets") or []), "")),
+            runtime=str(container.get("runtime") or ""),
+            image=str(container.get("image") or "").removeprefix("docker://"),
+            gpus=tuple(str(g) for g in container.get("gpus") or []),
+            client_key=str(raw.get("client_key") or ""),
+            container_user=str(raw.get("container_user") or "ubuntu"),
+        )
+    return found
 
 
 def _load_merged(path: Path, seen: set[Path] | None = None) -> dict[str, Any]:
@@ -164,10 +178,9 @@ class GatewayClient:
         body: dict[str, Any] | None = None,
         *,
         auth: bool = True,
-        headers: dict[str, str] | None = None,
         timeout: float = STATUS_TIMEOUT_S,
     ) -> dict[str, Any]:
-        hdrs = {"Accept": "application/json", **(headers or {})}
+        hdrs = {"Accept": "application/json"}
         if auth:
             token = self.files.admin_token()
             if not token:
@@ -228,49 +241,6 @@ class GatewayClient:
 
     async def reload(self) -> None:
         await self.call("POST", "/v1/reload", {})
-
-    # ------------------------------------------------------------------ enrollment
-
-    async def enroll(
-        self,
-        client_id: str,
-        targets: list[str],
-        label: str,
-        job_limits: dict[str, int] | None = None,
-    ) -> str:
-        """The computeMCP handshake, both halves: request access for ``client_id``, approve
-        exactly that request as the operator (the user's click is the approval) and collect
-        the token, which the gateway hands out once. Never approves any other request."""
-        created = await self.call(
-            "POST",
-            "/v1/enroll",
-            {"client_id": client_id, "targets": targets, "label": label},
-            auth=False,
-        )
-        request_id = str(created.get("request_id") or "")
-        secret = str(created.get("poll_secret") or "")
-        if not request_id or not secret:
-            raise GatewayError(502, "the gateway's enrollment reply has no request id")
-        body: dict[str, Any] = {}
-        if job_limits:
-            body["job_limits"] = job_limits
-        await self.call("POST", f"/v1/enroll-requests/{_q(request_id)}/approve", body)
-        deadline = asyncio.get_running_loop().time() + ENROLL_WAIT_S
-        while True:
-            polled = await self.call(
-                "GET",
-                f"/v1/enroll/{_q(request_id)}",
-                auth=False,
-                headers={"X-Enroll-Secret": secret},
-            )
-            status = polled.get("status")
-            if status == "approved" and polled.get("token"):
-                return str(polled["token"])
-            if status not in (None, "pending", "approved"):
-                raise GatewayError(409, f"enrollment of {client_id} ended as {status}")
-            if asyncio.get_running_loop().time() > deadline:
-                raise GatewayError(504, f"enrollment of {client_id} timed out")
-            await asyncio.sleep(ENROLL_POLL_S)
 
 
 def _q(value: str) -> str:

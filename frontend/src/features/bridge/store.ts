@@ -1,17 +1,24 @@
-/** Bridge state per agent (PLAN.md 7.2), kept current by `bridge.state` events. */
+/** Bridges: the registry, what each scope is offered, and what each agent has open (PLAN.md 7.2). */
 import { create } from 'zustand';
 import { api, ApiError, unwrap } from '../../api/client';
 import type { Schemas } from '../../api/types';
+import { confirmed } from '../../app/confirmed';
 import { onEvent } from '../../app/store';
 
 export type AgentBridge = Schemas['AgentBridge'];
 export type BridgeTargets = Schemas['BridgeTargets'];
 export type TargetState = Schemas['TargetState'];
 export type NewTarget = Schemas['NewTarget'];
+export type Bridge = Schemas['Bridge'];
+export type ScopeRef = Schemas['ScopeRef'];
+export type ScopeBridge = Schemas['ScopeBridge'];
+export type ScopeState = Schemas['ScopeState'];
 
 interface BridgeStore {
   byAgent: Record<string, AgentBridge>;
   targets: BridgeTargets | null;
+  /** Grows whenever offers, names or open bridges changed: what is shown loads again. */
+  revision: number;
   load(agentId: string): Promise<void>;
   loadTargets(): Promise<void>;
   set(status: AgentBridge): void;
@@ -20,6 +27,7 @@ interface BridgeStore {
 export const useBridge = create<BridgeStore>()((set) => ({
   byAgent: {},
   targets: null,
+  revision: 0,
   async load(agentId) {
     const status = await unwrap(api.GET('/api/agents/{agent_id}/bridge', { params: { path: { agent_id: agentId } } }));
     set((s) => ({ byAgent: { ...s.byAgent, [agentId]: status } }));
@@ -33,17 +41,20 @@ export const useBridge = create<BridgeStore>()((set) => ({
   },
 }));
 
+const bump = () => useBridge.setState((s) => ({ revision: s.revision + 1 }));
+
 let wired = false;
 export function wireBridgeEvents(): void {
   if (wired) return;
   wired = true;
   onEvent('bridge.state', (event) => useBridge.getState().set(event.data as AgentBridge));
+  onEvent('bridges.changed', () => bump());
 }
 
 /**
- * Tick (open) or untick (close) a target. Ticking enrolls the agent's computeMCP client (the
- * click is the approval); unticking revokes it. Returns `needsSetup` when the project must get
- * the client kit and Shield grant first (confirm, then call again with `setup`).
+ * Open or close a bridge for one agent. Opening is always the user's own click, per agent; it
+ * works for the running session. Returns `needsSetup` when the project or container must get the
+ * client kit and Shield grant first (confirm, then call again with `setup`).
  */
 export async function toggleTarget(
   agentId: string,
@@ -84,13 +95,13 @@ export async function setUpGateway(): Promise<void> {
 }
 
 /**
- * Add a compute target to the gateway; it connects when it is ticked for an agent. Returns
+ * Add a bridge to the gateway; it connects when it is opened for an agent. Returns
  * `needsRestart` when the gateway must restart first (confirm, then call with `restart_gateway`).
  */
-export async function addTarget(target: NewTarget): Promise<{ needsRestart: boolean }> {
+export async function addBridge(target: NewTarget): Promise<{ needsRestart: boolean }> {
   try {
-    const targets = await unwrap(api.POST('/api/bridge/targets', { body: target }));
-    useBridge.setState({ targets });
+    await unwrap(api.POST('/api/bridges', { body: target }));
+    bump();
     return { needsRestart: false };
   } catch (e) {
     if (e instanceof ApiError && e.status === 409 && e.message.includes('"needs_restart":true')) {
@@ -100,10 +111,35 @@ export async function addTarget(target: NewTarget): Promise<{ needsRestart: bool
   }
 }
 
-export async function removeTarget(target: string): Promise<void> {
-  const targets = await unwrap(api.DELETE('/api/bridge/targets/{target}', { params: { path: { target } } }));
-  useBridge.setState({ targets });
+const bridge = (id: string) => ({ params: { path: { bridge_id: id } } });
+
+export const loadBridges = () => unwrap(api.GET('/api/bridges'));
+
+export const loadScope = (scope: string) => unwrap(api.GET('/api/bridge/scope', { params: { query: { scope } } }));
+
+export const loadScopeTree = (id: string) => unwrap(api.GET('/api/bridges/{bridge_id}/scopes', bridge(id)));
+
+export async function removeBridge(id: string): Promise<void> {
+  await unwrap(api.DELETE('/api/bridges/{bridge_id}', bridge(id)));
+  bump();
 }
+
+export async function renameBridge(id: string, name: string): Promise<void> {
+  await unwrap(api.PATCH('/api/bridges/{bridge_id}', { ...bridge(id), body: { name } }));
+  bump();
+}
+
+/** Offer a bridge at a scope, or leave the scope out. Opens nothing. */
+export async function setOffer(id: string, name: string, scope: string, offered: boolean): Promise<void> {
+  const title = offered ? `Offer ${name} here?` : `Leave this out of ${name}?`;
+  await confirmed(title, offered ? 'Offer' : 'Leave out', (confirm) =>
+    unwrap(api.PUT('/api/bridges/{bridge_id}/offer', { ...bridge(id), body: { scope, offered, confirm } })),
+  );
+  bump();
+}
+
+/** A shell in the bridge's container, in a terminal window on this computer. */
+export const openBridgeTerminal = (id: string) => unwrap(api.POST('/api/bridges/{bridge_id}/open-terminal', bridge(id)));
 
 /** Host names of the user's SSH configuration. The dashboard reads the file only for this call. */
 export async function readSshHosts(): Promise<string[]> {
@@ -114,7 +150,7 @@ export type ProjectBridgeResult = Schemas['ProjectBridgeResult'];
 
 /** What the user confirms before the bridge is added to the project (PLAN.md 7.2). */
 export const SETUP_CONFIRM_TEXT =
-  "This gives the project's containers the computeMCP client and network access (Shield grant) to the gateway. It opens no connection by itself: each agent connects with its own access token, only to the targets ticked for it. " +
+  "This gives the project's containers the computeMCP client and network access (Shield grant) to the gateway. It opens no connection by itself: each agent connects with its own access token, only to the bridges you open for it. " +
   'Containers that already exist get the bridge only after they are recreated.';
 
 /** Added when the confirmation comes from one agent's panel or checkbox. */

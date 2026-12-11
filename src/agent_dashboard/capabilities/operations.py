@@ -1050,53 +1050,7 @@ async def groups_create(call: Call, args: GroupCreateArgs) -> dict[str, Any]:
 
 class BridgeArgs(Args):
     agent: str = Field(min_length=1, max_length=200, description="agent id or name (or yours)")
-    target: str = Field(min_length=1, max_length=80, description="bridge target, e.g. hal, rosi")
-
-
-async def _bridge(call: Call, args: BridgeArgs, wanted: bool) -> dict[str, Any]:
-    """Orchestrator only: tick or untick a bridge target of an agent in its scope or its own.
-    The target stays stored on the agent, so it reopens whenever the task runs (PLAN.md 7.2).
-    Setting up a project for bridges stays with the user."""
-    if not is_orchestrator(call.caller):
-        raise ControlDenied("bridges are opened by the orchestrator or the user; ask one of them")
-    state = call.state()
-    agent = find_agent(state, args.agent)
-    if agent.id != call.caller.id:
-        check_target(call, state, agent, "open or close bridges of")
-    bridge = call.service("bridge")
-    try:
-        if wanted:
-            status = await bridge.open(agent.id, args.target)
-        else:
-            status = await bridge.close(agent.id, args.target)
-    except HTTPException as exc:
-        detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
-        raise ControlError(
-            f"{agent.name}: {detail}"
-            + (
-                " Setting the project up for bridges is the user's step."
-                if exc.status_code == 409
-                else ""
-            )
-        ) from None
-    return {
-        "agent": agent.id,
-        "status": status.status,
-        "targets": {t.name: {"state": t.state, "wanted": t.wanted} for t in status.targets},
-    }
-
-
-@operation(
-    "bridges.open",
-    None,
-    "Orchestrator: open a compute bridge target (computeMCP, e.g. HAL or Rosi) for an agent in "
-    "your scope or yourself; it stays open whenever the agent runs. The agent gets the target's "
-    "MCP server at its next session start (restart it to use the target now).",
-    BridgeArgs,
-    available=is_orchestrator,
-)
-async def bridges_open(call: Call, args: BridgeArgs) -> dict[str, Any]:
-    return await _bridge(call, args, True)
+    target: str = Field(min_length=1, max_length=80, description="bridge id, e.g. hal, rosi")
 
 
 @operation(
@@ -1108,7 +1062,22 @@ async def bridges_open(call: Call, args: BridgeArgs) -> dict[str, Any]:
     available=is_orchestrator,
 )
 async def bridges_close(call: Call, args: BridgeArgs) -> dict[str, Any]:
-    return await _bridge(call, args, False)
+    """There is no counterpart for opening: that is always the user's own click."""
+    if not is_orchestrator(call.caller):
+        raise ControlDenied("bridges are closed by the orchestrator or the user; ask one of them")
+    state = call.state()
+    agent = find_agent(state, args.agent)
+    if agent.id != call.caller.id:
+        check_target(call, state, agent, "close bridges of")
+    try:
+        status = await call.service("bridge").close(agent.id, args.target)
+    except HTTPException as exc:
+        raise ControlError(f"{agent.name}: {exc.detail}") from None
+    return {
+        "agent": agent.id,
+        "status": status.status,
+        "targets": {t.name: {"state": t.state, "wanted": t.wanted} for t in status.targets},
+    }
 
 
 # ---------------------------------------------------------------------- skills

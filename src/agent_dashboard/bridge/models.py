@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from agent_dashboard.domain.base import DomainModel
 
@@ -22,6 +22,104 @@ BridgeStatus = Literal[
     "not_provisioned",
     "error",
 ]
+
+
+def clean_name(value: str) -> str:
+    name = " ".join(value.split())
+    if not name or not name.isprintable():
+        raise ValueError("give the bridge a name")
+    return name
+
+
+class ScopeRef(DomainModel):
+    """A place a bridge can be offered at: ``dashboard``, ``project:<id>`` or ``node:<id>``."""
+
+    scope: str
+    kind: Literal["dashboard", "project", "group", "task"]
+    name: str
+    # Name of the project a group or task belongs to.
+    project: str = ""
+
+
+class ScopeOffer(DomainModel):
+    scope: ScopeRef
+    # Scopes inside it that are left out, highest first.
+    excluded: list[ScopeRef] = Field(default_factory=list)
+
+
+class ScopeState(DomainModel):
+    """One line of the scope tree: whether a bridge is offered there."""
+
+    scope: ScopeRef
+    # Depth in the tree: the dashboard is 0, projects 1, what is in them 2 and more.
+    level: int
+    offered: bool
+
+
+class OpenTask(DomainModel):
+    """A task the user opened a bridge for."""
+
+    agent: str
+    name: str
+    project: str = ""
+    state: BridgeState = "Unknown"
+    # Whether the gateway accepts the task now; else it does once the task runs.
+    active: bool = False
+
+
+class Bridge(DomainModel):
+    """One bridge of the registry."""
+
+    # Fixed: the gateway's target name, and the name of its folder and container on the host.
+    id: str
+    name: str
+    host: str = ""
+    image: str = ""
+    gpus: list[str] = Field(default_factory=list)
+    runtime: str = ""
+    # False: offered or opened somewhere, but the gateway has no such target (any more).
+    configured: bool = True
+    # The gateway's route state (disconnected, connecting, connected, failed), "" if unknown.
+    route: str = ""
+    error: str = ""
+    offers: list[ScopeOffer] = Field(default_factory=list)
+    open: list[OpenTask] = Field(default_factory=list)
+
+
+class ScopeBridge(DomainModel):
+    """One bridge as seen from a scope."""
+
+    id: str
+    name: str
+    host: str = ""
+    image: str = ""
+    configured: bool = True
+    offered: bool = False
+    # The scope this comes from: this one, one above it, or null (offered nowhere above).
+    origin: ScopeRef | None = None
+    # Tasks inside the scope that have it open.
+    open: list[OpenTask] = Field(default_factory=list)
+
+
+class ScopeBridges(DomainModel):
+    scope: ScopeRef
+    bridges: list[ScopeBridge] = Field(default_factory=list)
+
+
+class BridgeName(DomainModel):
+    name: str = Field(min_length=1, max_length=60)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        return clean_name(value)
+
+
+class OfferRequest(DomainModel):
+    scope: str = Field(max_length=200)
+    offered: bool
+    # The user agreed to what the 409 answer with ``needs_confirm`` described.
+    confirm: bool = False
 
 
 class ProjectBridgeRequest(DomainModel):
@@ -97,17 +195,25 @@ class ManualHost(DomainModel):
 
 
 class NewTarget(DomainModel):
-    """A compute target without a scheduler: the gateway logs in to the host (``ssh_host``, a
+    """A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a
     name from the user's SSH configuration, or ``manual``) and builds its container there.
     Slurm targets are configured in the gateway's files."""
 
-    name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
+    # Shown to the user and changeable later; the gateway gets a fixed id made from it.
+    name: str = Field(min_length=1, max_length=60)
+    # Where the bridge is offered at once (``bridge/registry.py``); null: nowhere yet.
+    scope: str | None = Field(default=None, max_length=200)
     ssh_host: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,252}$")
     manual: ManualHost | None = None
     # The host's key. The gateway (0.2.0) does not look into known_hosts: without this it logs
     # in whatever key the host shows, so a manual host must have one.
     host_key_sha256: str = Field(default="", pattern=r"^(?:SHA256:[A-Za-z0-9+/]{43}=?)?$")
     runtime: Literal["docker", "apptainer"] = "docker"
+    # The base image of the container, from a registry; computeMCP needs one with apt.
+    image: str = Field(
+        default="ubuntu:24.04", max_length=255, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$"
+    )
+    # Devices the container gets access to; the image brings the software for them.
     gpus: list[Literal["nvidia", "amd", "intel"]] = Field(default_factory=list)
     # Remote directory for the container's files; $HOME is expanded on the target.
     storage: str = Field(default="$HOME/computemcp", pattern=r"^(/|~/|\$HOME/)[A-Za-z0-9_./-]+$")
@@ -117,6 +223,16 @@ class NewTarget(DomainModel):
     container_key: str = Field(default="", max_length=500, pattern=rf"^$|{_LOCAL_FILE}")
     # The user agreed to restart the gateway, which the first manual host needs.
     restart_gateway: bool = False
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        return clean_name(value)
+
+    @field_validator("image")
+    @classmethod
+    def _image(cls, value: str) -> str:
+        return value.removeprefix("docker://")
 
     @model_validator(mode="after")
     def _one_host(self) -> NewTarget:
@@ -128,7 +244,9 @@ class NewTarget(DomainModel):
 
 
 class TargetState(DomainModel):
+    # The bridge's id, and the name the user gave it.
     name: str
+    label: str = ""
     # Shown state: the last reliable observation (flapping readings are held back).
     state: BridgeState = "Unknown"
     # The latest raw reading, which may differ from ``state`` while a reading is held back.
@@ -136,10 +254,12 @@ class TargetState(DomainModel):
     # When ``state`` was last confirmed by a reading, and its age in seconds at response time.
     confirmed_at: str | None = None
     age_s: float | None = None
-    # Stored in the agent's ``bridge_targets``: kept open, opened while the task runs.
+    # Opened by the user (the agent's ``bridge_targets``): kept open while the task runs.
     wanted: bool = False
-    # The agent holds a computeMCP client for this target (enrolled when ticked).
+    # The gateway lets the agent's computeMCP client use this target (since it was opened).
     enrolled: bool = False
+    # Offered after the running session started, which therefore has no MCP server for it.
+    needs_restart: bool = False
     # The gateway's route state (disconnected, connecting, connected, failed).
     route: str = ""
     # The target needs a second factor before it connects; ``prompt`` says for what.
@@ -167,8 +287,3 @@ class AgentBridge(DomainModel):
     # The project's bridge switch is on (its terok project has the kit mount and the Shield
     # grant); with status ``not_provisioned`` this agent's container predates them.
     project_bridge: bool = False
-    # Always shown: MCP servers reach a running agent session only after a restart.
-    restart_note: str = (
-        "An agent session gets the MCP server of a newly ticked target at its next start "
-        "(restart the agent to use it now)."
-    )

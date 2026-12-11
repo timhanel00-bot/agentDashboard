@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from agent_dashboard.bridge import ssh_config
-from agent_dashboard.bridge.clients import ClientRecord
+from agent_dashboard.bridge.clients import ClientRecord, activate
 from agent_dashboard.bridge.gateway import GatewayFiles
 from agent_dashboard.bridge.host_setup import (
     UNIT,
@@ -19,7 +19,6 @@ from agent_dashboard.bridge.host_setup import (
     SetupError,
 )
 from agent_dashboard.bridge.models import NewTarget
-from agent_dashboard.domain.settings import SettingsOverrides
 from agent_dashboard.testing import FakeComputeGateway, create_agent
 
 TARGET = NewTarget(name="gpu", ssh_host="gpu").model_dump()
@@ -27,7 +26,7 @@ PIN = "SHA256:" + "a" * 43
 MANUAL = NewTarget(
     name="gpu", manual={"hostname": "gpu.example.org"}, host_key_sha256=PIN
 ).model_dump()
-CONFIG = "[server]\nallow_enrollment = true\n\n[ssh]\n"
+CONFIG = "[server]\nport = 2222\n\n[ssh]\n"
 
 
 class RecordingSetup(HostSetup):
@@ -93,9 +92,9 @@ def test_install_keeps_an_existing_config(tmp_path):
     assert files.config.read_text() == text
 
 
-def test_install_refuses_a_config_without_enrollment(tmp_path):
-    setup, files = RecordingSetup(tmp_path), files_with(tmp_path, "[server]\n")
-    with pytest.raises(SetupError, match="allow_enrollment"):
+def test_install_refuses_a_broken_config(tmp_path):
+    setup, files = RecordingSetup(tmp_path), files_with(tmp_path, "[server")
+    with pytest.raises(SetupError, match="cannot be read"):
         setup.install(files, 2222)
     assert setup.calls == []
 
@@ -112,6 +111,34 @@ def test_add_target_refuses_a_known_name(tmp_path):
     with pytest.raises(SetupError, match="already exists"):
         setup.add_target(files, TARGET)
     assert setup.calls == []
+
+
+def test_a_name_stands_for_one_container(tmp_path):
+    """The host keeps a removed target's container under its name."""
+    setup, files = RecordingSetup(tmp_path), files_with(tmp_path, "[targets.hal]\n")
+
+    def free(name, image="ubuntu:24.04", host="hal"):
+        return setup.free_id(files, NewTarget(name=name, image=image, ssh_host=host).model_dump())
+
+    assert free("HAL CUDA (13.5)") == "hal-cuda-13-5" and free("日本") == "bridge"
+    assert free("Hal") == "hal-2"  # taken
+    systems = files.directory / "systems"
+    systems.mkdir()
+    (systems / "box.toml.removed").write_text(
+        '[targets.box]\nssh_targets = ["hal"]\n\n[targets.box.container]\nimage = "a:1"\n'
+    )
+    assert free("box", image="a:1") == "box"
+    assert free("box", image="a:2") == free("box", image="a:1", host="other") == "box-2"
+
+
+def test_the_image_reaches_the_gateway_configuration(tmp_path):
+    setup, files = RecordingSetup(tmp_path), files_with(tmp_path, CONFIG)
+    new = NewTarget(name="gpu", ssh_host="gpu", image="docker://rocm/dev-ubuntu-24.04:7.2.4")
+    setup.add_target(files, new.model_dump())
+    assert json.loads(setup.calls[-1][1])["image"] == "rocm/dev-ubuntu-24.04:7.2.4"
+    for bad in ("-x", "a b", "a;b", "$(id)", ""):
+        with pytest.raises(ValueError):
+            NewTarget(name="gpu", ssh_host="gpu", image=bad)
 
 
 def test_a_host_from_the_ssh_config_leaves_the_ssh_folder_alone(tmp_path, monkeypatch):
@@ -225,20 +252,41 @@ def test_setup_endpoint_reports_the_reason(client):
     assert r.status_code == 409 and "no network" in r.text
 
 
-def test_add_target_endpoint_reloads_the_gateway(client, tmp_path):
+def add_for(gateway):
+    """``HostSetup.add_target`` without computeMCP: the target's file part only."""
+    added = []
+
+    def add_target(files, target):
+        added.append(target)
+        with files.config.open("a") as fh:
+            fh.write(f'\n[targets.{target["name"]}]\nssh_targets = ["{target["ssh_host"]}"]\n')
+        gateway.routes[target["name"]] = {"name": target["name"], "state": "disconnected"}
+        return False
+
+    return added, add_target
+
+
+def test_add_bridge_endpoint(client, tmp_path):
     bridge = client.app.state.services.get("bridge")
     bridge.gateway = gateway = FakeComputeGateway(tmp_path / "gw", {})
-    added = []
-    bridge.host.add_target = lambda files, target: bool(added.append(target))
-    body = {"name": "gpu", "ssh_host": "gpu"}
-    r = client.post("/api/bridge/targets", json={**body, "gpus": ["nvidia"]})
-    assert r.status_code == 200, r.text
+    added, bridge.host.add_target = add_for(gateway)
+    project = client.get("/api/projects").json()[0]["id"]
+    body = {"name": "My  GPU", "ssh_host": "gpu"}
+    r = client.post("/api/bridges", json={**body, "scope": f"project:{project}"})
+    assert r.status_code == 201, r.text
+    made = r.json()
+    assert (made["id"], made["name"], made["host"]) == ("my-gpu", "My GPU", "gpu")
+    assert [o["scope"]["kind"] for o in made["offers"]] == ["project"] and made["open"] == []
     assert added[0]["storage"] == "$HOME/computemcp" and ("reload",) in gateway.calls
-    for bad in ({"name": "../x"}, {"ssh_host": "-oProxyCommand=x"}, {"storage": "$(id)"}):
-        assert client.post("/api/bridge/targets", json={**body, **bad}).status_code == 422
+    assert client.post("/api/bridges", json=body).json()["id"] == "my-gpu-2"  # offered nowhere
+    for bad in ({"name": " "}, {"ssh_host": "-oProxyCommand=x"}, {"storage": "$(id)"}):
+        assert client.post("/api/bridges", json={**body, **bad}).status_code == 422
+    assert client.post("/api/bridges", json={**body, "scope": "project:no"}).status_code == 404
+    r = client.patch("/api/bridges/my-gpu", json={"name": "Other"})
+    assert {b["id"]: b["name"] for b in r.json()}["my-gpu"] == "Other"
 
 
-def test_add_target_endpoint_asks_for_the_restart(client, tmp_path):
+def test_add_bridge_endpoint_asks_for_the_restart(client, tmp_path):
     def add_target(files, target):
         raise RestartNeeded
 
@@ -246,30 +294,39 @@ def test_add_target_endpoint_asks_for_the_restart(client, tmp_path):
     bridge.gateway = FakeComputeGateway(tmp_path / "gw", {})
     bridge.host.add_target = add_target
     body = {"name": "gpu", "manual": {"hostname": "gpu.example.org"}, "host_key_sha256": PIN}
-    r = client.post("/api/bridge/targets", json=body)
+    r = client.post("/api/bridges", json=body)
     assert r.status_code == 409 and '"needs_restart":true' in r.text.replace(" ", "")
 
 
-def test_remove_target_endpoint_unticks_and_revokes(client, tmp_path):
+def test_remove_bridge_endpoint_closes_it_everywhere(client, tmp_path):
     services = client.app.state.services
     bridge = services.get("bridge")
     bridge.gateway = gateway = FakeComputeGateway(tmp_path / "gw")
-    agent = create_agent(client)
-    services.graph.update_agent(agent["id"], bridge_targets=["hal", "rosi"])
-    general = services.settings.general()
-    services.settings.save(general.model_copy(update={"bridge_targets": ["hal", "rosi"]}))
-    services.projects.update(agent["project"], settings=SettingsOverrides(bridge_targets=["hal"]))
-    client_id = "agentdash-x-hal-1"
-    bridge.store.put(ClientRecord(client_id, agent["id"], "hal", "t"))
-    removed = []
-    bridge.host.remove_target = lambda files, name: removed.append(name)
-    assert client.delete("/api/bridge/targets/none").status_code == 404
-    r = client.delete("/api/bridge/targets/hal")
-    assert r.status_code == 200 and removed == ["hal"], r.text
-    assert services.graph.get_agent(agent["id"]).bridge_targets == ["rosi"]
-    assert services.settings.general().bridge_targets == ["rosi"]
-    assert services.projects.get(agent["project"]).settings.bridge_targets == []
-    assert bridge.store.of_target("hal") == [] and ("close_sessions", client_id) in gateway.calls
+    offers = bridge.offers()
+    for name in ("hal", "rosi"):
+        offers.set(name, "dashboard", True)
+    bridge.registry.save(offers)
+    agents = [create_agent(client, name=n)["id"] for n in ("a", "b")]
+    files = gateway.files
+    for agent in agents:
+        services.graph.update_agent(agent, bridge_targets=["hal", "rosi"])
+        record = ClientRecord(f"agentdash-{agent}-hal-1", agent, "hal", agent, True)
+        bridge.store.put(record)
+        activate(files.config, record, "x")
+
+    def remove_target(files, name):
+        text = files.config.read_text()
+        files.config.write_text(text.replace('[targets.hal]\nssh_targets = ["hal"]\n', ""))
+
+    bridge.host.remove_target = remove_target
+    assert client.delete("/api/bridges/none").status_code == 404
+    # The fake gateway refuses, like the real one, a client of a target that is gone.
+    r = client.delete("/api/bridges/hal")
+    assert r.status_code == 200 and [b["id"] for b in r.json()] == ["rosi"], r.text
+    for agent in agents:
+        assert services.graph.get_agent(agent).bridge_targets == ["rosi"]
+        assert ("close_sessions", f"agentdash-{agent}-hal-1") in gateway.calls
+    assert bridge.store.of_target("hal") == [] and "hal" not in bridge.offers().entries
 
 
 def test_the_ssh_config_is_read_only_on_request(client, tmp_path, monkeypatch):

@@ -18,7 +18,9 @@ test('override a setting, export a project and restore it', async ({ page, reque
   await expect(page.getByRole('tab', { name: 'saved' })).toHaveAttribute('aria-selected', 'true');
 
   await page.getByRole('button', { name: 'project settings' }).click();
+  await page.locator('summary', { hasText: 'Agents' }).click();
   await expect(page.getByLabel('Auto-compact at (tokens)')).toHaveValue('80000');
+  await page.locator('summary', { hasText: 'Backup' }).click();
   await page.getByLabel(/^Workspaces/).check();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
   await expect(page.getByText(/^Saved to .*saved_.*\.zip$/)).toBeVisible();

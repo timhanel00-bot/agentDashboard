@@ -5,11 +5,19 @@ from __future__ import annotations
 
 import asyncio
 import re
+import tomllib
 
 import pytest
 
 from agent_dashboard.bridge import mounts
-from agent_dashboard.bridge.clients import PREFIX, ClientRecord, ClientStore, client_id, revoke
+from agent_dashboard.bridge.clients import (
+    PREFIX,
+    ClientRecord,
+    ClientStore,
+    activate,
+    client_id,
+    revoke,
+)
 from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, gateway_port
 from agent_dashboard.bridge.service import RECONNECT_S, Track
 from agent_dashboard.domain.graph import AgentNode
@@ -34,7 +42,8 @@ class FakeTerok(FakeRuntime):
         return RuntimeStatus(state=self.state)  # type: ignore[arg-type]
 
 
-def make_env(client, tmp_path, targets=None):
+def make_env(client, tmp_path, targets=None, offered=True):
+    """``offered``: the dashboard offers every target to every task."""
     services = client.app.state.services
     terok = FakeTerok(services.config)
     services.runtimes.register(terok)
@@ -48,6 +57,11 @@ def make_env(client, tmp_path, targets=None):
         return bridge.provisioned
 
     bridge.container_has_kit = has_kit  # type: ignore[method-assign]
+    if offered:
+        offers = bridge.offers()
+        for name in gateway.files.targets():
+            offers.set(name, "dashboard", True)
+        bridge.registry.save(offers)
     return services, terok, gateway
 
 
@@ -136,12 +150,12 @@ def test_no_task_then_running(client, env):
     services, terok, gateway = env
     node = terok_agent(services, terok, with_task=False)
     assert get(client, node.id)["status"] == "no_task"
-    # Ticking a target before the task exists stores it and enrolls nothing.
+    # Opening a bridge before the task exists stores it and tells the gateway nothing.
     r = client.post(f"/api/agents/{node.id}/bridge/hal/open")
     assert r.status_code == 200 and r.json()["status"] == "no_task"
     assert services.graph.get_agent(node.id).bridge_targets == ["hal"]
     assert gateway.enrolled() == []
-    # Once the task runs the next refresh enrolls and connects it.
+    # Once the task runs the next refresh activates and connects it.
     terok.tasks[node.id] = {"project": "p", "task_id": "a", "container": "c"}
     assert target(refresh(services, node.id), "hal")["state"] == "Open"
 
@@ -179,59 +193,104 @@ def test_task_info_failure_reported(client, env):
     assert data["status"] == "error" and "boom" in data["detail"]
 
 
-# ---------------------------------------------------------------------- tick: handshake and open
+# ---------------------------------------------------------------------- open
 
 
-def test_tick_enrolls_one_client_and_opens(client, env):
+def tokens(services, node) -> dict[str, str]:
+    """What a new session of the agent gets: server name -> token."""
+    servers = asyncio.run(services.get("bridge").mcp_servers(node))
+    return {s["name"]: s["env"]["COMPUTEMCP_TOKEN"] for s in servers}
+
+
+def test_opening_activates_one_client_and_connects(client, env):
     services, terok, gateway = env
-    node = terok_agent(services, terok, name="Worker")
+    node = terok_agent(services, terok, name='Worker "ö" 🚀')
     r = client.post(f"/api/agents/{node.id}/bridge/hal/open")
     assert r.status_code == 200, r.text
     hal = target(r.json(), "hal")
     assert hal["state"] == "Open" and hal["wanted"] and hal["enrolled"]
     assert target(r.json(), "rosi")["state"] == "Closed"
-    # Exactly one client, for this agent and this target only; the click approved it.
+    # Exactly one client, for this agent and this target only.
     (cid,) = gateway.enrolled()
     assert cid.startswith(f"{PREFIX}{node.id}-hal-"[:50])
-    enroll = next(c for c in gateway.calls if c[0] == "enroll")
-    assert enroll[2] == ("hal",) and "Worker" in enroll[3] and enroll[4] is None
-    assert ("connect", "hal", None) in gateway.calls
-    assert f"[clients.{cid}]" in gateway.files.config.read_text()
-    # A second tick neither enrolls again nor reconnects a connected route.
+    added = tomllib.loads(gateway.files.config.read_text())["clients"][cid]
+    assert added["targets"] == ["hal"] and node.name in added["label"]
+    assert "job_limits" not in added and ("connect", "hal", None) in gateway.calls
+    # Opening it again neither adds a client nor reconnects a connected route.
     before = len(gateway.calls)
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
-    assert gateway.enrolled() == [cid]
-    assert not [c for c in gateway.calls[before:] if c[0] in ("enroll", "connect")]
+    assert gateway.enrolled() == [cid] and gateway.calls[before:] == []
 
 
-def test_session_gets_one_mcp_server_per_ticked_target(client, env, monkeypatch):
+def test_a_running_session_can_use_a_bridge_from_the_moment_it_is_opened(client, env):
+    services, terok, gateway = env
+    node = terok_agent(services, terok)
+    session = tokens(services, node)
+    assert sorted(session) == ["compute-hal", "compute-rosi"]
+    assert session["compute-hal"] != session["compute-rosi"]
+    # It sees both, and the gateway refuses both.
+    assert gateway.accepts(session["compute-hal"]) == []
+    for _ in range(2):  # also after closing and opening again
+        client.post(f"/api/agents/{node.id}/bridge/hal/open")
+        assert gateway.accepts(session["compute-hal"]) == ["hal"]
+        assert gateway.accepts(session["compute-rosi"]) == []
+        client.post(f"/api/agents/{node.id}/bridge/hal/close")
+        assert gateway.accepts(session["compute-hal"]) == []
+    assert tokens(services, node) == session
+
+
+def test_the_mcp_servers_come_from_the_kit(client, env, monkeypatch):
     services, terok, _gateway = env
     monkeypatch.setenv("AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL", "http://host:2222")
-    node = terok_agent(services, terok, bridge_targets=["hal", "rosi"])
-    servers = asyncio.run(services.get("bridge").mcp_servers(node))
-    assert [s["name"] for s in servers] == ["compute-hal", "compute-rosi"]
-    for server in servers:
+    bridge = services.get("bridge")
+    node = terok_agent(services, terok)
+    for server in asyncio.run(bridge.mcp_servers(node)):
         assert server["command"] == mounts.LAUNCHER
         assert server["env"]["COMPUTEMCP_GATEWAY"] == "http://host:2222"
-    assert servers[0]["env"]["COMPUTEMCP_TOKEN"] != servers[1]["env"]["COMPUTEMCP_TOKEN"]
-    # Without ticks a session starts without them.
-    assert asyncio.run(services.get("bridge").mcp_servers(terok_agent(services, terok))) == []
+    bridge.provisioned = False  # the launcher is not in this container
+    assert tokens(services, node) == {}
 
 
 def test_mcp_servers_never_fail_a_session_start(client, env):
     services, terok, gateway = env
     node = terok_agent(services, terok, bridge_targets=["hal"])
     gateway.up = False
-    assert asyncio.run(services.get("bridge").mcp_servers(node)) == []
+    assert sorted(tokens(services, node)) == ["compute-hal", "compute-rosi"]
+    gateway.files.config.write_text("broken")
+    services.get("bridge")._info = None
+    assert tokens(services, node) == {}
 
 
-def test_untick_revokes_the_client_but_keeps_the_route(client, env):
+def test_agents_are_told_that_only_the_user_opens_bridges(client, env):
+    services, terok, _gateway = env
+    bridge = services.get("bridge")
+    text = asyncio.run(bridge.instructions(terok_agent(services, terok)))
+    assert "`compute-hal`" in text and "Only the user opens a bridge" in text
+    assert asyncio.run(bridge.instructions(AgentNode(id="x", name="x", runtime="fake"))) is None
+
+
+def test_a_bridge_offered_later_needs_one_restart(client, env, monkeypatch):
+    services, terok, _gateway = env
+    node = terok_agent(services, terok)
+    monkeypatch.setattr(services.sessions, "is_running", lambda agent_id: True)
+    put_offer(client, "hal", "dashboard", False)
+    tokens(services, node)
+    put_offer(client, "hal", f"node:{node.id}", True)
+    data = refresh(services, node.id)
+    assert target(data, "hal")["needs_restart"] and not target(data, "rosi")["needs_restart"]
+    tokens(services, node)  # the restarted session
+    assert not target(refresh(services, node.id), "hal")["needs_restart"]
+
+
+def test_closing_removes_the_client_but_keeps_the_route(client, env):
     services, terok, gateway = env
     node = terok_agent(services, terok)
     other = terok_agent(services, terok, name="other")
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
     client.post(f"/api/agents/{other.id}/bridge/hal/open")
     mine, theirs = gateway.enrolled()
+    # Clients of older versions have their hash in tokens.toml.
+    gateway.files.tokens.write_text(f'[tokens]\n"{mine}" = "x"\n"{theirs}" = "y"\n')
     gateway.jobs_ = [
         {"job_id": "j1", "target": "hal", "owner": mine, "state": "ready"},
         {"job_id": "j2", "target": "hal", "owner": theirs, "state": "ready"},
@@ -245,14 +304,14 @@ def test_untick_revokes_the_client_but_keeps_the_route(client, env):
     assert [c for c in gateway.calls if c[0] == "cancel_job"] == [("cancel_job", "j1")]
     assert ("reload",) in gateway.calls
     config = gateway.files.config.read_text()
-    assert f"[clients.{mine}]" not in config and f"[clients.{theirs}]" in config
+    assert mine not in config and theirs in config
     tokens = gateway.files.tokens.read_text()
     assert mine not in tokens and theirs in tokens
     assert gateway.routes["hal"]["state"] == "connected"  # other agents keep using it
     assert target(get(client, other.id), "hal")["state"] == "Open"
 
 
-def test_ticked_target_reopens_after_the_route_drops(client, env):
+def test_an_open_bridge_reconnects_after_the_route_drops(client, env):
     services, terok, gateway = env
     node = terok_agent(services, terok)
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
@@ -270,16 +329,31 @@ def test_ticked_target_reopens_after_the_route_drops(client, env):
     assert connects(gateway) == before + 1 and RECONNECT_S >= 30
 
 
-def test_client_revoked_behind_our_back_is_enrolled_again(client, env):
+def test_a_client_removed_behind_our_back_is_added_again(client, env):
     services, terok, gateway = env
     node = terok_agent(services, terok)
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
-    (first,) = gateway.enrolled()
-    gateway.clients_.clear()  # an operator removed it
+    (cid,) = gateway.enrolled()
+    revoke(gateway.files.config, gateway.files.tokens, cid)
+    asyncio.run(gateway.reload())
+    assert gateway.enrolled() == []
     refresh(services, node.id)
-    assert len(gateway.enrolled()) == 2 and gateway.enrolled()[1] != first
-    store = ClientStore(services.config.state_dir / "compute-clients.json")
-    assert store.get(node.id, "hal").client_id == gateway.enrolled()[1]
+    assert gateway.enrolled() == [cid]
+
+
+def test_a_close_the_gateway_missed_is_made_up_for(client, env):
+    services, terok, gateway = env
+    node = terok_agent(services, terok)
+    client.post(f"/api/agents/{node.id}/bridge/hal/open")
+    (cid,) = gateway.enrolled()
+    gateway.up = False
+    assert client.post(f"/api/agents/{node.id}/bridge/hal/close").status_code == 409
+    # Out of the file at once, and out of the running gateway as soon as it answers.
+    assert cid not in gateway.files.config.read_text()
+    assert services.graph.get_agent(node.id).bridge_targets == []
+    gateway.up = True
+    asyncio.run(services.get("bridge").poll_once())
+    assert gateway.enrolled() == [] and ("close_sessions", cid) in gateway.calls
 
 
 def test_failed_connect_is_reported(client, env):
@@ -319,7 +393,7 @@ def test_second_factor_target_asks_the_panel(client, tmp_path):
     assert "123456" not in (services.config.state_dir / "compute-clients.json").read_text()
 
 
-def test_factor_needs_a_ticked_target(client, tmp_path):
+def test_factor_needs_an_open_bridge(client, tmp_path):
     services, terok, _gateway = make_env(
         client, tmp_path, targets={"rosi": {"interactive_auth": True}}
     )
@@ -334,8 +408,8 @@ def test_multijob_target_gets_a_private_job_quota(client, tmp_path):
     )
     node = terok_agent(services, terok)
     client.post(f"/api/agents/{node.id}/bridge/rosi/open")
-    enroll = next(c for c in gateway.calls if c[0] == "enroll")
-    assert enroll[4] == {"rosi": 1}
+    (added,) = tomllib.loads(gateway.files.config.read_text())["clients"].values()
+    assert added["job_limits"] == {"rosi": 1}
 
 
 def test_unknown_target(client, env):
@@ -344,13 +418,20 @@ def test_unknown_target(client, env):
     assert client.post(f"/api/agents/{node.id}/bridge/nowhere/open").status_code == 404
 
 
-def test_deleting_an_agent_revokes_its_clients(client, env):
+def test_deleting_an_agent_removes_its_clients(client, env):
     services, terok, gateway = env
     node = terok_agent(services, terok)
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
     (cid,) = gateway.enrolled()
-    asyncio.run(services.get("bridge").end_sessions(node.id))
-    assert f"[clients.{cid}]" not in gateway.files.config.read_text()
+    services.graph.mutate(lambda s: s.remove_node(node.id))
+    asyncio.run(services.get("bridge").reconcile())
+    assert cid not in gateway.files.config.read_text()
+    assert services.get("bridge").store.of_agent(node.id) == []
+
+
+def put_offer(client, bridge, scope, offered, confirm=True):
+    body = {"scope": scope, "offered": offered, "confirm": confirm}
+    return client.put(f"/api/bridges/{bridge}/offer", json=body)
 
 
 def test_events_only_on_change(client, env):
@@ -363,44 +444,6 @@ def test_events_only_on_change(client, env):
     assert len(published) == 1
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
     assert target(published[-1], "hal")["state"] == "Open"
-
-
-def test_new_agents_get_the_compute_targets_of_the_nearest_level(client, env):
-    project = client.get("/api/projects").json()[0]["id"]
-
-    def save(**change):
-        body = {**client.get("/api/settings").json(), **change}
-        assert client.put("/api/settings", json=body).status_code == 200
-
-    def override(**settings):
-        r = client.patch(f"/api/projects/{project}", json={"settings": settings})
-        assert r.status_code == 200, r.text
-
-    def new_agent(**fields):
-        body = {"kind": "agent", "name": "x", "runtime": "terok", "project": project, **fields}
-        return client.post("/api/nodes", json=body).json()
-
-    save(bridge_targets=["rosi", " hal ", "hal"])
-    first = new_agent()
-    assert first["bridge_targets"] == ["hal", "rosi"]
-    override(bridge_targets=["hal"])
-    assert new_agent()["bridge_targets"] == ["hal"]
-    override(bridge_targets=[])  # none, whatever the dashboard says
-    assert new_agent()["bridge_targets"] == []
-    override()
-    assert new_agent()["bridge_targets"] == ["hal", "rosi"]
-    # The agent's own choice wins, and later changes of the defaults leave it alone.
-    assert new_agent(bridge_targets=[])["bridge_targets"] == []
-    save(bridge_targets=[])
-    assert client.get(f"/api/nodes/{first['id']}").json()["bridge_targets"] == ["hal", "rosi"]
-
-
-def test_create_stores_bridge_targets(client, env):
-    r = client.post(
-        "/api/nodes",
-        json={"kind": "agent", "name": "x", "runtime": "terok", "bridge_targets": ["hal"]},
-    )
-    assert r.json()["bridge_targets"] == ["hal"]
 
 
 # ---------------------------------------------------------------------- state mapping
@@ -453,6 +496,27 @@ def test_revoke_removes_only_the_dashboard_block(tmp_path):
     assert revoke(config, tokens, cid) is False
     with pytest.raises(ValueError):
         revoke(config, tokens, "laptop")
+
+
+def test_activate_adds_only_the_dashboard_block(tmp_path):
+    config = tmp_path / "config.toml"
+    before = '# mine\n[server]\nport = 1\n\n[clients.laptop]\ntargets = ["hal"]'
+    config.write_text(before)
+    config.chmod(0o600)
+    record = ClientRecord("agentdash-a-hal-1", "a", "hal", "secret")
+    assert activate(config, record, 'a "quoted"\nname\x7f') is True
+    assert activate(config, record, "again") is False
+    text = config.read_text()
+    assert text.startswith(before) and "secret" not in text
+    assert config.stat().st_mode & 0o777 == 0o600
+    assert revoke(config, tmp_path / "none", record.client_id) is True
+    assert config.read_text().strip() == before
+    with pytest.raises(ValueError):
+        activate(config, ClientRecord("laptop", "a", "hal", "t"), "x")
+    config.write_text("broken [")
+    with pytest.raises(ValueError):
+        activate(config, record, "x")
+    assert config.read_text() == "broken ["
 
 
 def test_client_ids_are_valid_gateway_names():

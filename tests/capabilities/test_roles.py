@@ -276,10 +276,6 @@ class FakeBridge:
     def __init__(self):
         self.calls = []
 
-    async def open(self, agent_id, target):
-        self.calls.append(("open", agent_id, target))
-        return self._status(agent_id, target, True)
-
     async def close(self, agent_id, target):
         self.calls.append(("close", agent_id, target))
         return self._status(agent_id, target, False)
@@ -292,22 +288,23 @@ class FakeBridge:
         )
 
 
-async def test_only_the_orchestrator_opens_bridges_in_its_scope(services):
+async def test_only_the_orchestrator_closes_bridges_and_no_agent_opens_one(services):
     n = build(services, "manager")
     bridge = FakeBridge()
     services.extras["bridge"] = bridge
     control = services.get("control")
-    made = await control.handle(n["O"].id, "bridges.open", {"agent": "W", "target": "hal"})
-    assert made["targets"]["hal"]["wanted"]
-    await control.handle(n["O"].id, "bridges.close", {"agent": "W", "target": "hal"})
-    await control.handle(n["O"].id, "bridges.open", {"agent": n["O"].id, "target": "rosi"})
-    assert [c[0] for c in bridge.calls] == ["open", "close", "open"]
+    done = await control.handle(n["O"].id, "bridges.close", {"agent": "W", "target": "hal"})
+    assert not done["targets"]["hal"]["wanted"]
+    await control.handle(n["O"].id, "bridges.close", {"agent": n["O"].id, "target": "rosi"})
+    assert len(bridge.calls) == 2
     with pytest.raises(ControlDenied, match="orchestrator"):
-        await control.handle(n["C"].id, "bridges.open", {"agent": "S", "target": "hal"})
+        await control.handle(n["C"].id, "bridges.close", {"agent": "S", "target": "hal"})
     with pytest.raises(ControlDenied, match="manager at your own level"):
-        await control.handle(n["O"].id, "bridges.open", {"agent": "M0", "target": "hal"})
+        await control.handle(n["O"].id, "bridges.close", {"agent": "M0", "target": "hal"})
     with pytest.raises(ControlError):
-        await control.handle(n["O"].id, "bridges.open", {"agent": "Q", "target": "hal"})
+        await control.handle(n["O"].id, "bridges.close", {"agent": "Q", "target": "hal"})
+    with pytest.raises(ControlError):
+        await control.handle(n["O"].id, "bridges.open", {"agent": "W", "target": "hal"})
 
 
 async def test_manager_cannot_touch_a_node_holding_more(services):

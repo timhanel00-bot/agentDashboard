@@ -12,6 +12,7 @@ test('the orchestrator is a top-level manager, and the inspector says what that 
   await orchestrator.click();
   const inspector = page.getByRole('complementary', { name: 'inspector' });
   await inspector.getByRole('tab', { name: 'Settings' }).click();
+  await inspector.locator('summary', { hasText: 'Role' }).click();
   await expect(inspector.getByText(/Top-level manager, like the orchestrator/)).toBeVisible();
   await expect(inspector.getByRole('checkbox', { name: /Manager/ })).toBeChecked();
   await expect(inspector.getByText(/Only you can make a top-level manager/)).toBeVisible();

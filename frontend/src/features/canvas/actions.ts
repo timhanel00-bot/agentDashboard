@@ -1,6 +1,7 @@
 /** Graph changes the canvas makes, all through the WP-0 graph endpoints. */
 import { api, unwrap } from '../../api/client';
 import type { Endpoint, GraphNode } from '../../api/types';
+import { confirmed } from '../../app/confirmed';
 import { useDashboard } from '../../app/store';
 import { confirmAction } from '../../ui';
 import { instantiatePreset } from '../palette/presets';
@@ -17,21 +18,33 @@ export function savePosition(id: string, position: XY) {
   );
 }
 
+/** Moving a node can take it out of the scope of a compute bridge it has open: ask first. */
+export async function confirmedMove<T>(request: (closeBridges: boolean) => Promise<T>): Promise<T | null> {
+  const result = await confirmed('Move and close bridges?', 'Move', request);
+  // Declined: the canvas goes back to what is stored.
+  if (result === null) await useDashboard.getState().loadNetwork();
+  return result;
+}
+
 export function stackNode(id: string, target: string) {
-  return unwrap(
-    api.POST('/api/nodes/{node_id}/stack', {
-      params: { path: { node_id: id } },
-      body: { target },
-    }),
+  return confirmedMove((close_bridges) =>
+    unwrap(
+      api.POST('/api/nodes/{node_id}/stack', {
+        params: { path: { node_id: id } },
+        body: { target, close_bridges },
+      }),
+    ),
   );
 }
 
 export function moveNode(id: string, parent: Scope, position?: XY) {
-  return unwrap(
-    api.POST('/api/nodes/{node_id}/move', {
-      params: { path: { node_id: id } },
-      body: { parent, position: position ? round(position) : null },
-    }),
+  return confirmedMove((close_bridges) =>
+    unwrap(
+      api.POST('/api/nodes/{node_id}/move', {
+        params: { path: { node_id: id } },
+        body: { parent, position: position ? round(position) : null, close_bridges },
+      }),
+    ),
   );
 }
 
