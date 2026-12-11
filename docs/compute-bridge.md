@@ -149,7 +149,7 @@ and run `systemctl --user reload agentdash-compute-gateway`.
 | --- | --- | --- |
 | `AGENT_DASHBOARD_COMPUTEMCP_CONFIG` | `$XDG_CONFIG_HOME/computeMCP-gateway` | The gateway's config directory (`config.toml`, `tokens.toml`, `operator.token`). Agents can never read it (file policy). |
 | `AGENT_DASHBOARD_COMPUTEMCP_URL` | `http://127.0.0.1:2222` | The gateway as the dashboard reaches it. |
-| `AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL` | `http://host.containers.internal:<port>` | The gateway as a task container reaches it. |
+| `AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL` | unset: the socket in the client kit | Another address at which task containers reach the gateway. |
 | `AGENT_DASHBOARD_COMPUTEMCP_TOKEN` | contents of `operator.token` | The operator token. |
 | `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/psychocoderHPC-bot/computeMCP@23713ea…` (0.2.0) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
 
@@ -164,6 +164,11 @@ confirms once, then
 - adds the Shield grant `localhost:<port>` to `shield.allow` (the gateway on the host),
 - recreates existing containers at their next start. New projects get all this from the beginning when
   a bridge is offered to the whole dashboard.
+
+The containers reach the gateway through a socket in the mounted kit (`compute-kit/gateway.sock`),
+where the dashboard passes connections on to the gateway's port and nothing else. The Shield grant
+alone is not enough: terok 0.9 records it but never opens the port. So bridges work only while the
+dashboard runs.
 
 The first MCP server start in a container makes a venv from the kit, offline, in
 `~/.local/share/agentdash-compute`; later starts reuse it.

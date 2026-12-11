@@ -247,6 +247,8 @@ def test_the_mcp_servers_come_from_the_kit(client, env, monkeypatch):
     for server in asyncio.run(bridge.mcp_servers(node)):
         assert server["command"] == mounts.LAUNCHER
         assert server["env"]["COMPUTEMCP_GATEWAY"] == "http://host:2222"
+    monkeypatch.delenv("AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL")  # the socket in the kit
+    assert "COMPUTEMCP_GATEWAY" not in asyncio.run(bridge.mcp_servers(node))[0]["env"]
     bridge.provisioned = False  # the launcher is not in this container
     assert tokens(services, node) == {}
 
@@ -577,7 +579,7 @@ def test_kit_launcher_and_specs(tmp_path):
     assert mounts.kit_ready(kit)
     assert mounts.volume_specs(kit) == [f"{kit}:{mounts.KIT_TARGET}:ro,z"]
     launcher = (kit / "bin" / "computemcp-mcp").read_text()
-    assert "compute_mcp.mcp_server" in launcher and "--no-index" in launcher
+    assert "bin/mcp-server.py" in launcher and "--no-index" in launcher
     assert ">&2" in launcher  # stdout belongs to MCP
     assert mounts.shield_grant(2222) == "localhost:2222"
 
