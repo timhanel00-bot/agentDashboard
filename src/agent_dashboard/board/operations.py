@@ -306,6 +306,11 @@ async def board_progress(call: Call, args: ProgressArgs) -> dict[str, Any]:
     if args.state == "done":
         item.state = "review"
         result["note"] = "the item is in review; the user closes it"
+        if board.ask_cleanup(item, caller.id):
+            result["cleanup"] = (
+                "the user was asked whether to remove the item's team (its agents, group and "
+                "channels). Do not delete agents yourself for that; the user decides."
+            )
     view = board.save(item)
     result.update({"state": view.state, "progress": view.progress})
     return result

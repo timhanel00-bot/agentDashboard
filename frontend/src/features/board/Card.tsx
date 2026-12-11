@@ -11,7 +11,7 @@ import { BLANK_MIME, PRESET_MIME, type Preset } from '../palette/presets';
 import { Menu, type MenuEntry } from './Menu';
 import { cardSize, compact, type CardSize } from './size';
 import { closeTask, startTask, useBoard, type TaskView } from './store';
-import { openAddAgent, showOnCanvas, STATE_LABEL, STATE_TONE, TOKENS_TITLE, WARNING_TEXT } from './words';
+import { openAddAgent, showOnCanvas, STATE_LABEL, STATE_TONE, tokensText, WARNING_TEXT } from './words';
 
 const DROPS = [PRESET_MIME, BLANK_MIME];
 const isAgentDrag = (e: DragEvent) => DROPS.some((m) => e.dataTransfer.types.includes(m));
@@ -71,7 +71,7 @@ export function Metrics({ task }: { task: TaskView }) {
       <span title={`${messages} messages sent by its agents`}>
         <MessageSquare size={12} aria-hidden /> {compact(messages)}
       </span>
-      <span title={TOKENS_TITLE} aria-label={`about ${tokens} tokens read (estimate)`}>~{compact(tokens)} tok</span>
+      <span title={tokensText(task.metrics)}>~{compact(tokens)} read</span>
     </span>
   );
 }
@@ -171,10 +171,20 @@ export function TaskCard({ task, presets }: { task: TaskView; presets: Preset[] 
       <footer className="tb-card__foot">
         <MemberDots task={task} />
         {big && <Metrics task={task} />}
-        {task.attention > 0 && (
+        {task.attention > 0 && !task.cleanup && (
           <span className="tb-bell" title={`${task.attention} open attention item${task.attention === 1 ? '' : 's'}`}>
             <Bell size={12} aria-hidden /> {task.attention}
           </span>
+        )}
+        {task.cleanup && (
+          <button
+            type="button"
+            className="tb-bell tb-bell--ask"
+            title={`${task.attention} open attention item${task.attention === 1 ? '' : 's'}, one asks whether to remove the team`}
+            onClick={(e) => (e.stopPropagation(), select(task.id))}
+          >
+            <Bell size={12} aria-hidden /> {task.attention} · Remove team?
+          </button>
         )}
         <span className="ad-spacer" />
         {task.state === 'staffing' && (

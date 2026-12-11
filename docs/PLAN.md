@@ -88,8 +88,9 @@ TypeScript types are generated from the OpenAPI schema, never written by hand.
   unconnected.
 - **Message**: `id`, `channel`, `sender` (agent id or `user`), `recipients`, `body`, `reply_to`,
   `created_at`, per-recipient delivery state (`queued`, `delivered`, `read`, `failed`).
-- **Attention item**: `id`, `agent`, `kind` (`blocker`, `question`, `permission`, `error`),
-  `summary`, `created_at`, `resolved_at`.
+- **Attention item**: `id`, `agent`, `kind` (`blocker`, `question`, `permission`, `error`;
+  later `publish` 11.10, `option` 6.1, `fanout` 11.14, `change` 11.16, `bridge` 7.2, and `cleanup`
+  11.17), `summary`, `created_at`, `resolved_at`.
 
 Stacking rule: dropping agent X onto agent Y creates a group at Y's position containing both.
 Dropping a node onto a group moves it into the group. Dragging a member out of a group removes
@@ -2094,15 +2095,40 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
   has a member; without it the user presses Start.
 - **The agent limit** (`max_agents`) is checked in `tasks.spawn`: a spawn into the item's group
   past the limit is refused with a reason that tells the lead to reuse a member or raise a blocker.
-- **Close** moves to `done`; optionally stops members that are in no other open item. Delete asks
-  first (409 `needs_confirm`) and may take the group and everything inside with it.
+- **Close** moves to `done`; optionally stops members that are in no other open item, or removes
+  the team (below). Delete asks first (409 `needs_confirm`) and may take the group and everything
+  inside with it.
+- **Removing a finished team** (2026-12-11). When the lead (or an observer, for an observed item)
+  reports `state: done`, the item goes to `review` and the host raises an attention item of kind
+  `cleanup` in that agent's name: remove everything that belongs to the task? Its summary names the
+  group with its number of agents and nested groups, the members outside the group, that their
+  channels go with them, and the members kept because they are in another open item (a group holding
+  a kept member stays; its other agents go one by one). The `board.progress` reply tells the agent
+  that the user was asked and that it must not delete agents itself for that. The question
+  (`TaskItem.cleanup`: the attention id, the agent, the plan) shows in the Attention view with
+  **Remove team** and **Keep**, on the card ("Remove team?", counted in its attention number even
+  when an observer outside the team asked) and in the sheet. `POST /api/board/tasks/{id}/cleanup
+  {confirm}` closes the item (`done` first, so the deleted group leaves a done item) and deletes the
+  group with everything inside and the other members through the path of `DELETE /api/nodes/{id}`; a
+  group left empty by it goes too, upwards. The plan is computed again then: when it differs from
+  the one asked about, or nobody asked (the sheet's "Close task" with "Remove its team"), the answer
+  is 409 `needs_confirm` naming what goes. Keep answers the question and changes nothing (it takes
+  the place of Resolve). The question resolves itself when the item is reopened, closed by hand,
+  deleted, its group is deleted, or nothing is left to remove.
 - **Group or project deleted**: an open item goes back to To do (the project is kept as "was in";
   when the project is gone, it is cleared); a done item keeps its history without a group.
 - **Warnings**: `no_agents`, `no_lead` (nobody started can lead), `over_limit`,
   `lead_stopped` (user items only).
-- **Metrics** per item: agents, messages sent by members (the `messages` table) and an estimate of
-  tokens read: the sum of a member's context readings that differ from its previous reading. It
-  counts what an agent read, not what it was billed; agents in several items count in each.
+- **Metrics** per item: agents, messages sent by members (the `messages` table) and estimates
+  from the members' context readings (`board/tokens.py`), counting a reading only when it differs
+  from the agent's previous one: `tokens`, tokens read (the sum of those readings: each model call
+  reads the whole context again, so one turn with 19 calls growing from 39k to 86k reads about
+  1.2M); `calls`, the number of those readings (about the model calls); `tokens_new`, what entered
+  a context for the first time (the first reading of each session plus every growth between
+  consecutive readings; the drop of a compaction adds nothing). The card shows "~1.2M read" (its
+  size uses that number) with the three in its tooltip, the sheet as a line: "19 model calls ·
+  ~86k new · ~1.2M read (each call reads the whole context again; an estimate, not a bill)". They
+  count what agents read, not what they were billed; agents in several items count in each.
 - **Agents' side**: `tasks.observe` needs `transcripts.read` (`REQUIRES` in the registry; without
   it the capability does nothing). The reporter holds both.
 
@@ -2111,14 +2137,14 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
 | `board.list` | `tasks.observe` | the open items of the caller's project in its scope |
 | `board.raise` | `tasks.observe` | adds an observed, running item for work started without the board; at most 6 per caller per hour, 20 open observed items per project, no duplicate title or team |
 | `board.describe` | `tasks.observe` | fills a missing description or difficulty; never overwrites what the user wrote |
-| `board.progress` | the item's lead, or `tasks.observe` | milestone (280 characters, one per item per caller per 10 minutes, the last 20 kept), percent, difficulty unless the user set it, `state: done` (the lead; an observer only on observed items) |
+| `board.progress` | the item's lead, or `tasks.observe` | milestone (280 characters, one per item per caller per 10 minutes, the last 20 kept), percent, difficulty unless the user set it, `state: done` (the lead; an observer only on observed items; asks the user whether to remove the team) |
 
 - **Views**: lanes per project in tab order, cards in a dense grid sized by `size.ts`
   (difficulty, agents, messages, tokens: s, m, l, xl), a side sheet per item, a Done row per lane.
   Every drag has a menu or button alternative. The canvas shows a "Task" fold-out on a group
   that carries an open item and node actions "Track as task" / "Open task".
 - **API**: `GET /api/board`; `POST|PATCH|DELETE /api/board/tasks[/{id}]`; `POST
-  /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|reopen`; `POST /api/board/track`.
+  /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|cleanup|reopen`; `POST /api/board/track`.
   Events `board.updated` (the item's view) and `board.deleted`, debounced.
 
 ### 11.18 Areas and tools in the header (2026-12-11)

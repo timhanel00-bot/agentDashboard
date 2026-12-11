@@ -259,6 +259,36 @@ async def test_token_estimate_counts_a_reading_once(services):
     assert estimate.total(agent.id) == before + 300
 
 
+async def test_token_estimate_counts_calls_and_what_is_new(services):
+    board = services.get("board")
+    item = board.create("Bench", autostart=False)
+    item = board.assign(item.id, project=services.projects.default_id())
+    agent = add_agent(services, "w", parent=item.group)
+    assert board.tokens.tally(agent.id).calls == 0  # seeded now: the readings below arrive live
+    # Repeats count once; growth is new; the drop of a compaction adds nothing new; a new session
+    # starts from its first reading.
+    readings = [
+        ("s1", 39_000),
+        ("s1", 39_000),
+        ("s1", 45_000),
+        ("s1", 45_000),
+        ("s1", 86_000),
+        ("s1", 20_000),
+        ("s1", 26_000),
+        ("s2", 10_000),
+    ]
+    for session, used in readings:
+        services.sessions.record(agent.id, session, SessionEvent(kind="usage", data={"used": used}))
+    read = 39_000 + 45_000 + 86_000 + 20_000 + 26_000 + 10_000
+    new = 39_000 + 6_000 + 41_000 + 0 + 6_000 + 10_000
+    seeded = TokenEstimate(services.store).tally(agent.id)
+    assert (seeded.read, seeded.calls, seeded.new) == (read, 6, new)
+    live = board.tokens.tally(agent.id)  # kept current from the events
+    assert (live.read, live.calls, live.new) == (read, 6, new)
+    metrics = board.view(board.get(item.id)).metrics
+    assert (metrics.tokens, metrics.calls, metrics.tokens_new) == (read, 6, new)
+
+
 def test_board_tasks_follow_their_project_in_backups():
     tables = backup_tables()
     assert tables.project["board_tasks"] == ("graph", "project = :project")

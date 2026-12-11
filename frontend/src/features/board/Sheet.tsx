@@ -14,6 +14,7 @@ import { relativeTime, AttentionRow } from '../attention/AttentionView';
 import { useAttention } from '../attention/store';
 import { Metrics, MemberDots, Progress } from './Card';
 import {
+  cleanupTask,
   closeTask,
   deleteTask,
   patchTask,
@@ -25,7 +26,7 @@ import {
   type TaskView,
 } from './store';
 import { DifficultyDots } from './Todo';
-import { openChat, showOnCanvas, STATE_LABEL, STATE_TONE, WARNING_TEXT } from './words';
+import { openChat, showOnCanvas, STATE_LABEL, STATE_TONE, tokensText, WARNING_TEXT } from './words';
 
 type Message = Schemas['Message'];
 
@@ -171,6 +172,7 @@ function Team({ task }: { task: TaskView }) {
       <h4>
         Team <MemberDots task={task} /> <Metrics task={task} />
       </h4>
+      <p className="tb-muted tb-tokens">{tokensText(task.metrics)}</p>
       <ul className="tb-team">
         {task.members.map((m) => (
           <li key={m.id}>
@@ -269,7 +271,9 @@ function Attention({ task }: { task: TaskView }) {
     if (!loaded) void useAttention.getState().load();
   }, [loaded]);
   const names = Object.fromEntries(task.members.map((m) => [m.id, m.name]));
-  const open = Object.values(items).filter((i) => !i.resolved_at && i.agent in names);
+  // The question whether to remove the team may come from an observer outside the team.
+  const asks = task.cleanup?.attention;
+  const open = Object.values(items).filter((i) => !i.resolved_at && (i.agent in names || i.id === asks));
   if (!open.length) return null;
   return (
     <section className="tb-sheet__section">
@@ -313,6 +317,7 @@ function Tell({ task, run }: { task: TaskView; run: Run }) {
 function Actions({ task, run }: { task: TaskView; run: Run }) {
   const select = useBoard((s) => s.select);
   const [stop, setStop] = useState(false);
+  const [remove, setRemove] = useState(false);
   const [withGroup, setWithGroup] = useState(false);
   return (
     <section className="tb-sheet__section tb-sheet__actions">
@@ -323,10 +328,23 @@ function Actions({ task, run }: { task: TaskView; run: Run }) {
       )}
       {(task.state === 'running' || task.state === 'review') && (
         <div className="tb-sheet__row">
-          <Button variant="primary" onClick={() => void run(() => closeTask(task.id, stop))}>
+          <Button
+            variant="primary"
+            onClick={() => void run(() => (remove ? cleanupTask(task.id) : closeTask(task.id, stop)))}
+          >
             Close task
           </Button>
-          <Checkbox label="Stop its agents (those in no other open task)" checked={stop} onChange={setStop} />
+          <Checkbox
+            label="Stop its agents (those in no other open task)"
+            checked={stop && !remove}
+            disabled={remove}
+            onChange={setStop}
+          />
+          <Checkbox
+            label="Remove its team: agents, group and channels (not those in another open task)"
+            checked={remove}
+            onChange={setRemove}
+          />
         </div>
       )}
       {(task.state === 'review' || task.state === 'done') && (

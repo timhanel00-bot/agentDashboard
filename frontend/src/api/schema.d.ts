@@ -683,6 +683,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/board/tasks/{task_id}/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cleanup Task
+         * @description Close the item and remove its team: the group with everything inside, the members outside
+         *     it that are in no other open item, and groups left empty. When the team differs from what the
+         *     user was asked about (or nobody asked), 409 with ``needs_confirm`` names what goes.
+         */
+        post: operations["cleanup_task_api_board_tasks__task_id__cleanup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/board/tasks/{task_id}/close": {
         parameters: {
             query?: never;
@@ -3527,7 +3549,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "option" | "fanout" | "bridge";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "option" | "fanout" | "bridge" | "cleanup";
             /**
              * Project
              * @default
@@ -4451,6 +4473,44 @@ export interface components {
         ClaudeApiUpdate: {
             /** Api Key */
             api_key: string;
+        };
+        /**
+         * CleanupAsk
+         * @description The open question to the user whether to remove a finished item's team.
+         */
+        CleanupAsk: {
+            /** Agent */
+            agent: string;
+            /** Attention */
+            attention: string;
+            plan: components["schemas"]["CleanupPlan"];
+        };
+        /**
+         * CleanupPlan
+         * @description What removing a finished item's team deletes (PLAN.md 11.17), computed from the graph.
+         */
+        CleanupPlan: {
+            /** Agents */
+            agents: string[];
+            /** Group */
+            group: string | null;
+            /** Group Agents */
+            group_agents: string[];
+            /**
+             * Group Groups
+             * @default 0
+             */
+            group_groups: number;
+            /** Kept */
+            kept: string[];
+        };
+        /** CleanupRequest */
+        CleanupRequest: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm?: boolean;
         };
         /** CloseRequest */
         CloseRequest: {
@@ -7393,6 +7453,12 @@ export interface components {
              */
             wanted: boolean;
         };
+        /** TaskCleaned */
+        TaskCleaned: {
+            /** Removed */
+            removed: string[];
+            task: components["schemas"]["TaskView"];
+        };
         /** TaskCreate */
         TaskCreate: {
             /**
@@ -7443,10 +7509,14 @@ export interface components {
         TaskMetrics: {
             /** Agents */
             agents: number;
+            /** Calls */
+            calls: number;
             /** Messages */
             messages: number;
             /** Tokens */
             tokens: number;
+            /** Tokens New */
+            tokens_new: number;
         };
         /** TaskPatch */
         TaskPatch: {
@@ -7485,6 +7555,7 @@ export interface components {
              * @default true
              */
             autostart: boolean;
+            cleanup: components["schemas"]["CleanupAsk"] | null;
             /** Created At */
             created_at: string;
             /**
@@ -8934,6 +9005,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cleanup_task_api_board_tasks__task_id__cleanup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CleanupRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskCleaned"];
                 };
             };
             /** @description Validation Error */
