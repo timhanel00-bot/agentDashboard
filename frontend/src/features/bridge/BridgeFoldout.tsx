@@ -4,6 +4,7 @@ import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, Checkbox, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
+import { PendingBridgeRequests } from './BridgeRequests';
 import { GatewaySetupButton } from './GatewaySetup';
 import { Grouped, UnitDot } from './Grouped';
 import {
@@ -98,6 +99,7 @@ export function BridgeFoldout({ node, inSettings = false }: { node: GraphNode; i
         </Button>
       )}
       {note && <div className="ad-bridge__note">{note}</div>}
+      <PendingBridgeRequests agentId={node.id} />
       <Grouped
         units={status.targets.map((t) => ({ ...t, id: t.name, name: t.label || t.name }))}
         render={(t) => (

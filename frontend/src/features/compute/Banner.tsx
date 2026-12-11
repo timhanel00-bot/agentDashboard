@@ -3,9 +3,11 @@
  * List while the gateway runs a computeMCP without environments, and the same action in a rack's
  * slot, the machine settings and the gateway card.
  */
-import { ArrowUpCircle, CheckCircle2, TriangleAlert } from 'lucide-react';
+import { ArrowUpCircle, CheckCircle2, Server, TriangleAlert } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { useDashboard } from '../../app/store';
 import { Button, ErrorText, Spinner } from '../../ui';
+import { usePendingCount } from '../bridge/BridgeRequests';
 import type { Gateway } from './derive';
 import { duration } from './status';
 import { useCompute, useNow } from './store';
@@ -87,6 +89,39 @@ export function UpdateBanner({ gateway, machines }: { gateway: Gateway | null; m
             </div>
             <Button size="sm" variant="ghost" onClick={() => useCompute.setState({ update: { phase: 'idle', since: 0, error: null } })}>
               Dismiss
+            </Button>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** On top of the Map and the List while agents' requests for bridges wait for the user. */
+export function RequestsBanner() {
+  const count = usePendingCount();
+  return (
+    <AnimatePresence initial={false}>
+      {count > 0 && (
+        <motion.div
+          key="requests"
+          className="cx-banner"
+          role="region"
+          aria-label="Requests of agents"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: 'auto', opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+        >
+          <div className="cx-banner__inner">
+            <Server size={18} className="cx-banner__icon" />
+            <div className="cx-banner__text">
+              <strong>
+                {count === 1 ? 'An agent asks' : `${count} requests of agents ask`} for compute.
+              </strong>{' '}
+              Nothing is opened, added or removed until you approve: your approval is the second factor.
+            </div>
+            <Button size="sm" variant="primary" onClick={() => useDashboard.getState().openView('attention')}>
+              Show {count === 1 ? 'it' : 'them'}
             </Button>
           </div>
         </motion.div>

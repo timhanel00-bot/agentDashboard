@@ -1,10 +1,11 @@
 /** Attention list (drawer) and its header count badge. */
-import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { isVaultError, UnlockVaultButton } from '../../app/vault';
 import { Button, EmptyState, ErrorText } from '../../ui';
+import { BridgeRequestActions } from '../bridge/BridgeRequests';
 import { useCanvas } from '../canvas/canvasStore';
 import { PublishRequestActions } from '../repos/Requests';
 import { openItems, useAttention, type AttentionItem } from './store';
@@ -17,6 +18,7 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   error: { icon: CircleAlert, label: 'Error' },
   publish: { icon: GitPullRequestArrow, label: 'Publish' },
   fanout: { icon: Network, label: 'Fan-out' },
+  bridge: { icon: Server, label: 'Compute request' },
 };
 
 export function relativeTime(iso: string, now = Date.now()): string {
@@ -94,6 +96,7 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
         <div className="ad-attention__summary">{item.summary}</div>
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
         {item.kind === 'publish' && <PublishRequestActions agentId={item.agent} />}
+        {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
         <ErrorText error={error} />
       </div>
       <Button
