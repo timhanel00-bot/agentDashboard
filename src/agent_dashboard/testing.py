@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
-import tomllib
 from collections.abc import Callable
 from typing import Any
 
@@ -90,36 +89,82 @@ class FakeComputeGateway:
     Its configuration files are real (``directory``), so revocation is tested against the
     gateway's own file format; routes, clients and jobs live in memory. Every
     call is recorded in ``calls``.
+
+    ``own_files``: each target gets a file of its own under ``systems/`` (as the dashboard adds
+    them), with ``[container]`` and ``[bundle]``, so it can have environments. ``environments``
+    false acts as a gateway without them (0.2.0): no ``environment_of`` in the routes, and a
+    reload refuses a configuration that has any.
     """
 
-    def __init__(self, directory: Any, targets: dict[str, dict] | None = None) -> None:
+    def __init__(
+        self,
+        directory: Any,
+        targets: dict[str, dict] | None = None,
+        *,
+        own_files: bool = False,
+        environments: bool = True,
+    ) -> None:
         from pathlib import Path
 
         from agent_dashboard.bridge.gateway import GatewayFiles
 
         self.files = GatewayFiles(Path(directory))
         self.url = "http://127.0.0.1:2222"
+        self.environments = environments
         self.files.directory.mkdir(parents=True, exist_ok=True)
         self.files.operator_token.write_text("admin-token\n")
         targets = {"hal": {}, "rosi": {}} if targets is None else targets
         lines = ["[server]", "port = 2222", ""]
+        if own_files:
+            lines[:0] = [f"include = [{', '.join(f'"systems/{n}.toml"' for n in targets)}]", ""]
+            (self.files.directory / "systems").mkdir(exist_ok=True)
         for name, extra in targets.items():
-            lines.append(f"[targets.{name}]")
-            lines.append(f'ssh_targets = ["{name}"]')
+            block = [f"[targets.{name}]", f'ssh_targets = ["{name}"]']
             for key, value in extra.items():
-                lines.append(f"{key} = {'true' if value is True else repr(value)}")
-            lines.append("")
+                block.append(f"{key} = {'true' if value is True else repr(value)}")
+            if own_files:
+                block += [
+                    "",
+                    f"[targets.{name}.bundle]",
+                    'source = "computemcp-container"',
+                    "",
+                    f"[targets.{name}.container]",
+                    'runtime = "docker"',
+                    'storage-root = "$HOME/computemcp"',
+                    'image = "ubuntu:24.04"',
+                ]
+                path = self.files.directory / "systems" / f"{name}.toml"
+                path.write_text("\n".join(block) + "\n")
+            else:
+                lines += [*block, ""]
         self.files.config.write_text("\n".join(lines))
         self.files.tokens.write_text("[tokens]\n")
-        self.routes: dict[str, dict] = {
-            name: {"name": name, "state": "disconnected", "last_error": None} for name in targets
-        }
+        self.routes: dict[str, dict] = {}
+        self._sync_routes()
         self.clients_: dict[str, dict] = {}
         self.jobs_: list[dict] = []
         self.calls: list[tuple] = []
         self.up = True
         self.connect_error: str | None = None
         self.factor_ok = "123456"
+
+    def _units(self) -> dict:
+        return self.files.targets()
+
+    def _sync_routes(self) -> None:
+        """A route for every target and environment of the configuration, as a reload does."""
+        units = self._units()
+        for name in list(self.routes):
+            if name not in units:
+                del self.routes[name]
+        for name, cfg in units.items():
+            route = self.routes.setdefault(
+                name, {"name": name, "state": "disconnected", "last_error": None}
+            )
+            if self.environments:
+                route["environment_of"] = cfg.environment_of
+            else:
+                route.pop("environment_of", None)
 
     def _check(self) -> None:
         from agent_dashboard.bridge.gateway import GatewayError
@@ -144,17 +189,32 @@ class FakeComputeGateway:
         return [dict(j) for j in self.jobs_ if j["target"] == target]
 
     async def connect(self, target: str, factor: str | None = None) -> dict:
+        """One login per machine: an environment joins a connected sibling without a factor."""
         from agent_dashboard.bridge.gateway import GatewayError
 
         self._check()
         self.calls.append(("connect", target, factor))
-        interactive = "interactive_auth = true" in self._target_block(target)
-        if interactive and factor != self.factor_ok:
+        units = self._units()
+        cfg = units[target]
+        machine = cfg.environment_of or target
+        joined = any(
+            (c.environment_of or n) == machine and self.routes[n]["state"] == "connected"
+            for n, c in units.items()
+        )
+        if cfg.interactive_auth and not joined and factor != self.factor_ok:
             raise GatewayError(503, f"{target} requires a second factor")
         if self.connect_error:
             self.routes[target].update(state="failed", last_error=self.connect_error)
             raise GatewayError(502, self.connect_error)
-        self.routes[target].update(state="connected", last_error=None)
+        self.routes[target].update(
+            state="connected", last_error=None, connected_since="2026-01-01T10:00:00+00:00"
+        )
+        return dict(self.routes[target])
+
+    async def stop(self, target: str) -> dict:
+        self._check()
+        self.calls.append(("stop", target))
+        self.routes[target].update(state="disconnected", connected_since=None)
         return dict(self.routes[target])
 
     async def close_sessions(self, client_id: str) -> None:
@@ -166,23 +226,21 @@ class FakeComputeGateway:
         self.calls.append(("cancel_job", job_id))
 
     async def reload(self) -> None:
-        """Takes over the clients of the configuration file; refuses one the gateway would."""
-        from agent_dashboard.bridge.gateway import GatewayError
+        """Takes over the targets and clients of the configuration (with its includes);
+        refuses one the gateway would."""
+        from agent_dashboard.bridge.gateway import GatewayError, _load_merged
 
         self._check()
         self.calls.append(("reload",))
-        config = tomllib.loads(self.files.config.read_text())
-        targets = config.get("targets", {})
+        config = _load_merged(self.files.config)
+        units = self._units()
+        if not self.environments and any(c.environment_of for c in units.values()):
+            raise GatewayError(400, "unknown key 'environments'")
         for name, client in config.get("clients", {}).items():
-            if unknown := set(client["targets"]) - set(targets):
+            if unknown := set(client["targets"]) - set(units):
                 raise GatewayError(400, f"[clients.{name}] references unknown target {unknown}")
         self.clients_ = config.get("clients", {})
-
-    def _target_block(self, target: str) -> str:
-        text = self.files.config.read_text()
-        start = text.find(f"[targets.{target}]")
-        end = text.find("\n[", start + 1)
-        return text[start : end if end != -1 else None]
+        self._sync_routes()
 
     def enrolled(self) -> list[str]:
         """The dashboard's clients the running gateway accepts."""

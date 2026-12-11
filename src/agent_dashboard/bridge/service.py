@@ -28,6 +28,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 import shutil
 import time
 from collections.abc import Callable
@@ -46,16 +47,22 @@ from agent_dashboard.bridge.gateway import (
     container_url,
     gateway_port,
 )
-from agent_dashboard.bridge.host_setup import HostSetup, RestartNeeded, SetupError
+from agent_dashboard.bridge.host_setup import HostSetup, RestartNeeded, SetupError, update_by_hand
 from agent_dashboard.bridge.models import (
     AgentBridge,
     Bridge,
     BridgeTargets,
+    ComputeTopology,
+    EnvironmentChange,
+    EnvironmentChanged,
+    NewEnvironment,
     NewTarget,
+    OfferEntry,
     OpenTask,
     ProjectBridgeResult,
     ScopeBridge,
     ScopeBridges,
+    ScopeLine,
     SshHosts,
     TargetState,
 )
@@ -88,6 +95,31 @@ TRY_AGAIN = "Nothing is tried again by itself. Tick the bridge to try once more.
 LOST = "The connection was lost, so the bridge was closed. Tick it to connect again."
 # Private Slurm jobs an agent's client may hold on a multi-job target.
 JOB_LIMIT = 1
+# Where a new environment is offered when it copies its machine's offers.
+LIKE_MACHINE = "like_machine"
+# computeMCP's rule for target names, which environments (``<machine>.<env>``) are as well.
+TARGET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+UPDATE_CONFIRM = (
+    "This installs the computeMCP the dashboard is tested with and restarts the gateway. Every "
+    "open bridge closes, and the containers it runs on Docker and Apptainer hosts stop; their "
+    "files stay. Bridges with a one-time code need it again."
+)
+
+
+def server_name(unit: str) -> str:
+    """The MCP server name agents see for a unit: no dot (tool names, Codex TOML)."""
+    return "compute-" + unit.replace(".", "-")
+
+
+def env_slug(name: str) -> str:
+    """The short name of a new environment, made from its display name: ``[a-z0-9-]``, 1 to
+    16 characters."""
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:16].strip("-")
+    return slug or "env"
+
+
+def machine_of(cfg: TargetConfig) -> str:
+    return cfg.environment_of or cfg.name
 
 
 @dataclass
@@ -167,6 +199,7 @@ class BridgeService:
             setup_paths=self.host.paths(files),
         )
         configs: dict[str, TargetConfig] = {}
+        routes: dict[str, dict[str, Any]] = {}
         try:
             configs = files.targets()
         except (OSError, ValueError) as exc:
@@ -181,10 +214,22 @@ class BridgeService:
                 self._routes, self._routes_at = routes, time.monotonic()
                 info.targets = sorted(name for name in routes if name in configs)
                 info.available = True
+                # A gateway with the environments PR names the machine of every target (null
+                # for a machine); 0.2.0 does not know the key. It is the capability check.
+                info.environments = bool(routes) and all(
+                    "environment_of" in route for route in routes.values()
+                )
                 if not info.targets:
                     info.detail = f"No targets are configured in {files.config}."
+        info.source = mounts.source_spec()
+        if info.available and ((routes and not info.environments) or self.host.outdated()):
+            info.can_update = await asyncio.to_thread(self.host.own_gateway)
         self._info = (time.monotonic(), info, configs)
         return info, configs
+
+    def _configs(self) -> dict[str, TargetConfig]:
+        """The configured targets as last read."""
+        return self._info[2] if self._info else {}
 
     async def _route(self, target: str, max_age_s: float = 2.0) -> dict[str, Any]:
         """The gateway's status of ``target``'s route (shared by every agent)."""
@@ -269,24 +314,34 @@ class BridgeService:
         return next(b for b in await self.bridges() if b.id == bridge)
 
     async def remove_bridge(self, bridge: str) -> None:
-        """Close the bridge for every task, then take it out of the gateway and the registry."""
+        """Close a unit for every task, then take it out of the gateway and the registry. An
+        environment: its block leaves its machine's file and its container stops. A machine: the
+        same for each of its environments, then the machine's file is set aside."""
         await self._known(bridge)
         async with self._host_lock:
             _, configs = await self._target_info(refresh=True)
+            cfg = configs.get(bridge)
+            machine = cfg.environment_of if cfg else None
+            environments = (
+                sorted(n for n, c in configs.items() if c.environment_of == bridge)
+                if cfg is not None and machine is None
+                else []
+            )
+            if machine:
+                environments = [bridge]
+            files = self.gateway.files
             try:
                 async with self._config_lock:
-                    if bridge in configs:
-                        # First the step that may refuse. One reload for all: the gateway rejects
-                        # a configuration with clients of a target that is gone.
-                        await asyncio.to_thread(self.host.remove_target, self.gateway.files, bridge)
-                    for agent in self.services.graph.agents():
-                        self._set_wanted(agent.id, bridge, False)
-                    for record in self.store.of_target(bridge):
-                        if record.active:
-                            await self._withdraw(record)
-                        self.store.drop(record.client_id)
-                    self.registry.forget(bridge)
-                    if bridge in configs:
+                    # First the step that may refuse. One reload for all: the gateway rejects a
+                    # configuration with clients of a target that is gone.
+                    if machine:
+                        slug = bridge[len(machine) + 1 :]
+                        await asyncio.to_thread(self.host.remove_environment, files, machine, slug)
+                    elif cfg is not None:
+                        await asyncio.to_thread(self.host.remove_target, files, bridge)
+                    for unit in environments if machine else [*environments, bridge]:
+                        await self._take_out(unit, stop=unit in environments)
+                    if cfg is not None:
                         await self.gateway.reload()
             except (SetupError, OSError) as exc:
                 raise HTTPException(409, f"Removing '{bridge}': {exc}") from exc
@@ -295,10 +350,300 @@ class BridgeService:
                     409, f"'{bridge}' is removed, but the gateway did not reload: {exc.message}"
                 ) from exc
             await self.targets(refresh=True)
-        for servers in self._sessions.values():
-            servers.discard(bridge)
         self._changed()
         await self._refresh_shown()
+
+    async def _take_out(self, unit: str, stop: bool) -> None:
+        """Close ``unit`` for every task, withdraw its clients, stop its container (``stop``,
+        best effort) and forget it. The caller holds the config lock and reloads."""
+        for agent in self.services.graph.agents():
+            self._set_wanted(agent.id, unit, False)
+        for record in self.store.of_target(unit):
+            if record.active:
+                await self._withdraw(record)
+            self.store.drop(record.client_id)
+        if stop:
+            try:
+                await self.gateway.stop(unit)
+            except GatewayError as exc:
+                log.warning("stopping the container of %s failed: %s", unit, exc)
+        self.registry.forget(unit)
+        self._answers.pop(unit, None)
+        for servers in self._sessions.values():
+            servers.discard(unit)
+
+    # ------------------------------------------------------------------ environments
+
+    def _check_environments(self, info: BridgeTargets) -> None:
+        """Every write of an environment needs a gateway that loads them: 0.2.0 would refuse
+        the whole configuration at its next reload or restart."""
+        if not info.available:
+            raise HTTPException(409, {"message": info.detail, "status": "not_installed"})
+        if not info.environments:
+            raise HTTPException(
+                409,
+                {
+                    "message": "The computeMCP gateway on this computer does not know "
+                    "environments yet. Update it first.",
+                    "needs_update": True,
+                },
+            )
+
+    def _own_file(self, machine: str) -> bool:
+        try:
+            self.host.environment_file(self.gateway.files, machine)
+        except SetupError:
+            return False
+        return True
+
+    def _environment_values(self, cfg: TargetConfig, body: Any) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        if body.image is not None:
+            values["image"] = ("docker://" if cfg.runtime == "apptainer" else "") + body.image
+        if body.gpus is not None:
+            values["gpus"] = list(body.gpus)
+        if body.idle_stop:
+            values["idle_stop"] = body.idle_stop
+        return values
+
+    async def add_environment(self, machine: str, body: NewEnvironment) -> Bridge:
+        """A further container on ``machine``, behind its login, offered as ``body.offer``
+        says. Refused without a gateway that knows environments."""
+        if body.offer not in (None, LIKE_MACHINE):
+            self._check_scope(str(body.offer))
+        slug = env_slug(body.name)
+        unit = f"{machine}.{slug}"
+        files = self.gateway.files
+        async with self._host_lock, self._config_lock:
+            info, configs = await self._target_info(refresh=True)
+            self._check_environments(info)
+            cfg = configs.get(machine)
+            if cfg is None:
+                raise HTTPException(404, f"there is no machine {machine}")
+            if cfg.environment_of:
+                raise HTTPException(
+                    409, f"{machine} is an environment of {cfg.environment_of}, not a machine."
+                )
+            if not cfg.can_have_environments or not self._own_file(machine):
+                raise HTTPException(
+                    409,
+                    f"{machine} cannot get environments from the dashboard: that needs a file of "
+                    f"its own under systems/ with [container] and [bundle]. Add them by hand.",
+                )
+            if unit in configs:
+                raise HTTPException(409, f"{machine} already has an environment '{slug}'.")
+            taken = {server_name(n): n for n in configs}
+            if server_name(unit) in taken:
+                raise HTTPException(
+                    409,
+                    f"'{slug}' would give agents the same server name as {taken[server_name(unit)]}"
+                    f" ({server_name(unit)}). Choose another name.",
+                )
+            if not TARGET_NAME.fullmatch(unit):
+                raise HTTPException(409, f"'{unit}' is too long for a computeMCP target name.")
+            values = self._environment_values(cfg, body)
+            try:
+                old = await asyncio.to_thread(
+                    self.host.add_environment, files, machine, slug, values
+                )
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"Adding '{body.name}': {exc}") from exc
+            await self._reload_or_restore(machine, old, f"Adding '{body.name}'")
+            await self.targets(refresh=True)
+            # Offers or a name a removed unit of that id left behind do not carry over.
+            self.registry.forget(unit)
+            self.registry.rename(unit, body.name)
+        if body.offer == LIKE_MACHINE:
+            offers = self.offers()
+            own = dict(offers.entries.get(machine, {}))
+            for scope in sorted(own, key=lambda s: len(offers.chain(s))):
+                offers.set(unit, scope, own[scope])
+            self.registry.save(offers)
+            self._changed()
+            await self.give_client()
+        elif body.offer is not None:
+            await self.set_offer(unit, body.offer, True, confirm=True)
+        else:
+            self._changed()
+        return await self._unit(unit)
+
+    async def change_environment(self, unit: str, body: EnvironmentChange) -> EnvironmentChanged:
+        """New image, GPUs or idle stop of an environment the dashboard may edit."""
+        files = self.gateway.files
+        async with self._host_lock, self._config_lock:
+            info, configs = await self._target_info(refresh=True)
+            self._check_environments(info)
+            cfg = configs.get(unit)
+            if cfg is None:
+                raise HTTPException(404, f"there is no environment {unit}")
+            machine = cfg.environment_of
+            if machine is None or not self._own_file(machine):
+                raise HTTPException(409, f"{unit} is not an environment the dashboard can change.")
+            values = self._environment_values(cfg, body)
+            if body.idle_stop is not None:
+                values["idle_stop"] = body.idle_stop
+            if values:
+                slug = unit[len(machine) + 1 :]
+                try:
+                    old = await asyncio.to_thread(
+                        self.host.update_environment, files, machine, slug, values
+                    )
+                except (SetupError, OSError) as exc:
+                    raise HTTPException(409, f"Changing '{unit}': {exc}") from exc
+                await self._reload_or_restore(machine, old, f"Changing '{unit}'")
+            _, configs = await self._target_info(refresh=True)
+        note = ""
+        if unit in configs and configs[unit].image != cfg.image:
+            note = (
+                "The new image takes effect after the old container was removed on the host "
+                f"({cfg.host or machine})."
+            )
+        self._changed()
+        return EnvironmentChanged(unit=await self._unit(unit), note=note)
+
+    async def _reload_or_restore(self, machine: str, old: str, what: str) -> None:
+        """Reload the gateway after an edit of the machine's file; when the gateway refuses the
+        new configuration the file gets its old text back."""
+        try:
+            await self.gateway.reload()
+        except GatewayError as exc:
+            files = self.gateway.files
+            await asyncio.to_thread(self.host.restore_environments, files, machine, old)
+            try:
+                await self.gateway.reload()
+            except GatewayError:
+                pass
+            raise HTTPException(
+                409, f"{what}: the gateway did not take it ({exc.message}); nothing was changed."
+            ) from exc
+
+    async def _unit(self, unit: str) -> Bridge:
+        return next(b for b in await self.bridges() if b.id == unit)
+
+    async def connect_unit(self, unit: str, factor: str | None) -> Bridge:
+        """One connection attempt of a unit, from the Compute view. The factor goes to the
+        gateway for this one login and is not kept anywhere."""
+        _, configs = await self._target_info()
+        if unit not in configs:
+            raise HTTPException(404, f"bridge target {unit} is not configured")
+        name = self.registry.names().get(unit, unit)
+        try:
+            await self._route(unit, max_age_s=0)
+            if not factor and self._needs_factor(unit, configs):
+                raise HTTPException(
+                    409, f"{name} needs your second factor (one-time code) to log in."
+                )
+            await self._connect(unit, factor)
+        except GatewayError as exc:
+            raise HTTPException(409, f"Could not connect {name}: {exc.message}") from exc
+        finally:
+            self._changed()
+        return await self._unit(unit)
+
+    async def stop_unit(self, unit: str, confirm: bool) -> Bridge:
+        """Stop a unit's container. Its files stay; the next connect starts it again."""
+        _, configs = await self._target_info()
+        if unit not in configs:
+            raise HTTPException(404, f"bridge target {unit} is not configured")
+        name = self.registry.names().get(unit, unit)
+        if not confirm:
+            users = sorted(a.name for a in self.services.graph.agents() if unit in a.bridge_targets)
+            text = f"This stops the container of {name}; its files stay."
+            if users:
+                text += (
+                    f" It is open for {', '.join(users)}: commands running there end, and the "
+                    "bridge closes for them."
+                )
+            raise HTTPException(409, {"message": text, "needs_confirm": True})
+        try:
+            await self.gateway.stop(unit)
+        except GatewayError as exc:
+            raise HTTPException(409, f"Could not stop {name}: {exc.message}") from exc
+        finally:
+            self._routes_at = 0.0
+            self._changed()
+        return await self._unit(unit)
+
+    async def update_gateway(self, confirm: bool) -> BridgeTargets:
+        """Install the tested computeMCP into the gateway's venv and restart its service. Only
+        for the gateway the dashboard set up; one the user runs by hand gets the pip command."""
+        async with self._host_lock:
+            if not await asyncio.to_thread(self.host.own_gateway):
+                raise HTTPException(409, update_by_hand())
+            if not confirm:
+                raise HTTPException(409, {"message": UPDATE_CONFIRM, "needs_confirm": True})
+            try:
+                await asyncio.to_thread(self.host.update)
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"Updating computeMCP: {exc}") from exc
+            info = await self._wait_ready()
+        self._changed()
+        await self._refresh_shown()
+        if info.targets and not info.environments:
+            raise HTTPException(
+                409,
+                "computeMCP was updated and restarted, but the gateway still does not know "
+                f"environments. Check what {info.source} installs.",
+            )
+        return info
+
+    def _needs_factor(self, unit: str, configs: dict[str, TargetConfig]) -> bool:
+        """Whether connecting ``unit`` needs a second factor: its machine asks for one, and no
+        unit of that machine is connected (the others join the login without one)."""
+        cfg = configs.get(unit, TargetConfig(unit))
+        if not cfg.interactive_auth:
+            return False
+        machine = machine_of(cfg)
+        return not any(
+            machine_of(c) == machine and self._routes.get(n, {}).get("state") == "connected"
+            for n, c in configs.items()
+        )
+
+    def _login(self, machine: str, configs: dict[str, TargetConfig]) -> str:
+        """The state of a machine's login, which all of its units share."""
+        units = {n for n, c in configs.items() if machine_of(c) == machine}
+        states = {str(self._routes.get(n, {}).get("state") or "") for n in units}
+        tracks = [
+            t for track in self._tracks.values() for n, t in track.targets.items() if n in units
+        ]
+        waiting = any(self._routes.get(n, {}).get("awaiting_factor") for n in units) or any(
+            t.login for t in tracks
+        )
+        for state in ("connected", "waiting", "connecting", "failed", "disconnected"):
+            if state in states or (state == "waiting" and waiting):
+                return state
+        return ""
+
+    async def topology(self) -> ComputeTopology:
+        """What the Compute view draws."""
+        info = await self.targets()
+        if info.available:
+            try:
+                await self._route("", max_age_s=5.0)
+            except GatewayError:
+                pass
+        units = await self.bridges()
+        offers = self.offers()
+        scopes = []
+        for scope in offers.lines():
+            chain = offers.chain(scope)
+            line = ScopeLine(
+                scope=offers.ref(scope),
+                level=len(chain) - 1,
+                parent=chain[1] if len(chain) > 1 else None,
+            )
+            node = offers.state.nodes.get(scope.partition(":")[2])
+            if isinstance(node, AgentNode):
+                line.state, line.runtime = node.state, node.runtime
+            scopes.append(line)
+        entries = [
+            OfferEntry(unit=unit, scope=scope, offered=offered)
+            for unit, rules in sorted(offers.entries.items())
+            for scope, offered in rules.items()
+        ]
+        return ComputeTopology(
+            gateway=await self.targets(), units=units, scopes=scopes, entries=entries
+        )
 
     # ------------------------------------------------------------------ registry
 
@@ -321,19 +666,44 @@ class BridgeService:
             raise HTTPException(404, f"there is no bridge {bridge}")
 
     async def bridges(self) -> list[Bridge]:
-        """Every bridge of the gateway, and those only tasks or scopes still name."""
+        """Every unit of the gateway (machines and environments), and those only tasks or
+        scopes still name."""
         info, configs = await self._target_info()
         offers, names = self.offers(), self.registry.names()
         open_tasks = self._open_tasks(offers)
+        own_files: dict[str, bool] = {}
+
+        def own_file(machine: str) -> bool:
+            if machine not in own_files:
+                own_files[machine] = self._own_file(machine)
+            return own_files[machine]
+
         items = []
         for bridge in {*configs, *offers.entries, *open_tasks}:
             cfg = configs.get(bridge)
             route = self._routes.get(bridge, {}) if info.available else {}
             host = cfg.host if cfg else ""
+            if cfg is not None:
+                parent = cfg.environment_of
+            else:
+                # A unit only the registry still names: an environment if its machine is known.
+                head = bridge.rpartition(".")[0]
+                parent = head if head in configs and not configs[head].environment_of else None
+            machine = parent or bridge
             items.append(
                 Bridge(
                     id=bridge,
                     name=names.get(bridge, bridge),
+                    parent=parent,
+                    env=bridge[len(parent) + 1 :] if parent else "",
+                    editable=bool(cfg and parent and info.environments and own_file(parent)),
+                    can_have_environments=bool(
+                        cfg and not parent and cfg.can_have_environments and own_file(bridge)
+                    ),
+                    idle_stop=cfg.idle_stop if cfg else 0,
+                    second_factor=bool(cfg and cfg.interactive_auth),
+                    login=self._login(machine, configs) if info.available and cfg else "",
+                    server=server_name(bridge),
                     host=ssh_config.typed_host(self.gateway.files, host) or host,
                     image=cfg.image if cfg else "",
                     gpus=list(cfg.gpus) if cfg else [],
@@ -343,6 +713,14 @@ class BridgeService:
                     error=str(route.get("last_error") or "")
                     if route.get("state") == "failed"
                     else "",
+                    connected_since=str(route["connected_since"])
+                    if route.get("state") == "connected" and route.get("connected_since")
+                    else None,
+                    sessions=int(route.get("clients") or 0),
+                    storage=cfg.storage if cfg else "",
+                    home=cfg.home if cfg else "",
+                    own_file=bool(cfg and not parent and own_file(bridge)),
+                    jobs=bool(cfg and cfg.multijob),
                     offers=offers.offers_of(bridge),
                     open=open_tasks.get(bridge, []),
                 )
@@ -379,6 +757,7 @@ class BridgeService:
                 ScopeBridge(
                     id=bridge.id,
                     name=bridge.name,
+                    parent=bridge.parent,
                     host=bridge.host,
                     image=bridge.image,
                     configured=bridge.configured,
@@ -672,7 +1051,7 @@ class BridgeService:
             state = str(route.get("state") or "")
             cfg = configs.get(name, TargetConfig(name))
             enrolled = self._active(agent.id, name)
-            needs_factor = cfg.interactive_auth and state != "connected"
+            needs_factor = state != "connected" and self._needs_factor(name, configs)
             if not enrolled:
                 reading = "Closed"
             elif state == "connected":
@@ -710,6 +1089,7 @@ class BridgeService:
     ) -> list[TargetState]:
         items = []
         labels = self.registry.names()
+        configs = self._configs()
         session = self._sessions.get(agent.id)
         running = session is not None and self.services.sessions.is_running(agent.id)
         for name in sorted(set(names) | set(agent.bridge_targets)):
@@ -719,6 +1099,7 @@ class BridgeService:
                 TargetState(
                     name=name,
                     label=labels.get(name, name),
+                    parent=configs[name].environment_of if name in configs else None,
                     state=t.state,  # type: ignore[arg-type]
                     observed=t.observed,  # type: ignore[arg-type]
                     confirmed_at=_iso(t.confirmed),
@@ -894,10 +1275,10 @@ class BridgeService:
     async def _connect_once(self, target: str) -> None:
         """The one attempt of a click; a target with a second factor waits for the factor."""
         _, configs = await self._target_info()
-        if configs.get(target, TargetConfig(target)).interactive_auth:
-            return
         try:
             route = await self._route(target, max_age_s=0)
+            if self._needs_factor(target, configs):
+                return
             if route.get("state") != "connected":
                 await self._connect(target)
         except GatewayError as exc:
@@ -995,7 +1376,7 @@ class BridgeService:
         try:
             route = await self._route(target)
             if route.get("state") != "connected":
-                if cfg.interactive_auth:
+                if self._needs_factor(target, configs):
                     raise HTTPException(
                         409,
                         "This bridge needs your one-time code first: open it for a task and log "
@@ -1085,7 +1466,7 @@ class BridgeService:
         way = {"COMPUTEMCP_GATEWAY": url} if url else {}
         return [
             {
-                "name": f"compute-{target}",
+                "name": server_name(target),
                 "command": mounts.LAUNCHER,
                 "args": [],
                 "env": {**way, "COMPUTEMCP_TOKEN": self.store.ensure(agent.id, target).token},
@@ -1099,15 +1480,21 @@ class BridgeService:
             return None
         _, configs = await self._target_info()
         names = self.registry.names()
-        lines = [
-            f"- `compute-{b}`: {names.get(b, b)}"
-            + (f" (image {configs[b].image})" if configs[b].image else "")
-            for b in self.offers().to_agent(agent.id)
-            if b in configs
-        ]
+        lines, shared = [], False
+        for b in self.offers().to_agent(agent.id):
+            if b not in configs:
+                continue
+            cfg = configs[b]
+            line = f"- `{server_name(b)}`: {names.get(b, b)}"
+            details = [f"image {cfg.image}"] if cfg.image else []
+            if cfg.environment_of:
+                machine = names.get(cfg.environment_of, cfg.environment_of)
+                details.append(f"an environment on the machine {machine}")
+                shared = True
+            lines.append(line + (f" ({', '.join(details)})" if details else ""))
         if not lines:
             return None
-        return (
+        text = (
             "## Compute bridges\n\nThese MCP servers run commands on other machines:\n\n"
             + "\n".join(lines)
             + "\n\nOnly the user opens a bridge, for each task, and may close it at any time. "
@@ -1115,6 +1502,13 @@ class BridgeService:
             "a way around it. If you need it, ask the user to open it (`anet blocker`); it then "
             "works at once, without a restart."
         )
+        if shared:
+            text += (
+                "\n\nThe environments of one machine are separate containers on the same host: "
+                "they share its CPUs and GPUs with each other and with the machine's default "
+                "container. Keep that in mind for benchmarks and timings."
+            )
+        return text
 
     # ------------------------------------------------------------------ project setup
 

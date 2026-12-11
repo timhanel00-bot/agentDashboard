@@ -14,6 +14,7 @@ function target(over: Partial<TargetState>): TargetState {
   return {
     name: 'hal',
     label: '',
+    parent: null,
     needs_restart: false,
     state: 'Closed',
     observed: 'Closed',
