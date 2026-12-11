@@ -1,22 +1,11 @@
 /** The form for a new bridge: a host, the image of its container and how to log in. */
 import { useState } from 'react';
 import { Button, Checkbox, ErrorText, Field, Select, Spinner, TextInput, confirmAction } from '../../ui';
+import { GPU_VENDORS, GpuNote } from './GpuNote';
+import { IMAGES } from './images';
 import { addBridge, readSshHosts, type BridgeTargets, type NewTarget } from './store';
 
-/** Images with apt, which computeMCP needs; each brings its vendor's compiler. */
-const IMAGES = [
-  { value: 'ubuntu:24.04', label: 'Ubuntu 24.04 (plain)', gpu: '' },
-  { value: 'nvidia/cuda:13.5.1-devel-ubuntu24.04', label: 'NVIDIA CUDA 13.5.1', gpu: 'nvidia' },
-  { value: 'rocm/dev-ubuntu-24.04:7.2.4-complete', label: 'AMD ROCm 7.2.4', gpu: 'amd' },
-  { value: 'intel/oneapi-basekit:2025.3.2-0-devel-ubuntu24.04', label: 'Intel oneAPI 2025.3.2', gpu: 'intel' },
-  { value: '', label: 'Other image…', gpu: '' },
-];
-const GPUS = [
-  { value: '', label: 'none' },
-  { value: 'nvidia', label: 'NVIDIA' },
-  { value: 'amd', label: 'AMD' },
-  { value: 'intel', label: 'Intel' },
-];
+export { IMAGES } from './images';
 const SOURCES = [
   { value: 'config', label: 'Host from my SSH configuration' },
   { value: 'manual', label: 'Enter a host by hand' },
@@ -28,8 +17,12 @@ const RUNTIMES = [
 
 const EMPTY_MANUAL = { hostname: '', port: '22', user: '', identity_file: '', proxy_jump: '' };
 
-/** The form for a new bridge, offered at `scope` at once when one is given. */
-export function AddBridge({ info, scope, onClose }: { info: BridgeTargets; scope?: string; onClose: () => void }) {
+/**
+ * The form for a new bridge, offered at `scope` at once when one is given. `image` chooses the
+ * image (one of `IMAGES`, or '' for another one) to start with.
+ */
+export function AddBridge({ info, scope, image: initial, onClose }: { info: BridgeTargets; scope?: string; image?: string; onClose: () => void }) {
+  const start = IMAGES.find((i) => i.value === initial) ?? IMAGES[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [name, setName] = useState('');
@@ -38,9 +31,9 @@ export function AddBridge({ info, scope, onClose }: { info: BridgeTargets; scope
   const [names, setNames] = useState<string[] | null>(null);
   const [manual, setManual] = useState(EMPTY_MANUAL);
   const [runtime, setRuntime] = useState('docker');
-  const [preset, setPreset] = useState(IMAGES[0].value);
-  const [image, setImage] = useState(IMAGES[0].value);
-  const [gpu, setGpu] = useState('');
+  const [preset, setPreset] = useState(start.value);
+  const [image, setImage] = useState(start.value);
+  const [gpus, setGpus] = useState<string[]>(start.gpu ? [start.gpu] : []);
   const [storage, setStorage] = useState('$HOME/computemcp');
   const [key, setKey] = useState(info.container_key);
   const [secondFactor, setSecondFactor] = useState(false);
@@ -64,7 +57,7 @@ export function AddBridge({ info, scope, onClose }: { info: BridgeTargets; scope
       scope: scope ?? null,
       image,
       runtime: runtime as NewTarget['runtime'],
-      gpus: gpu ? [gpu as 'nvidia' | 'amd' | 'intel'] : [],
+      gpus: gpus as ('nvidia' | 'amd' | 'intel')[],
       storage,
       second_factor: secondFactor,
       container_key: key,
@@ -196,7 +189,7 @@ export function AddBridge({ info, scope, onClose }: { info: BridgeTargets; scope
               const next = IMAGES.find((i) => i.value === e.target.value);
               setPreset(e.target.value);
               setImage(e.target.value);
-              if (next) setGpu(next.gpu);
+              if (next) setGpus(next.gpu ? [next.gpu] : []);
             }}
           />
         )}
@@ -208,9 +201,22 @@ export function AddBridge({ info, scope, onClose }: { info: BridgeTargets; scope
           )}
         </Field>
       )}
-      <Field label="GPU access" hint="Which of the host's GPUs the container may use.">
-        {(id) => <Select id={id} options={GPUS} value={gpu} disabled={busy} onChange={(e) => setGpu(e.target.value)} />}
+      <Field label="GPU access" hint="Which of the host's GPUs the container may use; any combination.">
+        {() => (
+          <div className="ad-bridge__gpus" role="group" aria-label="GPU access">
+            {GPU_VENDORS.map((g) => (
+              <Checkbox
+                key={g}
+                label={g}
+                checked={gpus.includes(g)}
+                disabled={busy}
+                onChange={(on) => setGpus(on ? [...gpus, g] : gpus.filter((x) => x !== g))}
+              />
+            ))}
+          </div>
+        )}
       </Field>
+      <GpuNote gpus={gpus} image={image} />
       <Field label="Storage folder on that host">
         {(id) => <TextInput id={id} value={storage} disabled={busy} onChange={(e) => setStorage(e.target.value.trim())} />}
       </Field>

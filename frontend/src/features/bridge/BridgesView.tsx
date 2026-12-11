@@ -1,9 +1,10 @@
-/** The "Bridges" tab: every bridge with its scopes, what is left out of them, and where it is open. */
+/** The Compute view's List: every unit by machine, with its scopes, what is left out of them, and where it is open. */
 import { useEffect, useState } from 'react';
 import { EditableName } from '../../app/EditableName';
 import { Badge, Button, Checkbox, EmptyState, ErrorText, Section, Spinner, Stack, confirmAction } from '../../ui';
 import { AddBridge } from './AddBridge';
 import { GatewaySetupButton } from './GatewaySetup';
+import { Grouped, UnitDot } from './Grouped';
 import { OpenTasks } from './OpenTasks';
 import {
   loadBridges,
@@ -71,7 +72,7 @@ export function BridgesView() {
       </Section>
       {!bridges && !error && <Spinner />}
       {bridges?.length === 0 && targets?.available && <EmptyState>There are no bridges yet.</EmptyState>}
-      {bridges?.map((b) => <BridgeCard key={b.id} bridge={b} />)}
+      {bridges && <Grouped units={bridges} render={(b) => <BridgeCard bridge={b} />} />}
     </Stack>
   );
 }
@@ -111,11 +112,13 @@ function BridgeCard({ bridge }: { bridge: Bridge }) {
     <Section>
       <div className="ad-bridge" data-testid={`bridge-${bridge.id}`}>
         <div className="ad-bridge__target">
+          <UnitDot id={bridge.id} />
           <strong className="ad-bridge__name">
             <EditableName key={bridge.name} singleClick name={bridge.name} onSave={(name) => renameBridge(bridge.id, name)} />
           </strong>
           {route && <Badge tone={route.tone}>{route.label}</Badge>}
           {!bridge.configured && <Badge tone="warning">not set up in the gateway</Badge>}
+          {bridge.parent && <span className="ad-bridge__note">environment of {bridge.parent}</span>}
         </div>
         {bridge.configured && (
           <div className="ad-bridge__note">
@@ -177,7 +180,7 @@ function BridgeCard({ bridge }: { bridge: Bridge }) {
 }
 
 /** Every scope there is, ticked where the bridge is offered. */
-function ScopeTree({ bridge, busy, run }: { bridge: Bridge; busy: boolean; run: (work: () => Promise<unknown>) => Promise<void> }) {
+export function ScopeTree({ bridge, busy, run }: { bridge: Bridge; busy: boolean; run: (work: () => Promise<unknown>) => Promise<void> }) {
   const revision = useBridge((s) => s.revision);
   const [lines, setLines] = useState<ScopeState[] | null>(null);
   const [error, setError] = useState<unknown>(null);

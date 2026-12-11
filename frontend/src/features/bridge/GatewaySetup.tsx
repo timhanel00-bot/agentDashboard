@@ -49,12 +49,12 @@ export function GatewaySetupButton({ onDone }: { onDone?: () => Promise<void> | 
   );
 }
 
-/** Opens the tab that lists every bridge with its scopes. */
+/** Opens the Compute view: every machine and environment with its scopes. */
 export function RegistryLink() {
   const openView = useDashboard((s) => s.openView);
   return (
     <Button size="sm" variant="ghost" onClick={() => openView('bridges')}>
-      All bridges
+      Open Compute
     </Button>
   );
 }

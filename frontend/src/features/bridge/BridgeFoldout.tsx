@@ -5,6 +5,7 @@ import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, Checkbox, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
 import { GatewaySetupButton } from './GatewaySetup';
+import { Grouped, UnitDot } from './Grouped';
 import {
   RECREATE_TEXT,
   SETUP_CONFIRM_TEXT,
@@ -97,42 +98,46 @@ export function BridgeFoldout({ node, inSettings = false }: { node: GraphNode; i
         </Button>
       )}
       {note && <div className="ad-bridge__note">{note}</div>}
-      {status.targets.map((t) => (
-        <div key={t.name}>
-          <div className="ad-bridge__target">
-            <Checkbox
-              label={t.label || t.name}
-              checked={t.wanted}
-              disabled={BLOCKED.has(status.status) || busy !== null}
-              onChange={(on) => void toggle(t.name, on)}
-            />
-            <Badge tone={toneOf(t.state)} title={`last reading: ${t.observed}`}>
-              {stateLabel(t)}
-            </Badge>
-            {t.login && (
-              <Badge tone="warning" title={t.prompt}>
-                needs your login
+      <Grouped
+        units={status.targets.map((t) => ({ ...t, id: t.name, name: t.label || t.name }))}
+        render={(t) => (
+          <div>
+            <div className="ad-bridge__target">
+              <UnitDot id={t.id} />
+              <Checkbox
+                label={t.name}
+                checked={t.wanted}
+                disabled={BLOCKED.has(status.status) || busy !== null}
+                onChange={(on) => void toggle(t.id, on)}
+              />
+              <Badge tone={toneOf(t.state)} title={`last reading: ${t.observed}`}>
+                {stateLabel(t)}
               </Badge>
+              {t.login && (
+                <Badge tone="warning" title={t.prompt}>
+                  needs your login
+                </Badge>
+              )}
+              {t.state === 'Open' && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title="A shell in the bridge's container, on this computer"
+                  disabled={busy !== null}
+                  onClick={() => void run(`terminal:${t.id}`, () => openBridgeTerminal(t.id))}
+                >
+                  Open in Terminal
+                </Button>
+              )}
+              {busy === t.id && <Spinner />}
+            </div>
+            {t.login && (
+              <FactorForm target={{ ...t, name: t.id }} busy={busy !== null} onSubmit={(factor) => sendFactor(t.id, factor)} />
             )}
-            {t.state === 'Open' && (
-              <Button
-                size="sm"
-                variant="ghost"
-                title="A shell in the bridge's container, on this computer"
-                disabled={busy !== null}
-                onClick={() => void run(`terminal:${t.name}`, () => openBridgeTerminal(t.name))}
-              >
-                Open in Terminal
-              </Button>
-            )}
-            {busy === t.name && <Spinner />}
+            {t.error && <pre className="ad-bridge__hint">{t.error}</pre>}
           </div>
-          {t.login && (
-            <FactorForm target={t} busy={busy !== null} onSubmit={(factor) => sendFactor(t.name, factor)} />
-          )}
-          {t.error && <pre className="ad-bridge__hint">{t.error}</pre>}
-        </div>
-      ))}
+        )}
+      />
       {waiting.length > 0 && (
         <div className="ad-bridge__note">
           {waiting.join(', ')}: offered after this session started, so the agent does not see {waiting.length > 1 ? 'them' : 'it'} yet.{' '}
