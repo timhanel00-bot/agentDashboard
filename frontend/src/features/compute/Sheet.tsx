@@ -13,6 +13,8 @@ import { ScopeTree } from '../bridge/BridgesView';
 import { OpenTasks } from '../bridge/OpenTasks';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GpuNote } from '../bridge/GpuNote';
+import { JobSheet, UnitJobs } from './Jobs';
+import { SlurmEditor } from './SlurmEditor';
 import { openBridgeTerminal, removeBridge, renameBridge, type Bridge } from '../bridge/store';
 import { unitColour } from '../bridge/units';
 import { idleText, type Model, type Unit } from './derive';
@@ -26,7 +28,10 @@ export function Sheet({ m, selection }: { m: Model; selection: Selection }) {
   const select = useCompute((s) => s.select);
   let body: ReactNode = null;
   if (selection.kind === 'unit' && m.units[selection.id]) body = <UnitSheet unit={m.units[selection.id]} m={m} />;
-  else if (selection.kind === 'machine') body = <MachineSheet id={selection.id} m={m} />;
+  else if (selection.kind === 'job') {
+    const job = m.topology.jobs.find((j) => j.id === selection.id);
+    body = job ? <JobSheet job={job} m={m} /> : <div className="cx-sheet__note">This job ended and is not listed any more.</div>;
+  } else if (selection.kind === 'machine') body = <MachineSheet id={selection.id} m={m} />;
   else if (selection.kind === 'task' && m.scopes[`node:${selection.id}`]) body = <TaskSheet id={selection.id} m={m} />;
   else if (selection.kind === 'scope' && m.scopes[selection.id]) body = <ScopeSheet id={selection.id} m={m} />;
   else if (selection.kind === 'add-machine') {
@@ -218,12 +223,13 @@ function UnitSheet({ unit, m }: { unit: Unit; m: Model }) {
       {unit.error && <pre className="ad-bridge__hint">{unit.error}</pre>}
       <Names unit={unit} />
       {unit.editable ? <EnvironmentEditor unit={unit} /> : <Facts unit={unit} machine={!unit.parent} />}
+      {unit.jobs && <UnitJobs unit={unit} m={m} needsFactor={needsFactor} />}
       <Container unit={unit} host={machine?.host ?? unit.host} now={now} />
       <Section title="Connection">
-        <Connect unit={unit} needsFactor={needsFactor} />
+        {!unit.jobs && <Connect unit={unit} needsFactor={needsFactor} />}
         <div className="cx-sheet__row">
           <Button size="sm" disabled={busy || unit.route !== 'connected'} onClick={() => void run(() => stopUnit(unit.id, unit.name))}>
-            <Power size={13} /> Stop container
+            <Power size={13} /> {unit.jobs ? 'Close the login' : 'Stop container'}
           </Button>
           <Button
             size="sm"
@@ -260,13 +266,15 @@ function Container({ unit, host, now }: { unit: Unit; host: string; now: number 
     <Section title="Container">
       {sentences.length > 0 && <p className="cx-sheet__life">{sentences.join(' ')}</p>}
       <dl className="cx-facts">
-        <dt>Running</dt>
+        <dt>{unit.jobs ? 'Logged in' : 'Running'}</dt>
         <dd>
           {since && !Number.isNaN(since.getTime())
             ? `since ${since.toLocaleString()} (${duration(now - since.getTime())})`
             : unit.route === 'connected'
               ? 'yes'
-              : 'stopped or not created yet'}
+              : unit.jobs
+                ? 'not now'
+                : 'stopped or not created yet'}
         </dd>
         <dt>Sessions</dt>
         <dd>{unit.sessions ? `${unit.sessions} using it now` : 'none now'}</dd>
@@ -477,6 +485,11 @@ function MachineSheet({ id, m }: { id: string; m: Model }) {
             <Section title="Log in">
               <div className="cx-sheet__note">The first container to connect logs in with your code; the others join that login without one.</div>
               <Connect unit={machine} needsFactor />
+            </Section>
+          )}
+          {machine && machine.configured && (
+            <Section title="Where containers run">
+              <SlurmEditor machine={id} name={name} />
             </Section>
           )}
           {machine && (

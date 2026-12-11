@@ -29,6 +29,9 @@ export const SIZES = {
   rackHead: 48,
   rackPad: 10,
   moduleH: 66,
+  /** One row of the job lane under a multi-job Slurm unit, and the lane's padding. */
+  laneRow: 26,
+  lanePad: 8,
   moduleGap: 6,
   slotH: 40,
   /** A slot that says why it takes no environment, with what helps. */
@@ -47,6 +50,16 @@ export const SIZES = {
   plugStep: 18,
 };
 
+/** Tiles in a lane: two in a row, at most two rows (the rest is "+n"). */
+export const LANE_TILES = 4;
+
+/** Rows of the job lane: the jobs, and the start tile when no shared job runs. */
+export function laneRows(jobs: { unit: string; kind: string; state: string }[], unit: string): number {
+  const own = jobs.filter((j) => j.unit === unit);
+  const start = own.some((j) => j.kind === 'shared' && j.state !== 'terminal') ? 0 : 1;
+  return Math.min(LANE_TILES, own.length + start) > 2 ? 2 : 1;
+}
+
 export interface UiState {
   /** Explicit expand (false) or collapse (true) per scope; the rest follows `defaultCollapsed`. */
   collapsed: Record<string, boolean>;
@@ -62,6 +75,8 @@ export interface ModuleLayout {
   id: string;
   rect: Rect;
   port: Point;
+  /** The lane of its jobs, at the bottom of the module; null where there are none. */
+  lane: Rect | null;
 }
 
 export interface RackLayout {
@@ -116,6 +131,15 @@ export interface LineLayout {
   d: string;
 }
 
+/** A private job and the task it belongs to. */
+export interface JobLineLayout {
+  id: string;
+  task: string;
+  /** Pending and the like: drawn dashed. */
+  waiting: boolean;
+  d: string;
+}
+
 export interface CordLayout {
   id: string;
   d: string;
@@ -135,6 +159,7 @@ export interface Layout {
   tasks: TaskLayout[];
   cables: CableLayout[];
   lines: LineLayout[];
+  jobLines: JobLineLayout[];
   cords: CordLayout[];
 }
 
@@ -193,22 +218,28 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
   // ---------------------------------------------------------------- machines
   const racks: RackLayout[] = [];
   const ports: Record<string, Point> = {};
+  /** Where the lines of a unit's private jobs leave the rack. */
+  const lanes: Record<string, Point> = {};
   let y = S.top;
   for (const group of m.groups) {
     const units = [...(group.machine ? [group.machine] : []), ...group.environments];
     const modules: ModuleLayout[] = [];
     let my = y + S.rackHead;
     for (const unit of units) {
+      const laned = unit.jobs && unit.configured;
+      const laneH = laned ? laneRows(topology.jobs, unit.id) * S.laneRow + S.lanePad : 0;
       const rect = {
         x: machinesX + S.rackPad,
         y: my,
         w: S.rackW - 2 * S.rackPad,
-        h: S.moduleH,
+        h: S.moduleH + laneH,
       };
       const port = { x: machinesX + S.rackW, y: my + S.moduleH / 2 };
-      modules.push({ id: unit.id, rect, port });
+      const lane = laned ? { x: rect.x, y: my + S.moduleH, w: rect.w, h: laneH } : null;
+      modules.push({ id: unit.id, rect, port, lane });
       ports[unit.id] = port;
-      my += S.moduleH + S.moduleGap;
+      if (lane) lanes[unit.id] = { x: machinesX + S.rackW, y: lane.y + laneH / 2 };
+      my += rect.h + S.moduleGap;
     }
     const slot = {
       x: machinesX + S.rackPad,
@@ -374,6 +405,17 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
     });
   }
 
+  // ---------------------------------------------------------------- private jobs to their tasks
+  const jobLines: JobLineLayout[] = [];
+  for (const job of m.topology.jobs) {
+    const from = lanes[job.unit];
+    const target = job.task && job.state !== 'terminal' ? anchor(`node:${job.task}`) : null;
+    const end = target && from ? landing(target, job.unit) : null;
+    if (!from || !target || !end) continue;
+    const at = { x: end.x + (taskById[target] ? 1 : 0), y: end.y + (taskById[target] ? 5 : 0) };
+    jobLines.push({ id: job.id, task: job.task, waiting: job.state !== 'ready', d: tautPath({ x: from.x + 4, y: from.y }, at) });
+  }
+
   const height = Math.max(machinesBottom, scopesBottom, hub.y + hub.h) + S.pad;
   return {
     width: scopesX + S.scopeW + S.pad,
@@ -386,6 +428,7 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
     tasks,
     cables,
     lines: [...lines.values()],
+    jobLines,
     cords,
   };
 }
