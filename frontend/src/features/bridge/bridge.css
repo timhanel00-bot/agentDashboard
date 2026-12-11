@@ -168,3 +168,43 @@
   padding-left: var(--space-3);
   border-left: 2px solid var(--color-accent);
 }
+
+/* A request of an agent (bridges.spawn) on its attention item. */
+.ad-bridge-request {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.ad-bridge-request__details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ad-bridge-request__fields {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.ad-bridge-request__reason {
+  margin: 0;
+}
+
+.ad-bridge-request__reason blockquote {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--color-border);
+  background: var(--color-surface-2);
+  font-style: italic;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ad-bridge-request__factor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}

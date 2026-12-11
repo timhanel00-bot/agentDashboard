@@ -23,6 +23,8 @@ export const CAPABILITIES: Capability[] = [
     requires: 'transcripts.read',
   },
   { id: 'attention.manage', label: 'Manage attention items' },
+  // Only you grant it: no agent hands it out (USER_GRANTED of the backend).
+  { id: 'bridges.spawn', label: 'Ask you to open, add and remove compute bridges; you approve each request' },
 ];
 
 /**

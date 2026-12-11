@@ -6,7 +6,7 @@ import { onEvent } from '../../app/store';
 import { EmptyState, ErrorText, Spinner } from '../../ui';
 import { BridgesView } from '../bridge/BridgesView';
 import { useBridge } from '../bridge/store';
-import { UpdateBanner } from './Banner';
+import { RequestsBanner, UpdateBanner } from './Banner';
 import { ComputeMap } from './Map';
 import { useCompute, type Layers, type Mode } from './store';
 
@@ -92,6 +92,7 @@ export function ComputeView() {
         </div>
         <ErrorText error={error} />
         <UpdateBanner gateway={topology?.gateway ?? null} machines={topology?.units.filter((u) => !u.parent && u.configured).length ?? 0} />
+        <RequestsBanner />
         {mode === 'list' ? (
           <div className="cx-list">
             <BridgesView />
