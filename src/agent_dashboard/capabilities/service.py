@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from agent_dashboard.capabilities.operations import OPERATIONS, Call, args_summary
 from agent_dashboard.capabilities.registry import (
     CHANGE_CAPABILITIES,
+    REQUIRES,
     ControlDenied,
     ControlError,
     effective_capabilities,
@@ -85,6 +86,12 @@ class ControlService:
                     f"{operation} changes the network, and you are a coordinator: you may "
                     "message every node in your scope, but you cannot create, edit or delete "
                     "anything. Ask a manager in your scope or the user (anet blocker)."
+                )
+            needed = REQUIRES.get(op.capability)
+            if needed and op.capability in caller.capabilities:
+                raise ControlDenied(
+                    f"{operation} needs {op.capability} together with {needed}, which you do "
+                    "not hold. If the task needs it, raise a blocker for the user."
                 )
             raise ControlDenied(
                 f"{operation} needs the capability {op.capability}, which you do not hold. "

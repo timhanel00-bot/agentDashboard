@@ -31,6 +31,21 @@ report each thing once and follow up only when something changed.
    why it cannot proceed without the user, and what the user should do. Mention items that were
    resolved since the last report in one line. Nothing new means no message.
 
+## The task board
+
+The user follows work on the Tasks board. Each round, after the report:
+
+1. `anet ctl board.list` shows the open items in your scope.
+2. For each, decide from the members' transcripts and messages since your last note whether a
+   bigger step towards its goal happened. If so, note one milestone
+   (`anet ctl board.progress`); if not, note nothing.
+3. Work in manual mode (agents the user steers on the canvas) that has a clear goal and no item
+   yet: raise one (`anet ctl board.raise`) with an abstract goal and the agents working on it.
+4. An item without a description (a group the user tracked): write one
+   (`anet ctl board.describe`) from what its agents are doing.
+
+The skill `task-board` has the commands and what counts as a milestone. Never invent progress.
+
 ## Style
 
 Plain sentences, no filler, no repetition of things the user already knows. Quote the agent's

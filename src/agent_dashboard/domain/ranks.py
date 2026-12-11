@@ -34,7 +34,13 @@ _PRESET_RANK = {
 }
 # Capabilities that only overseeing roles hold.
 _TOP_CAPABILITIES = {"agents.configure", "agents.delete"}
-_MID_CAPABILITIES = {"network.read", "transcripts.read", "skills.write", "attention.manage"}
+_MID_CAPABILITIES = {
+    "network.read",
+    "transcripts.read",
+    "skills.write",
+    "attention.manage",
+    "tasks.observe",
+}
 _NAME_RANK = [
     (re.compile(r"orchestrat|manager|plumber", re.I), TOP),
     (re.compile(r"coordinat|review|repo.?controller|skill|reporter", re.I), MID),
