@@ -22,7 +22,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from agent_dashboard.bridge import mounts, ssh_config
+from agent_dashboard.bridge import mounts, slurm, ssh_config
 from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, parse_targets
 
 UNIT = "agentdash-compute-gateway.service"
@@ -379,6 +379,49 @@ class HostSetup:
         if not safe:
             raise SetupError(f"{path} could not be edited safely; change its environments there.")
         ssh_config._write(path, new, path.stat().st_mode & 0o777)
+        return text
+
+    # ------------------------------------------------------------------ Slurm
+
+    def slurm_table(self, files: GatewayFiles, machine: str) -> dict[str, Any]:
+        """The machine's target table as its own file has it."""
+        path = self.environment_file(files, machine)
+        try:
+            return tomllib.loads(path.read_text())["targets"][machine]
+        except (OSError, ValueError, KeyError) as exc:
+            raise SetupError(f"{path} cannot be read: {exc}") from exc
+
+    def set_slurm(self, files: GatewayFiles, machine: str, settings: Any) -> str:
+        """Write where the machine's containers run and its Slurm settings (``[node]``,
+        ``[allocation]``, ``[slurm.*]``, two keys of ``[bundle]``) into its own file. Written
+        only when the result parses to the old content with exactly that change; returns the old
+        text for ``restore_environments``. The caller reloads the gateway."""
+        path = self.environment_file(files, machine)
+        try:
+            text = path.read_text()
+            before = tomllib.loads(text)
+        except (OSError, ValueError) as exc:
+            raise SetupError(f"{path} cannot be read: {exc}") from exc
+        raw = before["targets"][machine]
+        if not isinstance(raw.get("bundle"), dict) or not isinstance(raw.get("container"), dict):
+            raise SetupError(
+                f"'{machine}' has no [container] and [bundle] in {path}: the gateway could not "
+                "run its containers in Slurm jobs."
+            )
+        plan = slurm.tables(raw, settings)
+        new_lines = slurm.write(text.splitlines(), machine, plan, slurm_off=not settings.jobs)
+        new = "\n".join(new_lines).rstrip("\n") + "\n"
+        try:
+            safe = tomllib.loads(new) == slurm.expected(before, machine, plan)
+        except ValueError:
+            safe = False
+        if not safe:
+            raise SetupError(
+                f"{path} could not be edited safely (its Slurm tables are written in a way the "
+                "dashboard does not change); change them there."
+            )
+        if new != text:
+            ssh_config._write(path, new, path.stat().st_mode & 0o777)
         return text
 
     # ------------------------------------------------------------------ steps

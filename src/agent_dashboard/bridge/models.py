@@ -4,7 +4,14 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import (
+    Field,
+    StrictBool,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 from agent_dashboard.domain.base import DomainModel
 
@@ -312,10 +319,19 @@ class ManualHost(DomainModel):
     )
 
 
+class SlurmStart(DomainModel):
+    """The few site settings a new Slurm cluster starts with."""
+
+    partition: str = Field(default="", max_length=100, pattern=r"^[A-Za-z0-9_.,-]*$")
+    account: str = Field(default="", max_length=100, pattern=r"^[^\s]*$")
+    # Slurm's time format: minutes, [D-]HH:MM[:SS] and the like.
+    time: str = Field(default="", max_length=20, pattern=r"^$|^(\d+-)?\d+(:\d{1,2}){0,2}$")
+
+
 class NewTarget(DomainModel):
-    """A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a
-    name from the user's SSH configuration, or ``manual``) and builds its container there.
-    Slurm targets are configured in the gateway's files."""
+    """A new bridge: the gateway logs in to the host (``ssh_host``, a name from the user's SSH
+    configuration, or ``manual``) and builds its container there, or with ``slurm`` in Slurm
+    jobs of the cluster."""
 
     # Shown to the user and changeable later; the gateway gets a fixed id made from it.
     name: str = Field(min_length=1, max_length=60)
@@ -341,6 +357,8 @@ class NewTarget(DomainModel):
     container_key: str = Field(default="", max_length=500, pattern=rf"^$|{_LOCAL_FILE}")
     # The user agreed to restart the gateway, which the first manual host needs.
     restart_gateway: bool = False
+    # A Slurm cluster: its containers run in Slurm jobs; the rest is set in its settings.
+    slurm: SlurmStart | None = None
 
     @field_validator("name")
     @classmethod
@@ -417,3 +435,250 @@ class ComputeTopology(DomainModel):
     units: list[Bridge] = Field(default_factory=list)
     scopes: list[ScopeLine] = Field(default_factory=list)
     entries: list[OfferEntry] = Field(default_factory=list)
+    # The jobs of every multi-job Slurm unit: the active ones and those that ended lately.
+    jobs: list[SlurmJob] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------- Slurm (computeMCP 11)
+
+AllocationMode = Literal["gpu-proportional", "cpu-proportional", "full", "exclusive"]
+MappingKey = Literal["nodes", "gpus-per-node", "cpus-per-node", "memory-per-node", "exclusive"]
+# What each calculated field may be passed to Slurm as (computeMCP's mapping vocabulary).
+MAPPING_VALUES: dict[str, tuple[str, ...]] = {
+    "nodes": ("nodes",),
+    "gpus-per-node": ("gres", "gpus-per-node"),
+    "cpus-per-node": ("cpus-per-task",),
+    "memory-per-node": ("mem",),
+    "exclusive": ("exclusive",),
+}
+# Manual options of the same stage that an enabled mapping conflicts with.
+MAPPING_CONFLICTS: dict[str, tuple[str, ...]] = {
+    "nodes": ("nodes", "n"),
+    "gpus-per-node": ("gres", "gpus", "gpus-per-task", "gpus-per-node"),
+    "memory-per-node": ("mem", "mem-per-cpu"),
+    "exclusive": ("exclusive",),
+}
+# Owned by the gateway's helper, or keys of their own in a stage table.
+RESERVED_OPTIONS = ("parsable", "quiet", "wrap", "account", "mapping")
+_OPTION = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+_MEMORY = r"^$|^[0-9]+(?:[KMGTkmgt]i?B?)?$"
+_REMOTE_DIR = r"^$|^(/|~/|\$HOME/)[A-Za-z0-9_./${}-]*$"
+OptionValue = StrictBool | StrictInt | StrictStr | list[StrictInt | StrictStr]
+
+
+def _no_breaks(value: object) -> bool:
+    items = value if isinstance(value, list) else [value]
+    return not any(isinstance(i, str) and any(c in i for c in "\n\r\0") for i in items)
+
+
+class SlurmOption(DomainModel):
+    """One manual option of a stage, without the leading ``--``. A string or number renders as
+    ``--key=value`` (an empty string as ``--key``), true as ``--key``, false not at all, a list
+    as one ``--key=item`` per item."""
+
+    key: str = Field(pattern=_OPTION)
+    value: OptionValue
+
+    @model_validator(mode="after")
+    def _check(self) -> SlurmOption:
+        if self.key.lower() in RESERVED_OPTIONS:
+            raise ValueError(f"'{self.key}' cannot be a manual option")
+        if not _no_breaks(self.value):
+            raise ValueError(f"the value of '{self.key}' has a line break")
+        return self
+
+
+class SlurmStage(DomainModel):
+    """What ``sbatch`` (or ``srun`` inside the job) receives besides the calculated request."""
+
+    # Rendered first as --account=...; "" for none.
+    account: str = Field(default="", max_length=200, pattern=r"^[^\s]*$")
+    options: list[SlurmOption] = Field(default_factory=list)
+    # Calculated field -> the Slurm option it is passed as; a field without an entry gets the
+    # default emission in sbatch and nothing in srun.
+    mapping: dict[MappingKey, str] = Field(default_factory=dict)
+
+    def problems(self, stage: str) -> list[str]:
+        """computeMCP's same-stage rules, which its loader would refuse."""
+        out = []
+        keys = [o.key for o in self.options]
+        if len(set(keys)) != len(keys):
+            out.append(f"{stage}: an option is listed twice; give it a list of values instead")
+        for field_, value in self.mapping.items():
+            if value not in MAPPING_VALUES[field_]:
+                out.append(f"{stage}: '{field_}' cannot be passed as '{value}'")
+            clash = [k for k in keys if k in MAPPING_CONFLICTS.get(field_, ())]
+            if clash:
+                out.append(
+                    f"{stage}: the option '{clash[0]}' conflicts with passing '{field_}' "
+                    "through the mapping; remove one of them"
+                )
+        if "cpus-per-node" in self.mapping:
+            tasks = {o.key: o.value for o in self.options}
+            count = tasks.get("ntasks-per-node", tasks.get("ntasks"))
+            if str(count) != "1" or isinstance(count, bool):
+                out.append(
+                    f"{stage}: passing CPUs as --cpus-per-task needs the option ntasks-per-node = 1"
+                )
+        return out
+
+
+class SlurmNode(DomainModel):
+    """One compute node as Slurm allocates it; null: not described."""
+
+    cpus: int | None = Field(default=None, ge=1, le=100_000)
+    gpus: int | None = Field(default=None, ge=1, le=1_000)
+    # Slurm memory units (K, M, G, T, optional i and B); a bare number is MiB.
+    memory: str = Field(default="", max_length=20, pattern=_MEMORY)
+
+
+class SlurmAllocation(DomainModel):
+    """How a request becomes an allocation (computeMCP 10); null: computeMCP's default."""
+
+    single_node: AllocationMode | None = None
+    multi_node: Literal["full", "exclusive"] | None = None
+    max_nodes: int | None = Field(default=None, ge=1, le=10_000)
+    # The full-node CPU count of a system whose node has no GPUs and no CPU count.
+    default_cpus: int | None = Field(default=None, ge=1, le=100_000)
+
+
+class SlurmBundle(DomainModel):
+    """Where the gateway deploys its helper on the cluster, and lines run before the runtime."""
+
+    # "" derives it from the container's storage root (<storage-root>/bundle).
+    deploy_dir: str = Field(default="", max_length=500, pattern=_REMOTE_DIR)
+    provision_env: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("provision_env")
+    @classmethod
+    def _lines(cls, value: list[str]) -> list[str]:
+        if any(not line.strip() or not _no_breaks(line) or len(line) > 1000 for line in value):
+            raise ValueError("every provision line is one non-empty line")
+        return value
+
+
+class SlurmSettings(DomainModel):
+    """Where a machine's containers run and, for Slurm jobs, the site settings."""
+
+    # True: in Slurm jobs (shared job and private jobs); false: on the login host.
+    jobs: bool = False
+    node: SlurmNode = Field(default_factory=SlurmNode)
+    allocation: SlurmAllocation = Field(default_factory=SlurmAllocation)
+    sbatch: SlurmStage = Field(default_factory=SlurmStage)
+    srun: SlurmStage = Field(default_factory=SlurmStage)
+    bundle: SlurmBundle = Field(default_factory=SlurmBundle)
+    # Private jobs each task may hold on each unit of the machine (0: only the shared job).
+    job_limit: int = Field(default=1, ge=0, le=16)
+
+    @model_validator(mode="after")
+    def _rules(self) -> SlurmSettings:
+        problems = [*self.sbatch.problems("sbatch"), *self.srun.problems("srun")]
+        stages = (self.sbatch, self.srun)
+        if self.jobs and not any(s.account or s.options or s.mapping for s in stages):
+            # computeMCP takes an empty [slurm] for none: the containers would stay on the login.
+            problems.append("Slurm jobs need at least one sbatch setting, for example a time limit")
+        if problems:
+            raise ValueError("; ".join(problems))
+        return self
+
+
+class SlurmCheck(DomainModel):
+    """One thing that must be true before jobs work."""
+
+    id: str
+    label: str
+    # ok: checked and fine; missing: checked and not there; unknown: cannot be checked from
+    # here; info: worth knowing, nothing is wrong.
+    state: Literal["ok", "missing", "unknown", "info"]
+    detail: str = ""
+
+
+class SlurmConfig(DomainModel):
+    machine: str
+    settings: SlurmSettings
+    # The dashboard may write the settings (the machine's own file, with [container] and
+    # [bundle]); else ``reason`` says why not.
+    editable: bool = False
+    reason: str = ""
+    file: str = ""
+    # The allocation table's default-gpus (inert in computeMCP) and other keys kept as written.
+    checks: list[SlurmCheck] = Field(default_factory=list)
+
+
+class AllocationRequest(DomainModel):
+    """What-if values for one allocation (computeMCP's ``--set``); null: the defaults."""
+
+    nodes: int | None = Field(default=None, ge=1, le=10_000)
+    gpus_per_node: int | None = Field(default=None, ge=1, le=1_000)
+    cpus_per_node: int | None = Field(default=None, ge=1, le=100_000)
+    mem_per_node: str | None = Field(default=None, max_length=20, pattern=_MEMORY)
+    mode: AllocationMode | None = None
+
+    def overrides(self) -> dict[str, int | str]:
+        out: dict[str, int | str] = {}
+        for key, value in self.model_dump().items():
+            if value not in (None, ""):
+                out[key.replace("_", "-")] = value
+        return out
+
+
+class SlurmPlan(DomainModel):
+    nodes: int = 1
+    cpus_per_node: int | None = None
+    gpus_per_node: int | None = None
+    memory_per_node_mib: int | None = None
+    exclusive: bool = False
+    mode: str = ""
+
+
+class SlurmPreview(DomainModel):
+    """What sbatch and srun receive, as the gateway renders it."""
+
+    unit: str
+    plan: SlurmPlan
+    sbatch: list[str] = Field(default_factory=list)
+    srun: list[str] = Field(default_factory=list)
+    connected: bool = False
+    # The active shared job, which a start would reuse (null: none).
+    shared_reuse: str | None = None
+    settings_conflict: bool = False
+    # A task could submit a private job now; null where there are none.
+    quota_available: bool | None = None
+    warning: str = ""
+
+
+class SlurmJob(DomainModel):
+    """A job of a multi-job unit: the shared one or a task's private one."""
+
+    id: str
+    unit: str
+    kind: Literal["shared", "private"]
+    # submitting, pending, starting, ready, stopping, terminal, submission_unknown
+    state: str
+    scheduler_state: str = ""
+    slurm_id: str = ""
+    node: str = ""
+    # ISO times; ready: when its container answered.
+    created: str | None = None
+    ready: str | None = None
+    ended: str | None = None
+    reason: str = ""
+    # The task (agent id) whose client owns a private job, and its name; "" if not known.
+    task: str = ""
+    task_name: str = ""
+    owner: str = ""
+    request: dict[str, int | str] = Field(default_factory=dict)
+
+
+class SharedJobRequest(DomainModel):
+    request: AllocationRequest = Field(default_factory=AllocationRequest)
+    factor: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class SharedJobResult(DomainModel):
+    job: SlurmJob | None = None
+    # Why an existing shared job was kept as it is ("" when nothing to say).
+    note: str = ""
+
+
+ComputeTopology.model_rebuild()

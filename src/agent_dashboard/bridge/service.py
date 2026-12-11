@@ -38,18 +38,26 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from agent_dashboard.bridge import mounts, ssh_config
-from agent_dashboard.bridge.clients import ClientRecord, ClientStore, activate, revoke
+from agent_dashboard.bridge import mounts, slurm, ssh_config
+from agent_dashboard.bridge.clients import (
+    ClientRecord,
+    ClientStore,
+    activate,
+    revoke,
+    set_job_limits,
+)
 from agent_dashboard.bridge.gateway import (
     GatewayClient,
     GatewayError,
     TargetConfig,
+    _load_merged,
     container_url,
     gateway_port,
 )
 from agent_dashboard.bridge.host_setup import HostSetup, RestartNeeded, SetupError, update_by_hand
 from agent_dashboard.bridge.models import (
     AgentBridge,
+    AllocationRequest,
     Bridge,
     BridgeTargets,
     ComputeTopology,
@@ -63,6 +71,14 @@ from agent_dashboard.bridge.models import (
     ScopeBridge,
     ScopeBridges,
     ScopeLine,
+    SharedJobRequest,
+    SharedJobResult,
+    SlurmCheck,
+    SlurmConfig,
+    SlurmJob,
+    SlurmPlan,
+    SlurmPreview,
+    SlurmSettings,
     SshHosts,
     TargetState,
 )
@@ -93,8 +109,15 @@ RECHECK_S = 15.0
 ANSWER_TIMEOUT_S = 8.0
 TRY_AGAIN = "Nothing is tried again by itself. Tick the bridge to try once more."
 LOST = "The connection was lost, so the bridge was closed. Tick it to connect again."
-# Private Slurm jobs an agent's client may hold on a multi-job target.
+# Private Slurm jobs an agent's client may hold on a multi-job target, unless the machine's
+# settings say otherwise (computeMCP's default as well).
 JOB_LIMIT = 1
+# The gateway plans and previews such a job; its helper on the cluster refuses to submit it.
+MULTI_NODE = (
+    "computeMCP cannot run a job on several nodes yet; it can only be previewed. Ask for one node."
+)
+# Jobs that ended are shown this long.
+ENDED_SHOWN_S = 1800.0
 # Where a new environment is offered when it copies its machine's offers.
 LIKE_MACHINE = "like_machine"
 # computeMCP's rule for target names, which environments (``<machine>.<env>``) are as well.
@@ -287,6 +310,10 @@ class BridgeService:
                     self.host.add_target, files, {**values, "name": bridge}
                 )
                 self.registry.rename(bridge, target.name)
+                if target.slurm is not None:
+                    await asyncio.to_thread(
+                        self.host.set_slurm, files, bridge, slurm.start(target.slurm)
+                    )
                 if restarted:
                     await self._wait_ready()
                 await self.gateway.reload()
@@ -548,7 +575,12 @@ class BridgeService:
         name = self.registry.names().get(unit, unit)
         if not confirm:
             users = sorted(a.name for a in self.services.graph.agents() if unit in a.bridge_targets)
-            text = f"This stops the container of {name}; its files stay."
+            text = (
+                f"This closes the login of {name} and ends what runs through it now. Its Slurm "
+                "jobs go on; the next login finds them again."
+                if configs[unit].multijob
+                else f"This stops the container of {name}; its files stay."
+            )
             if users:
                 text += (
                     f" It is open for {', '.join(users)}: commands running there end, and the "
@@ -563,6 +595,395 @@ class BridgeService:
             self._routes_at = 0.0
             self._changed()
         return await self._unit(unit)
+
+    # ------------------------------------------------------------------ Slurm
+
+    def _job_limit(self, cfg: TargetConfig) -> int:
+        return int(self.registry.job_limits().get(machine_of(cfg), JOB_LIMIT))
+
+    def _machine(self, machine: str, configs: dict[str, TargetConfig]) -> TargetConfig:
+        cfg = configs.get(machine)
+        if cfg is None:
+            raise HTTPException(404, f"there is no machine {machine}")
+        if cfg.environment_of:
+            raise HTTPException(
+                409,
+                f"{machine} is an environment of {cfg.environment_of}: its Slurm settings are "
+                "its machine's.",
+            )
+        return cfg
+
+    async def slurm_config(self, machine: str) -> SlurmConfig:
+        """Where the machine's containers run and its Slurm settings, with what must be true
+        before jobs work."""
+        info, configs = await self._target_info()
+        cfg = self._machine(machine, configs)
+        files = self.gateway.files
+        limit = self._job_limit(cfg)
+        reason, path = "", files.directory / "systems" / f"{machine}.toml"
+        try:
+            raw = await asyncio.to_thread(self.host.slurm_table, files, machine)
+        except SetupError:
+            reason = (
+                f"{machine} is not a file of its own under systems/; change its Slurm settings "
+                f"in {files.config} by hand (docs/examples/computemcp/systems/rosi.toml shows "
+                "them)."
+            )
+            path = files.config
+            try:
+                raw = (await asyncio.to_thread(_load_merged, files.config))["targets"][machine]
+            except (OSError, ValueError, KeyError):
+                raw = {}
+        if not reason and not cfg.can_have_environments:
+            reason = (
+                f"{machine} has no [container] and [bundle]: the gateway cannot run its "
+                "containers in Slurm jobs."
+            )
+        try:
+            settings = slurm.read(raw, limit)
+        except slurm.SlurmEditError as exc:
+            settings, reason = SlurmSettings(job_limit=limit), reason or f"{path}: {exc}"
+        return SlurmConfig(
+            machine=machine,
+            settings=settings,
+            editable=not reason,
+            reason=reason,
+            file=str(path),
+            checks=await self._slurm_checks(info, cfg, raw, settings),
+        )
+
+    async def _slurm_checks(
+        self, info: BridgeTargets, cfg: TargetConfig, raw: dict[str, Any], s: SlurmSettings
+    ) -> list[SlurmCheck]:
+        files = self.gateway.files
+        checks = []
+        version = tuple(int(p) for p in re.findall(r"\d+", info.version or "")[:3])
+        checks.append(
+            SlurmCheck(
+                id="gateway",
+                label="The gateway runs multi-job Slurm targets",
+                state="ok" if info.available and version >= (0, 2, 0) else "missing",
+                detail=f"computeMCP {info.version}"
+                if info.available
+                else "The gateway does not answer.",
+            )
+        )
+        checks.append(
+            SlurmCheck(
+                id="bundle",
+                label="The gateway deploys its helper (bundle)",
+                state="ok" if isinstance(raw.get("bundle"), dict) else "missing",
+                detail="It submits the jobs and starts the containers on the compute nodes."
+                if isinstance(raw.get("bundle"), dict)
+                else "The machine needs a [bundle] table.",
+            )
+        )
+        deploy = s.bundle.deploy_dir or (f"{cfg.storage.rstrip('/')}/bundle" if cfg.storage else "")
+        checks.append(
+            SlurmCheck(
+                id="deploy",
+                label="The deploy directory is on storage the login and compute nodes share",
+                state="unknown" if deploy else "missing",
+                detail=f"{deploy}: cannot be checked from here."
+                if deploy
+                else "Set a deploy directory or the container's storage root.",
+            )
+        )
+        own = await asyncio.to_thread(self.host.own_gateway)
+        root = (
+            f"{files.directory}/state, on this computer (the dashboard's gateway service sets "
+            "no other)"
+            if own
+            else f"--state-dir or COMPUTEMCP_STATE_DIR of the gateway, else {files.directory}/state"
+        )
+        checks.append(
+            SlurmCheck(
+                id="state_root",
+                label="The gateway's state root is at the same path on the cluster",
+                state="unknown",
+                detail=f"The gateway keeps job state in {root}. The login and compute nodes must "
+                "see that directory at the same absolute path, for example a shared file system "
+                "mounted there on this computer as well. Cannot be checked from here; without it "
+                "every job fails to open (registry_unreadable).",
+            )
+        )
+        if cfg.interactive_auth:
+            checks.append(
+                SlurmCheck(
+                    id="factor",
+                    label="The login asks for a one-time code",
+                    state="info",
+                    detail="Open the login with it (Open login only, or Start shared job). Jobs "
+                    "keep running when the login drops; the next login finds them again.",
+                )
+            )
+        checks.append(
+            SlurmCheck(
+                id="runtime",
+                label="The compute nodes have the container runtime",
+                state="unknown" if cfg.runtime == "apptainer" else "info",
+                detail="Apptainer: cannot be checked from here; a provision line can put it on "
+                "the PATH or load its module."
+                if cfg.runtime == "apptainer"
+                else f"{cfg.runtime or 'No runtime'}: clusters usually offer Apptainer, rarely "
+                "Docker on compute nodes.",
+            )
+        )
+        login = self._login(cfg.name, self._configs()) if info.available else ""
+        checks.append(
+            SlurmCheck(
+                id="login",
+                label="Logged in",
+                state="ok" if login == "connected" else "info",
+                detail="The login is open."
+                if login == "connected"
+                else "Not now. Opening a unit or starting its shared job logs in.",
+            )
+        )
+        return checks
+
+    async def set_slurm(
+        self, machine: str, settings: SlurmSettings, confirm: bool = False
+    ) -> SlurmConfig:
+        """Write the settings into the machine's own file, reload the gateway (or put the file
+        back when it refuses), and give every task's client the new private job limit. Moving
+        the containers between the login host and Slurm jobs closes the machine first."""
+        files = self.gateway.files
+        async with self._host_lock, self._config_lock:
+            info, configs = await self._target_info(refresh=True)
+            if not info.available:
+                raise HTTPException(409, {"message": info.detail, "status": "not_installed"})
+            cfg = self._machine(machine, configs)
+            name = self.registry.names().get(machine, machine)
+            connected: list[str] = []
+            if settings.jobs != cfg.multijob:
+                units = [n for n, c in configs.items() if machine_of(c) == machine]
+                connected = [n for n in units if self._connected(n)]
+                if not confirm:
+                    await self._confirm_move(name, units, connected, settings.jobs)
+            what = f"Saving the settings of {name}"
+            try:
+                old = await asyncio.to_thread(self.host.set_slurm, files, machine, settings)
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"{what}: {exc}") from exc
+            try:
+                # The gateway keeps a connected route across a reload, and a route of the one
+                # kind does not work for the other: it goes while the old settings still hold.
+                for unit in connected:
+                    await self.gateway.stop(unit)
+            except GatewayError as exc:
+                await asyncio.to_thread(self.host.restore_environments, files, machine, old)
+                raise HTTPException(
+                    409, f"{what}: {unit} could not be closed ({exc.message}); nothing was changed."
+                ) from exc
+            await self._reload_or_restore(machine, old, what)
+            self.registry.set_job_limit(machine, settings.job_limit)
+            _, configs = await self._target_info(refresh=True)
+            await self._apply_job_limits(machine, configs)
+        self._changed()
+        return await self.slurm_config(machine)
+
+    def _connected(self, unit: str) -> bool:
+        return self._routes.get(unit, {}).get("state") in ("connected", "connecting")
+
+    async def _confirm_move(
+        self, name: str, units: list[str], connected: list[str], to_jobs: bool
+    ) -> None:
+        """409 with ``needs_confirm`` when moving the containers ends or hides something."""
+        jobs = 0
+        if not to_jobs:
+            for unit in units:
+                try:
+                    found = await self.gateway.jobs(unit)
+                except GatewayError:
+                    continue
+                jobs += sum(j.get("state") != "terminal" for j in found)
+        if not connected and not jobs:
+            return
+        text = []
+        if connected:
+            end = "stops its containers" if to_jobs else "closes its login"
+            text.append(f"This {end}; files stay. Connect again afterwards.")
+            users = sorted(
+                a.name for a in self.services.graph.agents() if {*connected} & {*a.bridge_targets}
+            )
+            if users:
+                text.append(
+                    f"{name} is open for {', '.join(users)}: commands running there end, and it "
+                    "closes for them."
+                )
+        if jobs:
+            text.append(
+                f"{jobs} Slurm job{'s' if jobs > 1 else ''} of it go{'' if jobs > 1 else 'es'} on "
+                "in Slurm and cannot be cancelled from here any more; cancel what you do not "
+                "need first."
+            )
+        raise HTTPException(409, {"message": " ".join(text), "needs_confirm": True})
+
+    async def _apply_job_limits(self, machine: str, configs: dict[str, TargetConfig]) -> None:
+        """The machine's limit for every client of the dashboard on its multi-job units."""
+        files, changed = self.gateway.files, False
+        known = await self.gateway.clients()
+        for unit, cfg in configs.items():
+            if machine_of(cfg) != machine or not cfg.multijob:
+                continue
+            limit = self._job_limit(cfg)
+            for record in self.store.of_target(unit):
+                if record.client_id not in known:
+                    continue
+                try:
+                    changed |= await asyncio.to_thread(
+                        set_job_limits, files.config, record.client_id, {unit: limit}
+                    )
+                except (OSError, ValueError) as exc:
+                    log.warning("job limit of %s: %s", record.client_id, exc)
+        if changed:
+            try:
+                await self.gateway.reload()
+            except GatewayError as exc:
+                raise HTTPException(
+                    409,
+                    "The settings were saved, but the gateway did not take the new job limit "
+                    f"of the tasks ({exc.message}).",
+                ) from exc
+
+    def _multijob(self, unit: str, configs: dict[str, TargetConfig]) -> TargetConfig:
+        cfg = configs.get(unit)
+        if cfg is None:
+            raise HTTPException(404, f"bridge target {unit} is not configured")
+        if not cfg.multijob:
+            raise HTTPException(
+                409,
+                f"{self.registry.names().get(unit, unit)} runs its container on the login host, "
+                "not in Slurm jobs.",
+            )
+        return cfg
+
+    async def preview(self, unit: str, request: AllocationRequest) -> SlurmPreview:
+        """What sbatch and srun receive for ``request``: the gateway renders it from the saved
+        settings without logging in. A refusal names the request field it is about."""
+        _, configs = await self._target_info()
+        self._multijob(unit, configs)
+        result = await self._preview(unit, request)
+        planned = result.get("planned") or {}
+        shared = result.get("shared_reuse")
+        return SlurmPreview(
+            unit=unit,
+            plan=SlurmPlan.model_validate(
+                {k: v for k, v in (planned.get("plan") or {}).items() if v is not None}
+            ),
+            sbatch=[str(a) for a in result.get("sbatch_args") or []],
+            srun=[str(a) for a in result.get("srun_args") or []],
+            connected=bool(result.get("connected")),
+            shared_reuse=str(shared) if shared else None,
+            settings_conflict=bool(result.get("settings_conflict")),
+            quota_available=result.get("quota_available"),
+            warning=str(result.get("warning") or ""),
+        )
+
+    async def _preview(self, unit: str, request: AllocationRequest) -> dict[str, Any]:
+        try:
+            return await self.gateway.preview(unit, request.overrides())
+        except GatewayError as exc:
+            if exc.status == 0:
+                raise HTTPException(409, exc.message) from exc
+            raise HTTPException(
+                409, {"message": exc.message, "field": refused_field(exc.message)}
+            ) from exc
+
+    async def open_login(self, unit: str, factor: str | None) -> Bridge:
+        """Log in to a multi-job unit's machine without starting a job."""
+        _, configs = await self._target_info()
+        self._multijob(unit, configs)
+        name = self.registry.names().get(unit, unit)
+        try:
+            await self._route(unit, max_age_s=0)
+            if not factor and self._needs_factor(unit, configs):
+                raise HTTPException(
+                    409, f"{name} needs your second factor (one-time code) to log in."
+                )
+            await self.gateway.open(unit, factor)
+        except GatewayError as exc:
+            raise HTTPException(409, f"Could not log in to {name}: {exc.message}") from exc
+        finally:
+            self._routes_at = 0.0
+            self._changed()
+        return await self._unit(unit)
+
+    async def start_shared(self, unit: str, body: SharedJobRequest) -> SharedJobResult:
+        """Start the unit's shared job with ``body.request`` (or find the one that runs)."""
+        _, configs = await self._target_info()
+        self._multijob(unit, configs)
+        name = self.registry.names().get(unit, unit)
+        if (body.request.nodes or 1) > 1:
+            raise HTTPException(409, {"message": MULTI_NODE, "field": "nodes"})
+        # The gateway submits a request it cannot render with no resources at all: ask first.
+        await self._preview(unit, body.request)
+        try:
+            await self._route(unit, max_age_s=0)
+            if not body.factor and self._needs_factor(unit, configs):
+                raise HTTPException(
+                    409, f"{name} needs your second factor (one-time code) to log in."
+                )
+            result = await self.gateway.shared(unit, body.request.overrides(), body.factor)
+        except GatewayError as exc:
+            raise HTTPException(
+                409, f"Could not start the shared job of {name}: {exc.message}"
+            ) from exc
+        finally:
+            self._routes_at = 0.0
+            self._changed()
+        job = result.get("job")
+        note = ""
+        if result.get("settings_conflict"):
+            note = (
+                "A shared job with other settings runs already; it is kept. Cancel it first to "
+                "start one with these."
+            )
+        owners = self._owners()
+        return SharedJobResult(
+            job=_job(job, unit, owners) if isinstance(job, dict) else None, note=note
+        )
+
+    async def cancel_job(self, job_id: str) -> None:
+        try:
+            await self.gateway.cancel_job(job_id)
+        except GatewayError as exc:
+            if "submission_unknown" in exc.message or "submitting" in exc.message:
+                raise HTTPException(
+                    409,
+                    "Nobody knows yet whether Slurm took this job, so it cannot be cancelled. "
+                    "Opening the login lets the gateway look for it.",
+                ) from exc
+            raise HTTPException(409, f"Could not cancel the job: {exc.message}") from exc
+        finally:
+            self._changed()
+
+    def _owners(self) -> dict[str, tuple[str, str]]:
+        """Client id -> (task id, task name) for the dashboard's clients."""
+        names = {a.id: a.name for a in self.services.graph.agents()}
+        return {r.client_id: (r.agent, names.get(r.agent, "")) for r in self.store.all()}
+
+    async def jobs(self, units: list[Bridge]) -> list[SlurmJob]:
+        """The jobs of every multi-job unit: active ones and those that ended lately."""
+        wanted = [u.id for u in units if u.jobs and u.configured]
+        if not wanted:
+            return []
+        results = await asyncio.gather(
+            *(self.gateway.jobs(u) for u in wanted), return_exceptions=True
+        )
+        owners, now, out = self._owners(), time.time(), []
+        for unit, result in zip(wanted, results, strict=True):
+            if isinstance(result, BaseException):
+                continue
+            for raw in result:
+                ended = raw.get("terminal_at")
+                if raw.get("state") == "terminal" and (
+                    not isinstance(ended, int | float) or now - ended > ENDED_SHOWN_S
+                ):
+                    continue
+                out.append(_job(raw, unit, owners))
+        return out
 
     async def update_gateway(self, confirm: bool) -> BridgeTargets:
         """Install the tested computeMCP into the gateway's venv and restart its service. Only
@@ -641,8 +1062,9 @@ class BridgeService:
             for unit, rules in sorted(offers.entries.items())
             for scope, offered in rules.items()
         ]
+        jobs = await self.jobs(units) if info.available else []
         return ComputeTopology(
-            gateway=await self.targets(), units=units, scopes=scopes, entries=entries
+            gateway=await self.targets(), units=units, scopes=scopes, entries=entries, jobs=jobs
         )
 
     # ------------------------------------------------------------------ registry
@@ -1200,7 +1622,7 @@ class BridgeService:
                     files.config,
                     record,
                     f"agentDashboard: {agent.name} ({target})",
-                    {target: JOB_LIMIT} if cfg.multijob else None,
+                    {target: self._job_limit(cfg)} if cfg.multijob else None,
                 )
             except (OSError, ValueError) as exc:
                 raise GatewayError(0, f"{files.config} cannot be changed: {exc}") from exc
@@ -1717,3 +2139,51 @@ def _comparable(status: AgentBridge) -> dict[str, Any]:
         item.pop("age_s", None)
         item.pop("confirmed_at", None)
     return data
+
+
+def refused_field(text: str) -> str:
+    """The what-if field a gateway refusal is about ("" when none): its text is the only hint."""
+    lower = text.lower()
+    for words, name in (
+        (("gpu", "gres"), "gpus_per_node"),
+        (("cpu",), "cpus_per_node"),
+        (("mem",), "mem_per_node"),
+        (("nodes", "node count"), "nodes"),
+        (("mode", "exclusive", "full"), "mode"),
+    ):
+        if any(w in lower for w in words):
+            return name
+    return ""
+
+
+def _epoch(value: Any) -> str | None:
+    ok = isinstance(value, int | float) and not isinstance(value, bool)
+    return _iso(float(value)) if ok else None
+
+
+def _job(raw: dict[str, Any], unit: str, owners: dict[str, tuple[str, str]]) -> SlurmJob:
+    owner = str(raw.get("owner") or "")
+    task, task_name = owners.get(owner, ("", ""))
+    params = raw.get("parameters") if isinstance(raw.get("parameters"), dict) else {}
+    request = params.get("set") if isinstance(params.get("set"), dict) else {}
+    return SlurmJob(
+        id=str(raw.get("job_id") or ""),
+        unit=str(raw.get("target") or unit),
+        kind="shared" if raw.get("kind") == "shared" else "private",
+        state=str(raw.get("state") or ""),
+        scheduler_state=str(raw.get("scheduler_state") or ""),
+        slurm_id=str(raw.get("slurm_job_id") or ""),
+        node=str(raw.get("node") or ""),
+        created=_epoch(raw.get("created_at")),
+        ready=_epoch(raw.get("ready_at")),
+        ended=_epoch(raw.get("terminal_at")),
+        reason=str(raw.get("terminal_reason") or ""),
+        task=task,
+        task_name=task_name,
+        owner=owner,
+        request={
+            str(k): v
+            for k, v in request.items()
+            if isinstance(v, int | str) and not isinstance(v, bool)
+        },
+    )
