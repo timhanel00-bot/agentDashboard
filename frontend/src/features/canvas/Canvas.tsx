@@ -13,6 +13,7 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   useNodesInitialized,
   useNodesState,
   useReactFlow,
@@ -21,7 +22,7 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ChevronRight, Home, LayoutGrid, MousePointerClick, X } from 'lucide-react';
+import { ChevronRight, Copy, Home, LayoutGrid, MousePointerClick, Scissors, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { Edge, GraphNode } from '../../api/types';
 import { views } from '../../app/registry';
@@ -34,6 +35,7 @@ import {
   applyPaletteDrop,
   deleteEdge,
   deleteNodeConfirmed,
+  deleteNodesConfirmed,
   mergePortsConfirmed,
   moveNode,
   savePosition,
@@ -65,6 +67,7 @@ import {
   type XY,
 } from './model';
 import { nodeTypes } from './nodes';
+import { selectionIds } from './selection';
 import { subagentNodeTypes, subagentScene, type SubagentCardData, type SubagentChipData } from './subagents';
 import { useSubagents } from '../subagents/store';
 import { useMessages } from '../messages/store';
@@ -136,6 +139,58 @@ function Breadcrumbs() {
   );
 }
 
+function clearSelection() {
+  useCanvas.getState().setPicked([]);
+  useDashboard.getState().select(null);
+}
+
+/** Shown while several nodes are selected, so the keys are not the only way. */
+function SelectionBar({ run }: { run: (p: Promise<unknown>) => void }) {
+  const nodes = useDashboard((s) => s.nodes) as Record<string, GraphNode>;
+  const selectedId = useDashboard((s) => s.selectedId);
+  const picked = useCanvas((s) => s.picked);
+  const ids = selectionIds(picked, selectedId, nodes);
+  const [done, setDone] = useState<string | null>(null);
+  const key = ids.join(',');
+  useEffect(() => setDone(null), [key]);
+  if (ids.length < 2) return null;
+  return (
+    <div className="ad-selection-bar" role="toolbar" aria-label="Selection">
+      <span className="ad-selection-bar__count">{done ?? `${ids.length} selected`}</span>
+      <button
+        type="button"
+        className="ad-canvas__tool"
+        title="Copy (Ctrl+C); Ctrl+V pastes at the pointer"
+        onClick={() => {
+          copyNodes(ids);
+          setDone(`${ids.length} copied · Ctrl+V pastes`);
+        }}
+      >
+        <Copy size={13} /> Copy
+      </button>
+      <button
+        type="button"
+        className="ad-canvas__tool"
+        title="Cut (Ctrl+X); Ctrl+V moves them to the pointer, Escape cancels"
+        onClick={() => {
+          cutNodes(ids);
+          setDone(`${ids.length} cut · Ctrl+V moves`);
+        }}
+      >
+        <Scissors size={13} /> Cut
+      </button>
+      <button
+        type="button"
+        className="ad-canvas__tool ad-canvas__tool--danger"
+        title="Delete (Delete key)"
+        onClick={() => run(deleteNodesConfirmed(ids).then((ok) => ok && clearSelection()))}
+      >
+        <Trash2 size={13} /> Delete
+      </button>
+    </div>
+  );
+}
+
 function FlowCanvas() {
   const rf = useReactFlow<CanvasNode>();
   const nodes = useDashboard((s) => s.nodes) as Record<string, GraphNode>;
@@ -153,6 +208,9 @@ function FlowCanvas() {
   const setDrop = useCanvas((s) => s.setDrop);
   const setScope = useCanvas((s) => s.setScope);
   const selectEdge = useCanvas((s) => s.selectEdge);
+  const picked = useCanvas((s) => s.picked);
+  const setPicked = useCanvas((s) => s.setPicked);
+  const pickedSet = useMemo(() => new Set(picked), [picked]);
   const presets = usePresets((s) => s.presets);
   const attentionItems = useAttention((s) => s.items);
   const [error, setError] = useState<unknown>(null);
@@ -189,13 +247,14 @@ function FlowCanvas() {
         channels,
         expanded,
         selectedId,
+        picked: pickedSet,
         presets: looks,
         attention,
         dropTarget,
         leaving,
         sizes,
       }),
-    [nodes, edgeList, allGraphEdges, channels, expanded, selectedId, looks, attention, dropTarget, leaving, sizes],
+    [nodes, edgeList, allGraphEdges, channels, expanded, selectedId, pickedSet, looks, attention, dropTarget, leaving, sizes],
   );
   const layout = scene.layout;
   const flowEdges = useMemo(
@@ -239,9 +298,28 @@ function FlowCanvas() {
   // The scene also changes during a drag (drop highlight): keep the dragged nodes where they are.
   useEffect(() => setFlowNodes((prev) => mergeDragging(prev, sceneNodes)), [sceneNodes, setFlowNodes]);
 
+  // A box (Shift+drag) selects cards; an open frame only by a click on its title bar.
+  const boxing = useRef(false);
+
   const onNodesChange = useCallback(
     (changes: NodeChangeset<CanvasNode>) => {
+      if (boxing.current) {
+        const frames = [...changes].filter((c) => c.type === 'select' && c.selected && rf.getNode(c.id)?.type === 'frame');
+        for (const c of frames) changes.remove(c);
+      }
       onNodesChangeBase(changes);
+      // React Flow selects on a click, a Shift+click, a box or a click on the pane: the picked
+      // nodes follow, starting from what is shown selected (the inspector's node included).
+      if ([...changes].some((c) => c.type === 'select')) {
+        const { nodes: graph, selectedId: inspected } = useDashboard.getState();
+        const next = new Set(selectionIds(useCanvas.getState().picked, inspected, graph as Record<string, GraphNode>));
+        for (const c of changes) {
+          if (c.type !== 'select' || !graph[c.id]) continue;
+          if (c.selected) next.add(c.id);
+          else next.delete(c.id);
+        }
+        useCanvas.getState().setPicked([...next]);
+      }
       const measured: Record<string, Size> = {};
       for (const c of changes) {
         if (c.type !== 'dimensions' || !c.dimensions) continue;
@@ -262,6 +340,13 @@ function FlowCanvas() {
     },
     [onNodesChangeBase, rf],
   );
+
+  // Another node shown in the inspector (a link, a new agent) ends a selection it is not part of.
+  useEffect(() => {
+    const current = useCanvas.getState().picked;
+    if (selectedId && current.length && !current.includes(selectedId)) setPicked([]);
+  }, [selectedId, setPicked]);
+  useEffect(() => () => useCanvas.getState().setPicked([]), []);
 
   // Fit the whole network once the first nodes are measured; afterwards move the view only on
   // request (expanding a group zooms to its frame, the breadcrumbs and Fit button ask too).
@@ -458,14 +543,7 @@ function FlowCanvas() {
         run(pasteClip(target));
         return true;
       }
-      const picked = new Set(
-        rf
-          .getNodes()
-          .filter((n) => n.selected && (n.type === 'agent' || n.type === 'group' || n.type === 'frame'))
-          .map((n) => n.id),
-      );
-      if (selectedId) picked.add(selectedId);
-      const ids = [...picked].filter((id) => all[id]);
+      const ids = selectionIds(useCanvas.getState().picked, selectedId, all);
       if (!ids.length) return false;
       if (key === 'c') copyNodes(ids);
       else cutNodes(ids);
@@ -491,9 +569,15 @@ function FlowCanvas() {
           e.preventDefault();
           const id = canvas.selectedEdge;
           run(deleteEdge(id).then(() => canvas.selectEdge(null)));
-        } else if (state.selectedId && all[state.selectedId] && !state.view) {
-          e.preventDefault();
-          run(deleteNodeConfirmed(all[state.selectedId]));
+        } else if (!state.view) {
+          const ids = selectionIds(canvas.picked, state.selectedId, all);
+          if (ids.length > 1) {
+            e.preventDefault();
+            run(deleteNodesConfirmed(ids).then((ok) => ok && clearSelection()));
+          } else if (state.selectedId && all[state.selectedId]) {
+            e.preventDefault();
+            run(deleteNodeConfirmed(all[state.selectedId]));
+          }
         }
       } else if (e.key === 'Escape') {
         if (state.view) return; // the open drawer closes itself
@@ -505,6 +589,11 @@ function FlowCanvas() {
           canvas.selectEdge(null);
           return;
         }
+        if (selectionIds(canvas.picked, state.selectedId, all).length > 1) {
+          clearSelection();
+          return;
+        }
+        canvas.setPicked([]);
         // Collapse the innermost open group holding the selection.
         const holder = focusScope(all, canvas.expanded, state.selectedId);
         if (holder) {
@@ -548,13 +637,29 @@ function FlowCanvas() {
         zIndexMode="manual"
         deleteKeyCode={null}
         multiSelectionKeyCode="Shift"
+        selectionMode={SelectionMode.Partial}
+        onSelectionStart={() => {
+          // A new box replaces the selection, also the inspector's node.
+          boxing.current = true;
+          select(null);
+        }}
+        onSelectionEnd={() => {
+          boxing.current = false;
+        }}
         minZoom={0.08}
         maxZoom={2}
         proOptions={{ hideAttribution: true }}
         fitViewOptions={FIT}
         onNodesChange={onNodesChange}
-        onNodeClick={(_, n) => {
+        onNodeClick={(e, n) => {
           selectEdge(null);
+          if (e.shiftKey && (n.type === 'agent' || n.type === 'group' || n.type === 'frame')) {
+            // Shift+click: React Flow has added the card to the selection or taken it out (the
+            // multi-selection key); the inspector follows, and a group card does not expand.
+            const now = useCanvas.getState().picked;
+            select(now.includes(n.id) ? n.id : (now.at(-1) ?? null));
+            return;
+          }
           if ((n.type as string) === 'port') {
             // A port is the edge that brings its channel to the group: select that edge, so its
             // whole channel shows and it can be renamed or deleted (Delete key, edge toolbar).
@@ -579,6 +684,7 @@ function FlowCanvas() {
         onEdgeClick={(_, edge) => selectEdge(edge.id)}
         onPaneClick={(e) => {
           selectEdge(null);
+          setPicked([]);
           // A click on the body of an open frame selects its group.
           const at = dropAt(layout, nodes, rf.screenToFlowPosition(clientPoint(e)));
           select(at.type === 'scope' ? at.scope : null);
@@ -613,6 +719,9 @@ function FlowCanvas() {
         />
         <Panel position="top-left">
           <Breadcrumbs />
+        </Panel>
+        <Panel position="top-center">
+          <SelectionBar run={run} />
         </Panel>
         <Panel position="top-right" className="ad-canvas__tools">
           {allGraphEdges.length > 0 && (

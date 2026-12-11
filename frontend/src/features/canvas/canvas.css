@@ -20,8 +20,10 @@
   --xy-minimap-background-color: var(--color-surface);
   --xy-minimap-mask-background-color: var(--graph-minimap-mask);
   --xy-minimap-mask-stroke-color: var(--color-border-strong);
-  --xy-selection-background-color: var(--color-accent-soft);
-  --xy-selection-border: 1px dashed var(--color-accent);
+  /* The box of a Shift+drag is transparent: an outline, and a tint faint enough that the cards
+     under it stay readable in both themes (PLAN 11.12). */
+  --xy-selection-background-color: color-mix(in srgb, var(--color-accent) 4%, transparent);
+  --xy-selection-border: 1.5px dashed var(--color-accent);
   --xy-handle-background-color: var(--color-accent);
   --xy-handle-border-color: var(--color-surface);
   font-family: var(--font-sans);
@@ -824,6 +826,37 @@
 .ad-canvas__tool:hover {
   color: var(--color-text);
   background: var(--color-surface-2);
+}
+.ad-canvas__tool--danger:hover {
+  color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+/* Several selected nodes: no box stays over them after the mouse is released (the cards show
+   their own selection), and a bar offers what the keys do. */
+.ad-canvas .react-flow__nodesselection {
+  display: none;
+}
+.ad-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+.ad-selection-bar__count {
+  margin-right: 4px;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ad-selection-bar .ad-canvas__tool {
+  height: 26px;
+  box-shadow: none;
 }
 
 .ad-canvas__error {

@@ -1902,6 +1902,18 @@ Added by the user: Ctrl+C, Ctrl+X and Ctrl+V (Cmd on a Mac) act on agents and gr
   while text is selected anywhere on the page, so text copy and paste keep working. The node
   actions in the inspector offer Copy, Cut and Paste too (Paste into a group goes to its first
   free slot, on an agent next to it).
+- **Several nodes** (2026-12-11). Shift + drag over the canvas draws a box (a dashed accent
+  outline, no fill to speak of) and selects every agent and group card it touches, partly
+  covered ones included; an open group's frame is selected only through its title bar, ports,
+  subagents and edges never. Shift+click adds a card or takes it out; a plain drag on the empty
+  canvas still pans. No box stays after the mouse is released (React Flow's selection rectangle is
+  hidden): the cards show their selection and drag together. While more than one node is
+  selected, a bar on the canvas offers Copy, Cut and Delete. Delete or Backspace deletes them all
+  after one confirmation that names the agents and the groups with what is inside them; a node
+  inside another selected group goes with it (`deletionRoots` in `features/canvas/selection.ts`),
+  then each goes through `DELETE /api/nodes/{id}` like a single delete. Escape clears the
+  selection. The selected ids live in `useCanvas.picked` beside the inspector's node, so a
+  network refresh keeps them; the inspector shows the last clicked node or nothing.
 - **Clipboard** (`features/canvas/clipboard.ts`): node ids, their project, the mode and the names,
   kept in localStorage under `agentDashboard.canvas.clipboard`, so a copy survives a project switch
   and a reload. A copy stays after pasting (paste again for more copies); a cut is cleared by its

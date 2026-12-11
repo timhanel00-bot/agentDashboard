@@ -147,6 +147,8 @@ export interface SceneInput {
   channels: Record<string, Channel>;
   expanded: ReadonlySet<string>;
   selectedId: string | null;
+  /** Further selected nodes (box selection, Shift+click). */
+  picked?: ReadonlySet<string>;
   presets?: Record<string, PresetLook>;
   /** Open attention items per agent id. */
   attention?: Record<string, number>;
@@ -178,7 +180,7 @@ export function buildScene(input: SceneInput): Scene {
 
   for (const id of layout.order) {
     const n = input.nodes[id];
-    const selected = n.id === input.selectedId;
+    const selected = n.id === input.selectedId || Boolean(input.picked?.has(n.id));
     const drop = input.dropTarget?.id === n.id ? input.dropTarget.mode : null;
     const frame = layout.frames[id];
     if (frame && n.kind === 'group') {
