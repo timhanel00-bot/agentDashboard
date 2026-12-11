@@ -338,11 +338,40 @@ Gestures, each with a click in the side sheet that does the same:
 ### Setup lines
 
 Every machine the gateway sets up has **Setup lines** in its settings (`provision-env` in
-`[targets.<id>.bundle]`): shell commands that run on the host, or on the cluster for Slurm jobs,
-before the container runtime is used. Normally there are none, because computeMCP finds Apptainer
-modules by itself. When a connect fails with "apptainer not found", the side sheet says so and
-**Open setup lines** leads there, for a site where Apptainer has to be loaded or added to the `PATH`
-in another way. With an older computeMCP, updating it may be enough.
+`[targets.<id>.bundle]`): shell commands that run on the host, and again in each Slurm job, before
+the container runtime is used. For Apptainer the dashboard fills them in itself.
+
+### Finding Apptainer
+
+The gateway works in a non-login shell, where a site's modules and Spack do not exist. So the
+dashboard logs in to the host once with `ssh` (the gateway's SSH configuration and alias, without any
+question) and tries, each time in a fresh shell as the gateway's, until `apptainer --version` works:
+
+1. the `PATH`;
+2. usual folders: `/usr/local/bin`, `/opt/apptainer`, `/usr/local/apptainer`, and `bin`,
+   `.local/bin` and `apptainer/bin` in the home directory;
+3. modules (Lmod or Environment Modules): `module load apptainer`, else a module whose name ends in
+   `apptainer` or `apptainer/<version>`;
+4. Spack: `spack load apptainer`, when it is installed there. Nothing is ever installed.
+
+It does that when a machine with Apptainer is added, when a machine is switched to Apptainer in the
+editor, and when a connect fails with "apptainer not found". What it finds is written into the
+machine's own file and the gateway reloads, as for every other setting; the machine says so in one
+line. A failed connect is then tried once more, and the same configuration is not searched again
+until it changes or you press **Search again**. Setup lines that exist are never changed. With
+several modules, **Apptainer version** in the setup lines picks one; without a choice the site's
+default is loaded.
+
+When the search finds nothing, or cannot run (the login needs a one-time code, the host is down, it
+took longer than a minute), the machine shows a warning with what was searched. **Edit config** opens
+its file at `[targets.<id>.bundle]`; lines that were found but not written stand above the text. Ask
+the site how Apptainer is made available, and put those commands into `provision-env`.
+
+Limits: the search sees the login node, not the compute nodes of a cluster. It uses the first
+`ssh_targets` entry and this computer's `ssh`, so it needs a key or an agent that works without a
+question, and a host key that `ssh` knows or that was confirmed when the machine was added. Modules
+and Spack may update their caches in your home directory there, as in any login. The answer is kept
+until the dashboard restarts.
 
 ## Gateway settings and files
 

@@ -113,6 +113,28 @@ class EnvironmentOptions(ContainerLimits):
     build_location: Literal["login", "compute"] | None = None
 
 
+class RuntimeSearch(DomainModel):
+    """What the dashboard found when it looked for Apptainer on a machine's host."""
+
+    running: bool = False
+    # Where a working Apptainer is; "" when none was found.
+    source: Literal["", "path", "folder", "module", "spack"] = ""
+    version: str = ""
+    # The setup lines that make it available (none when it is on the PATH).
+    lines: list[str] = Field(default_factory=list)
+    # They were written into the machine's file by this search.
+    written: bool = False
+    # Names of the Apptainer modules, when it comes from a module.
+    modules: list[str] = Field(default_factory=list)
+    docker: bool = False
+    slurm: bool = False
+    # The steps that were gone through without success, and the module systems and Spacks in them.
+    searched: list[Literal["path", "module", "spack"]] = Field(default_factory=list)
+    tried: list[str] = Field(default_factory=list)
+    # Why the search, or writing its result, failed.
+    problem: str = ""
+
+
 class Bridge(DomainModel):
     """One unit of the registry: a machine (its default environment, ``parent`` null) or one of
     its environments. Each is a target of the gateway and is offered and opened on its own."""
@@ -162,6 +184,10 @@ class Bridge(DomainModel):
     cpus: int | None = None
     memory: str | None = None
     own: EnvironmentOptions = Field(default_factory=EnvironmentOptions)
+    # A machine's ``provision-env``: lines the gateway runs on the host before the runtime.
+    setup_lines: list[str] = Field(default_factory=list)
+    # The last search for Apptainer on a machine's host, since the dashboard started.
+    apptainer: RuntimeSearch | None = None
     offers: list[ScopeOffer] = Field(default_factory=list)
     open: list[OpenTask] = Field(default_factory=list)
 

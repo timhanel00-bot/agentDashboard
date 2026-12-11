@@ -31,7 +31,7 @@ const gateway = {
   source: 'git+https://github.com/timhanel00-bot/computeMCP@7239f51',
 };
 
-type Scenario = 'new' | 'old' | 'slurm' | 'first' | 'nolimits';
+type Scenario = 'new' | 'old' | 'slurm' | 'first' | 'nolimits' | 'apptainer';
 
 /** When the connected containers came up: 1 h 12 min before the page loads. */
 const since = () => new Date(Date.now() - 72 * 60_000).toISOString();
@@ -211,7 +211,16 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
       job('job-t7', 'private', 'submission_unknown', { task: 't7', task_name: 'deploy', request: {} }),
     ];
   }
-  if (scenario === 'nolimits') Object.assign(units.find((u) => u.id === 'rosi')!, { second_factor: false, login: 'connected', route: 'failed', error: 'apptainer not found.' });
+  const search = { running: false, source: '', version: '', lines: [], written: false, modules: [], docker: false, slurm: true, searched: [], tried: [], problem: '' };
+  const load = ['source /etc/profile.d/lmod.sh', 'module load apptainer >&2'];
+  const failed = { second_factor: false, login: 'connected', route: 'failed', error: 'apptainer not found.', runtime: 'apptainer' };
+  const set = (id: string, over: object) => Object.assign(units.find((u) => u.id === id)!, over);
+  if (scenario === 'apptainer') {
+    set('rosi', { ...failed, apptainer: { ...search, searched: ['path', 'module', 'spack'], tried: ['/etc/profile.d/lmod.sh', '/opt/spack'] } });
+    set('hal', { ...failed, setup_lines: ['module load singularity'], apptainer: { ...search, source: 'module', lines: load } });
+  }
+  if (scenario === 'slurm')
+    set('rosi', { apptainer: { ...search, source: 'module', version: '1.3.4', lines: load, written: true, modules: ['apptainer/1.3.4', 'apptainer/1.2.5'] } });
   return { gateway: scenario === 'nolimits' ? { ...gateway, limits: false, can_update: true } : gateway, units, scopes, entries, jobs };
 }
 
@@ -252,7 +261,7 @@ const slurm = {
       mapping: { 'gpus-per-node': 'gres' },
     },
     srun: { account: '', options: [{ key: 'cpu-bind', value: 'none' }], mapping: {} },
-    bundle: { deploy_dir: '/scratch/me/computemcp/bundle', provision_env: ['export PATH=/opt/apptainer/bin:$PATH'] },
+    bundle: { deploy_dir: '/scratch/me/computemcp/bundle', provision_env: ['source /etc/profile.d/lmod.sh', 'module load apptainer >&2'] },
     job_limit: 1,
   },
   editable: true,
@@ -581,6 +590,11 @@ test('a Slurm cluster is set up, previewed and its jobs steered from the map', a
   await expect(sheet.getByRole('radio', { name: /In Slurm jobs/ })).toBeChecked();
   await sheet.getByText('What Slurm gets').scrollIntoViewIfNeeded();
   if (shot('slurm-machine')) await page.screenshot({ path: shot('slurm-machine') });
+  if (shot('apptainer-setup')) {
+    await sheet.getByRole('button', { name: 'Setup lines' }).click();
+    await page.waitForTimeout(900);
+    await page.screenshot({ path: shot('apptainer-setup') });
+  }
   await expect(sheet.locator('.cx-arg', { hasText: '--gres=gpu:1' })).toBeVisible();
   // What if: two GPUs, drawn into the node and rendered; three nodes are refused at the control.
   const what = sheet.locator('.cx-whatif');
@@ -727,12 +741,19 @@ test('limits and files in the dark, on an older gateway, and the first machine',
   await page.getByRole('button', { name: 'Environment ROCm 7' }).click();
   await page.waitForTimeout(700);
   await page.screenshot({ path: shot('limits-old') });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+  await openMap(page, request, 'apptainer');
   await page.getByRole('button', { name: 'Environment Rosi cluster' }).click();
   await page.waitForTimeout(700);
-  await page.screenshot({ path: shot('apptainer-hint') });
-  await page.getByRole('button', { name: 'Open setup lines' }).click();
-  await page.waitForTimeout(1200);
-  await page.screenshot({ path: shot('apptainer-setup') });
+  await page.screenshot({ path: shot('apptainer-none') });
+  await page.getByRole('button', { name: 'Apptainer cannot start on HAL.' }).click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: shot('apptainer-lines') });
+  await page.getByRole('button', { name: 'Edit config' }).click();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: shot('apptainer-editor') });
+  await page.getByRole('button', { name: 'Close the editor' }).click();
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 
   await openMap(page, request, 'first');

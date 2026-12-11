@@ -537,7 +537,35 @@ class HostSetup:
                 "run its containers in Slurm jobs."
             )
         plan = slurm.tables(raw, settings)
-        new_lines = slurm.write(text.splitlines(), machine, plan, slurm_off=not settings.jobs)
+        self._write_tables(path, text, before, machine, plan, slurm_off=not settings.jobs)
+        return text
+
+    def set_setup_lines(self, files: GatewayFiles, machine: str, lines: list[str]) -> str:
+        """Write ``[bundle] provision-env`` of a machine that has no such lines yet, into its own
+        file; nothing else changes. Returns the old text for ``restore_environments``; the caller
+        reloads the gateway."""
+        path = self.environment_file(files, machine)
+        try:
+            text = path.read_text()
+            before = tomllib.loads(text)
+        except (OSError, ValueError) as exc:
+            raise SetupError(f"{path} cannot be read: {exc}") from exc
+        bundle = before["targets"][machine].get("bundle")
+        if not isinstance(bundle, dict):
+            raise SetupError(f"'{machine}' has no [bundle] in {path}.")
+        if bundle.get("provision-env"):
+            raise SetupError(f"'{machine}' has setup lines in {path} already.")
+        plan = [(("bundle",), {"provision-env": lines}, {"provision-env"})]
+        self._write_tables(path, text, before, machine, plan, slurm_off=False)
+        return text
+
+    @staticmethod
+    def _write_tables(
+        path: Path, text: str, before: dict[str, Any], machine: str, plan: list, slurm_off: bool
+    ) -> None:
+        """Set the tables of ``plan`` in the machine's file, only when the result parses to the
+        old content with exactly that change."""
+        new_lines = slurm.write(text.splitlines(), machine, plan, slurm_off=slurm_off)
         new = "\n".join(new_lines).rstrip("\n") + "\n"
         try:
             safe = tomllib.loads(new) == slurm.expected(before, machine, plan)
@@ -545,12 +573,11 @@ class HostSetup:
             safe = False
         if not safe:
             raise SetupError(
-                f"{path} could not be edited safely (its Slurm tables are written in a way the "
+                f"{path} could not be edited safely (its tables are written in a way the "
                 "dashboard does not change); change them there."
             )
         if new != text:
             ssh_config._write(path, new, path.stat().st_mode & 0o777)
-        return text
 
     # ------------------------------------------------------------------ steps
 

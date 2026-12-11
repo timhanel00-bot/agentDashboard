@@ -3,7 +3,7 @@
  * and a port on its right edge; the last slot takes a new one (drop an image anywhere on the rack,
  * or click) or says why it cannot, with what helps.
  */
-import { Ban, Clock, KeyRound, Pencil, Plus, Server, Settings, Trash2 } from 'lucide-react';
+import { AlertTriangle, Ban, Clock, KeyRound, Pencil, Plus, Server, Settings, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Checkbox, ErrorText, Select, Spinner, TextInput, confirmAction } from '../../ui';
@@ -18,7 +18,7 @@ import { Advanced, badHome, EMPTY_OPTIONS, limitsOf, LimitsField, MoreOptions, n
 import { idleShort, idleText, type Gateway, type Unit } from './derive';
 import { SPRING } from './Hub';
 import type { RackLayout } from './layout';
-import { blockOf, stateOf, type Block } from './status';
+import { apptainerProblem, blockOf, stateOf, type Block } from './status';
 import { addEnvironment, useCompute, useNow } from './store';
 
 const GPU_LABEL: Record<string, string> = {
@@ -129,6 +129,7 @@ export function Rack({
   const units = [...(machine ? [machine] : []), ...group.environments];
   const block = blockOf(gateway, machine, group.id);
   const ghost = !machine?.configured;
+  const problem = machine && !ghost ? apptainerProblem(machine, units) : null;
   const login = machine?.login ?? '';
   const rename = useRename(group.id);
   const slotRect = {
@@ -189,6 +190,17 @@ export function Rack({
           >
             <span className="cx-rack__name">{name}</span>
             <span className="cx-rack__host">{ghost ? group.id : machine?.host || group.id}</span>
+          </button>
+        )}
+        {problem && (
+          <button
+            type="button"
+            className="cx-icon-btn cx-rack__warn"
+            aria-label={problem.what}
+            title={`${problem.what} ${problem.why}`}
+            onClick={() => select({ kind: 'machine', id: group.id })}
+          >
+            <AlertTriangle size={14} />
           </button>
         )}
         {machine?.second_factor && !ghost && (

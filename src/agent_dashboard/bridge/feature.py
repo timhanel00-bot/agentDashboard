@@ -40,6 +40,7 @@ from agent_dashboard.bridge.models import (
     OfferRequest,
     ProjectBridgeRequest,
     ProjectBridgeResult,
+    RuntimeSearch,
     ScopeBridges,
     ScopeState,
     SessionLimits,
@@ -260,6 +261,13 @@ async def save_slurm_settings(
     connected machine between the login host and Slurm jobs answers 409 with
     ``needs_confirm`` first."""
     return await bridge(services).set_slurm(machine, body, confirm)
+
+
+@router.post("/api/bridges/{machine}/apptainer", response_model=RuntimeSearch)
+async def search_apptainer(machine: str, services: ServicesDep) -> RuntimeSearch:
+    """Look for Apptainer on the machine's host (up to a minute) and write the setup lines it
+    needs, unless the machine has some already."""
+    return await bridge(services).find_apptainer(machine)
 
 
 @router.post("/api/bridges/{bridge_id}/preview", response_model=SlurmPreview)

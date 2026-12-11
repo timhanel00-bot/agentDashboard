@@ -1656,6 +1656,16 @@
       "Bridge": {
         "description": "One unit of the registry: a machine (its default environment, ``parent`` null) or one of\nits environments. Each is a target of the gateway and is offered and opened on its own.",
         "properties": {
+          "apptainer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RuntimeSearch"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "can_have_environments": {
             "default": false,
             "title": "Can Have Environments",
@@ -1817,6 +1827,13 @@
             "title": "Sessions",
             "type": "integer"
           },
+          "setup_lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Setup Lines",
+            "type": "array"
+          },
           "storage": {
             "default": "",
             "title": "Storage",
@@ -1850,6 +1867,8 @@
           "cpus",
           "memory",
           "own",
+          "setup_lines",
+          "apptainer",
           "offers",
           "open"
         ],
@@ -7145,6 +7164,101 @@
           "default"
         ],
         "title": "RuntimeInfo",
+        "type": "object"
+      },
+      "RuntimeSearch": {
+        "description": "What the dashboard found when it looked for Apptainer on a machine's host.",
+        "properties": {
+          "docker": {
+            "default": false,
+            "title": "Docker",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "modules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "problem": {
+            "default": "",
+            "title": "Problem",
+            "type": "string"
+          },
+          "running": {
+            "default": false,
+            "title": "Running",
+            "type": "boolean"
+          },
+          "searched": {
+            "items": {
+              "enum": [
+                "path",
+                "module",
+                "spack"
+              ],
+              "type": "string"
+            },
+            "title": "Searched",
+            "type": "array"
+          },
+          "slurm": {
+            "default": false,
+            "title": "Slurm",
+            "type": "boolean"
+          },
+          "source": {
+            "default": "",
+            "enum": [
+              "",
+              "path",
+              "folder",
+              "module",
+              "spack"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "tried": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tried",
+            "type": "array"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          },
+          "written": {
+            "default": false,
+            "title": "Written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "source",
+          "version",
+          "lines",
+          "written",
+          "modules",
+          "docker",
+          "slurm",
+          "searched",
+          "tried",
+          "problem"
+        ],
+        "title": "RuntimeSearch",
         "type": "object"
       },
       "RuntimeStatus": {
@@ -13894,6 +14008,49 @@
           }
         },
         "summary": "Stop Unit",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{machine}/apptainer": {
+      "post": {
+        "description": "Look for Apptainer on the machine's host (up to a minute) and write the setup lines it\nneeds, unless the machine has some already.",
+        "operationId": "search_apptainer_api_bridges__machine__apptainer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeSearch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Apptainer",
         "tags": [
           "bridge"
         ]

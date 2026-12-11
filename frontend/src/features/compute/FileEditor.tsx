@@ -8,6 +8,7 @@ import { motion } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../api/client';
 import { Button, ErrorText, Spinner, confirmAction } from '../../ui';
+import { useBridge } from '../bridge/store';
 import { RestartNote } from './GatewaySheet';
 import { checkFile, readFile, saveFile, useCompute, type GatewayFileResult, type GatewayFileText } from './store';
 import { diff, tableLine, tokens, type DiffLine } from './toml';
@@ -35,7 +36,8 @@ const isChanged = (e: unknown) => {
   }
 };
 
-export function FileEditor({ open }: { open: { file: string; table: string } }) {
+export function FileEditor({ open }: { open: { file: string; table: string; lines?: string[] } }) {
+  const revision = useBridge((s) => s.revision);
   const config = useCompute((s) => s.config);
   const loadConfig = useCompute((s) => s.loadConfig);
   const close = useCompute((s) => s.closeFile);
@@ -75,6 +77,19 @@ export function FileEditor({ open }: { open: { file: string; table: string } }) 
       gone = true;
     };
   }, [name, known, open]);
+
+  // The dashboard wrote the file (setup lines it found, a setting in a sheet): a text without
+  // changes of the user follows it.
+  const clean = useRef(false);
+  clean.current = known && !dirty(draft) && step.at === 'edit' && !busy;
+  useEffect(() => {
+    if (!clean.current) return;
+    readFile(name)
+      .then(
+        (base) => clean.current && setDrafts((d) => (d[name]?.base.hash === base.hash ? d : { ...d, [name]: { base, text: base.text } })),
+      )
+      .catch(() => undefined); // saving compares again
+  }, [revision, name]);
 
   const show = (next: string) => {
     setName(next);
@@ -202,6 +217,7 @@ export function FileEditor({ open }: { open: { file: string; table: string } }) 
         ) : step.at === 'edit' ? (
           <>
             <Hidden file={draft.base} />
+            {name === open.file && !!open.lines?.length && <FoundLines lines={open.lines} />}
             <TextEditor
               key={name}
               text={draft.text}
@@ -289,6 +305,29 @@ export function FileEditor({ open }: { open: { file: string; table: string } }) 
         </div>
       </footer>
     </motion.div>
+  );
+}
+
+/** Setup lines the dashboard found but did not write, to take over by hand. */
+function FoundLines({ lines }: { lines: string[] }) {
+  const line = `provision-env = [${lines.map((l) => JSON.stringify(l)).join(', ')}]`;
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="cx-file__note cx-file__found">
+      <span>Found on the host, for the [bundle] table:</span>
+      <code>{line}</code>
+      <Button
+        size="sm"
+        onClick={() =>
+          void navigator.clipboard?.writeText(line).then(
+            () => setCopied(true),
+            () => undefined,
+          )
+        }
+      >
+        {copied ? 'Copied' : 'Copy'}
+      </Button>
+    </div>
   );
 }
 
