@@ -49,7 +49,7 @@ describe('skills', () => {
           return json([
             { name: 'alpha', description: 'About alpha.', missing: false, sources: [{ kind: 'agent', id: 'a1', name: 'alice' }] },
             { name: 'beta', description: 'About beta.', missing: false, sources: [{ kind: 'group', id: 'g1', name: 'team' }] },
-            { name: 'ghost', description: '', missing: true, sources: [{ kind: 'preset', id: 'worker', name: 'Worker' }] },
+            { name: 'ghost', description: '', missing: true, sources: [{ kind: 'shared', id: 'shared', name: 'every project' }] },
             { name: 'network-management', description: 'Role.', missing: false, sources: [{ kind: 'role', id: 'manager', name: 'manager role' }] },
           ]);
         if (url.pathname === '/api/nodes/a1') return json({ ...(agent as object), ...(body as object) });
@@ -70,7 +70,6 @@ describe('skills', () => {
     expect(await screen.findByText('ghost')).toBeTruthy();
     expect(screen.getByText('missing')).toBeTruthy();
     expect(screen.getByText('group team')).toBeTruthy();
-    expect(screen.getByText('preset Worker')).toBeTruthy();
     expect(screen.getByText('manager role (comes and goes with the option)')).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('option', { name: 'gamma' })).toBeTruthy());
     fireEvent.change(screen.getByLabelText('Skill to add'), { target: { value: 'gamma' } });

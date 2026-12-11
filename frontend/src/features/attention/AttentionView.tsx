@@ -1,5 +1,5 @@
 /** Attention list (drawer) and its header count badge. */
-import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
@@ -7,7 +7,9 @@ import { isVaultError, UnlockVaultButton } from '../../app/vault';
 import { Button, EmptyState, ErrorText } from '../../ui';
 import { BridgeRequestActions } from '../bridge/BridgeRequests';
 import { useCanvas } from '../canvas/canvasStore';
+import { ChangeRequestActions } from '../repos/Changes';
 import { PublishRequestActions } from '../repos/Requests';
+import { OptionActions } from './OptionActions';
 import { openItems, useAttention, type AttentionItem } from './store';
 import './attention.css';
 
@@ -17,6 +19,8 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   permission: { icon: KeyRound, label: 'Permission' },
   error: { icon: CircleAlert, label: 'Error' },
   publish: { icon: GitPullRequestArrow, label: 'Publish' },
+  change: { icon: GitPullRequestArrow, label: 'Pull request' },
+  option: { icon: ToggleLeft, label: 'Option' },
   fanout: { icon: Network, label: 'Fan-out' },
   bridge: { icon: Server, label: 'Compute request' },
 };
@@ -95,7 +99,9 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
         </div>
         <div className="ad-attention__summary">{item.summary}</div>
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
-        {item.kind === 'publish' && <PublishRequestActions agentId={item.agent} />}
+        {item.kind === 'publish' && <PublishRequestActions itemId={item.id} />}
+        {item.kind === 'change' && <ChangeRequestActions itemId={item.id} />}
+        {item.kind === 'option' && <OptionActions agentId={item.agent} summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
         <ErrorText error={error} />
       </div>

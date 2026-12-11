@@ -3,6 +3,7 @@ description: Runs a team. Place it inside a group; it creates, assigns, starts, 
 icon: users
 colour: indigo
 order: 12
+rank: top
 # The role (PLAN.md 11.6) adds network.read, tasks.spawn, agents.configure, agents.delete and
 # channels.manage, bounded by the manager's scope.
 manager: true

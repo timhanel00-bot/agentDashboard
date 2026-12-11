@@ -139,7 +139,7 @@ async def test_refusals_are_readable(host):
     code, _, err = await host.anet(host.b, "send", "carol", "hi")
     assert code == 1 and "no channel connects you to carol" in err and "Your channels" in err
     code, _, err = await host.anet(host.b, "open", "carol")
-    assert code == 1 and "coordinators and managers" in err
+    assert code == 1 and "messages.scope" in err
     code, _, err = await host.anet(host.b, "send", "alice")
     assert code == 2 and "nothing to send" in err
     code, _, err = await host.anet(host.b, "ctl", "network.read", "[1]")

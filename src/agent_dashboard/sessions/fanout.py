@@ -5,8 +5,8 @@ tool, or a new dashboard agent through ``tasks.spawn``. Every helper re-reads a 
 on each step, so fan-out multiplies token use. It is allowed when the user, or an agent ranked
 above the one fanning out (``domain/ranks.py``), asked for it in a prompt or message. Top-level
 agents (managers, the orchestrator) building their team with ``tasks.spawn`` are exempt; that is
-their job, and so is spawning by an agent whose preset lists what it ``spawns`` (CI fix
-briefs Workers): the user sanctioned that fan-out when they wrote the preset. Subagents through
+their job, and so is spawning by an agent whose options list what it ``spawns`` (CI fix
+briefs Workers): the user sanctioned that fan-out with the list. Subagents through
 the Agent tool are never exempt this way.
 
 The policy is soft: nothing is refused. A fan-out without a request raises an attention item of
@@ -81,19 +81,19 @@ class FanoutPolicy:
     # ------------------------------------------------------------------ checks
 
     def check(
-        self, agent_id: str, what: str, spawn: bool = False, preset_spawns: bool = False
+        self, agent_id: str, what: str, spawn: bool = False, listed_spawns: bool = False
     ) -> str | None:
         """A fan-out by ``agent_id`` happened (or is about to). Returns a note for the agent
         when it was not requested, and raises an attention item for the user.
 
-        ``spawn``: a ``tasks.spawn`` (exempt for top-level agents); ``preset_spawns``: the
-        agent's preset lists the presets it spawns (exempt too)."""
+        ``spawn``: a ``tasks.spawn`` (exempt for top-level agents); ``listed_spawns``: the
+        agent's options list the presets it spawns (exempt too)."""
         state = self.services.graph.load()
         agent = state.nodes.get(agent_id)
         if not isinstance(agent, AgentNode):
             return None
         own = rank(agent)
-        if (spawn and (own >= TOP or preset_spawns)) or self.granted(agent_id):
+        if (spawn and (own >= TOP or listed_spawns)) or self.granted(agent_id):
             return None
         note = (
             f"Unrequested fan-out: {what}. Start subagents or new agents only when the user or "

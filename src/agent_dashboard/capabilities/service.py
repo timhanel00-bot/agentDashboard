@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from agent_dashboard.capabilities import options
 from agent_dashboard.capabilities.operations import OPERATIONS, Call, args_summary
 from agent_dashboard.capabilities.registry import (
     CHANGE_CAPABILITIES,
+    OPTION_OF,
     REQUIRES,
     USER_GRANTED,
     ControlDenied,
@@ -88,17 +90,21 @@ class ControlService:
                     "message every node in your scope, but you cannot create, edit or delete "
                     "anything. Ask a manager in your scope or the user (anet blocker)."
                 )
-            if op.capability in USER_GRANTED:
-                raise ControlDenied(
-                    f"{operation} needs the capability {op.capability}, which only the user "
-                    "grants (your settings, Capabilities). If the task needs it, raise a blocker "
-                    "for the user."
-                )
             needed = REQUIRES.get(op.capability)
             if needed and op.capability in caller.capabilities:
                 raise ControlDenied(
                     f"{operation} needs {op.capability} together with {needed}, which you do "
                     "not hold. If the task needs it, raise a blocker for the user."
+                )
+            base = OPTION_OF.get(op.capability)
+            if base in effective_capabilities(caller):
+                told = options.ask_for(self.services, caller, op.capability)
+                raise ControlDenied(f"{operation}: {told}")
+            if op.capability in USER_GRANTED:
+                raise ControlDenied(
+                    f"{operation} needs the capability {op.capability}, which only the user "
+                    "grants (your settings, Capabilities). If the task needs it, raise a blocker "
+                    "for the user."
                 )
             raise ControlDenied(
                 f"{operation} needs the capability {op.capability}, which you do not hold. "

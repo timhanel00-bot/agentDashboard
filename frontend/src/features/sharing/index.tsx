@@ -17,5 +17,5 @@ wireSharingEvents();
 registerView({ id: 'sharing', title: 'Files', placement: 'drawer', order: 55, component: FilesView });
 registerView({ id: 'share', title: 'Share files', placement: 'drawer', nav: false, component: ShareView });
 registerPaletteSection({ id: 'bundles', title: 'File bundles', order: 20, component: BundlePalette });
-registerCreateAgentSection({ id: 'bundles', title: 'File bundles', order: 60, component: BundleCreateSection });
+registerCreateAgentSection({ id: 'bundles', title: 'File bundles', order: 60, presets: true, component: BundleCreateSection });
 registerInspectorTab({ id: 'shared', title: 'Shared', order: 61, kinds: ['agent', 'group'], component: SharedTab });

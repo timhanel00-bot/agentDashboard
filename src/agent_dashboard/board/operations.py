@@ -1,4 +1,4 @@
-"""Control operations behind ``anet ctl board.*`` (PLAN.md 11.16).
+"""Control operations behind ``anet ctl board.*`` (PLAN.md 11.17).
 
 ``board.list``, ``board.raise`` and ``board.describe`` need ``tasks.observe`` (which counts only
 with ``transcripts.read``). ``board.progress`` needs no capability: the lead of a running item

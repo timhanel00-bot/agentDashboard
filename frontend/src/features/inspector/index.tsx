@@ -4,15 +4,17 @@
  */
 import { api, unwrap } from '../../api/client';
 import { isAgent } from '../../api/types';
-import { registerInspectorTab, registerNodeAction } from '../../app/registry';
+import { registerCreateAgentSection, registerInspectorTab, registerNodeAction } from '../../app/registry';
 import { deleteNodeConfirmed } from '../canvas/actions';
 import { AgentSettings } from './AgentSettings';
+import { CreateCapabilities } from './CreateCapabilities';
 import { GroupSettings } from './GroupSettings';
 import './inspector.css';
 
 const LIVE = new Set(['starting', 'idle', 'working', 'waiting', 'blocked']);
 
 registerInspectorTab({ id: 'settings', title: 'Settings', order: 10, kinds: ['agent'], component: AgentSettings });
+registerCreateAgentSection({ id: 'capabilities', title: 'Capabilities', order: 10, presets: true, component: CreateCapabilities });
 registerInspectorTab({ id: 'group', title: 'Group', order: 10, kinds: ['group'], component: GroupSettings });
 
 registerNodeAction({

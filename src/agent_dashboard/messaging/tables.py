@@ -45,11 +45,26 @@ MIGRATIONS.append(
     """
 )
 
+# Messages per edge (messaging/traffic.py).
+MIGRATIONS.append(
+    """
+    CREATE TABLE edge_traffic (
+        edge TEXT PRIMARY KEY,
+        messages INTEGER NOT NULL
+    );
+    """
+)
+
 _MESSAGES = "message IN (SELECT id FROM messages WHERE project = :project)"
 BACKUP = {
     "messages": ("messages", "project = :project"),
     "message_recipients": ("messages", _MESSAGES),
     "message_files": ("messages", _MESSAGES),
+    "edge_traffic": (
+        "graph",
+        "edge IN (SELECT e.id FROM edges e JOIN channels c ON c.id = e.channel "
+        "WHERE json_extract(c.data, '$.project') = :project)",
+    ),
     # Belongs to the mailbox in the agent's container: it must survive an import, or entries
     # still in that mailbox would be sent again.
     "outbox_seen": None,

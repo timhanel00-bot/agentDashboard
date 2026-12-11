@@ -13,6 +13,7 @@ const agent = (id: string, parent: string | null, options: Partial<AgentNode['op
     position: { x: 0, y: 0 },
     preset: null,
     project: 'p1',
+    preset_applied: true,
     role_instructions: '',
     runtime: 'fake',
     runtime_options: {},
@@ -27,7 +28,7 @@ const agent = (id: string, parent: string | null, options: Partial<AgentNode['op
       autocompact: { enabled: false, threshold: 0.8 },
       coordinator: false,
       manager: false,
-      cross_project: false,
+      cross_project: false, rank: null, spawns: null,
       ...options,
     },
     capabilities: [],
@@ -58,7 +59,10 @@ describe('agent settings roles', () => {
     expect(text).toContain('Reaches 2 agents: all beside it.');
     const coordinator = screen.getByRole('checkbox', { name: /Coordinator/ }) as HTMLInputElement;
     expect(coordinator.checked && coordinator.disabled).toBe(true);
-    expect(screen.getByText(/also holds network\.read, tasks\.spawn/)).toBeTruthy();
+    const spawn = screen.getByRole('checkbox', { name: /tasks\.spawn.*from the manager role/ }) as HTMLInputElement;
+    expect(spawn.checked && spawn.disabled).toBe(true);
+    const read = screen.getByRole('checkbox', { name: /skills\.read/ }) as HTMLInputElement;
+    expect(read.checked || read.disabled).toBe(false);
     expect(screen.getByText(/Only you can make a top-level manager/)).toBeTruthy();
   });
 
@@ -71,9 +75,21 @@ describe('agent settings roles', () => {
     expect(screen.getByRole('button', { name: 'Save' })).not.toHaveProperty('disabled', true);
   });
 
+  it('ticks what the manager role grants as soon as it is switched on, without storing it', () => {
+    setup(agent('a', 'g1'), [group]);
+    const channels = () => screen.getByRole('checkbox', { name: /channels\.manage/ }) as HTMLInputElement;
+    expect(channels().checked).toBe(false);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Manager/ }));
+    expect(channels().checked && channels().disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Manager/ }));
+    expect(channels().checked || channels().disabled).toBe(false);
+  });
+
   it('marks change capabilities inactive for a coordinator', () => {
     setup(agent('c', null, { coordinator: true }), []);
-    expect(screen.getByText(/never uses the capabilities that change things/)).toBeTruthy();
+    const spawn = screen.getByRole('checkbox', { name: /tasks\.spawn.*never used by a coordinator/ }) as HTMLInputElement;
+    expect(spawn.checked).toBe(false);
+    expect(spawn.disabled).toBe(true);
     expect(screen.getByTestId('role-text').textContent).toContain('Its scope is empty');
   });
 });

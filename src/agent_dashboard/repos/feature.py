@@ -14,6 +14,7 @@ from agent_dashboard.repos import operations  # noqa: F401 - registers the contr
 from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
     Branches,
+    ChangeRequest,
     PublishBody,
     PublishRequest,
     Repo,
@@ -114,6 +115,24 @@ async def approve_request(request_id: str, services: ServicesDep) -> PublishRequ
 @router.post("/api/repos/requests/{request_id}/reject", response_model=PublishRequest)
 async def reject_request(request_id: str, services: ServicesDep) -> PublishRequest:
     return await repos(services).reject(request_id)
+
+
+@router.get("/api/repos/changes", response_model=list[ChangeRequest])
+async def list_change_requests(
+    services: ServicesDep, project: str | None = None
+) -> list[ChangeRequest]:
+    """What agents asked to write on the forge beside pushes, newest first."""
+    return repos(services).changes.list(services.projects.resolve(project))
+
+
+@router.post("/api/repos/changes/{request_id}/approve", response_model=ChangeRequest)
+async def approve_change_request(request_id: str, services: ServicesDep) -> ChangeRequest:
+    return await repos(services).changes.approve(request_id)
+
+
+@router.post("/api/repos/changes/{request_id}/reject", response_model=ChangeRequest)
+async def reject_change_request(request_id: str, services: ServicesDep) -> ChangeRequest:
+    return await repos(services).changes.reject(request_id)
 
 
 @router.patch("/api/repos/{repo_id}", response_model=Repo)

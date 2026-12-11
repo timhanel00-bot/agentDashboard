@@ -1,7 +1,8 @@
 """Preset loading (PLAN.md section 6.2).
 
-A preset is a directory ``<id>/`` with ``preset.yml`` and ``instructions.md``. Built-in presets
-live in the project's ``presets/``; user presets in ``<config>/presets/`` override them by id.
+A preset is a directory ``<id>/`` with ``preset.yml``, ``instructions.md`` and, if it has one,
+``logo.svg`` or ``logo.png``. Built-in presets live in the project's ``presets/``; user presets in
+``<config>/presets/`` override them by id.
 A preset that fails to load is skipped and reported in ``PresetLibrary.errors``.
 """
 
@@ -25,6 +26,8 @@ from pydantic import (
 from agent_dashboard.capabilities.registry import CAPABILITIES
 from agent_dashboard.config import PROJECT_ROOT
 from agent_dashboard.domain.base import DomainModel
+from agent_dashboard.domain.graph import RankName
+from agent_dashboard.presets.logo import logo_file
 
 log = logging.getLogger(__name__)
 
@@ -56,8 +59,8 @@ class PresetFile(BaseModel):
     # Roles of PLAN.md 11.6. ``super_mode`` in older user presets means ``coordinator``.
     coordinator: bool = False
     manager: bool = False
-    # Presets an agent made from this one may create with ``tasks.spawn``; null: any (within
-    # its capabilities). ``[worker]`` lets a CI fix agent hand work to plain workers only.
+    # Starting values of ``AgentOptions.rank`` and ``AgentOptions.spawns``.
+    rank: RankName | None = None
     spawns: list[str] | None = None
     order: int = 100
 
@@ -100,12 +103,15 @@ class Preset(DomainModel):
     wake_prompt: str
     coordinator: bool
     manager: bool
+    rank: RankName | None = None
     spawns: list[str] | None = None
     order: int
     source: Literal["builtin", "user"]
     # True when a user preset replaces a built-in one with the same id.
     overrides_builtin: bool
     instructions: str
+    # Where the logo is served, shown instead of the icon; another URL once the file changes.
+    logo: str | None = None
     # What the role (manager, coordinator) brings on top of the preset's own lists (PLAN.md
     # 11.6): capabilities held by the role and skills installed with it. Sorted.
     role_capabilities: list[str] = Field(default_factory=list)
@@ -114,13 +120,25 @@ class Preset(DomainModel):
 
 def role_extras(manager: bool, coordinator: bool) -> tuple[list[str], list[str]]:
     """``(capabilities, skills)`` an agent gets from the role of these flags."""
-    from agent_dashboard.capabilities.registry import MANAGER_CAPABILITIES  # noqa: PLC0415
+    from agent_dashboard.capabilities.registry import (  # noqa: PLC0415
+        COORDINATOR_CAPABILITIES,
+        MANAGER_CAPABILITIES,
+    )
     from agent_dashboard.skills.service import ROLE_SKILLS  # noqa: PLC0415
 
     role = "manager" if manager else "coordinator" if coordinator else "plain"
-    capabilities = sorted(MANAGER_CAPABILITIES) if manager else []
+    held = {"manager": MANAGER_CAPABILITIES, "coordinator": COORDINATOR_CAPABILITIES}
+    capabilities = sorted(held.get(role, ()))
     skills = sorted(ROLE_SKILLS.get(role, ([], ""))[0])
     return capabilities, skills
+
+
+def logo_url(directory: Path) -> str | None:
+    path = logo_file(directory)
+    if path is None:
+        return None
+    stat = path.stat()
+    return f"/api/presets/{directory.name}/logo?v={stat.st_mtime_ns:x}-{stat.st_size:x}"
 
 
 def load_preset(directory: Path, source: Literal["builtin", "user"]) -> Preset:
@@ -138,6 +156,7 @@ def load_preset(directory: Path, source: Literal["builtin", "user"]) -> Preset:
         source=source,
         overrides_builtin=False,
         instructions=instructions,
+        logo=logo_url(directory),
         role_capabilities=role_capabilities,
         role_skills=role_skills,
         default_cli=not data.model_fields_set & {"agent_cli", "model", "effort"},
@@ -158,7 +177,8 @@ class PresetLibrary:
         if not root.is_dir():
             return found
         for directory in sorted(root.iterdir()):
-            if not (directory / "preset.yml").is_file():
+            # A dot: half written or half deleted (writer.py).
+            if directory.name.startswith(".") or not (directory / "preset.yml").is_file():
                 continue
             try:
                 found[directory.name] = load_preset(directory, source)
@@ -178,3 +198,15 @@ class PresetLibrary:
 
     def get(self, preset_id: str) -> Preset | None:
         return next((p for p in self.all() if p.id == preset_id), None)
+
+    def directory(self, preset: Preset) -> Path:
+        return (self.user_dir if preset.source == "user" else self.builtin_dir) / preset.id
+
+    def ids(self) -> set[str]:
+        """Every id in use, also by presets that fail to load."""
+        return {
+            directory.name
+            for root in (self.builtin_dir, self.user_dir)
+            if root.is_dir()
+            for directory in root.iterdir()
+        }

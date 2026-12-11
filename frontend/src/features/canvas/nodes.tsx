@@ -244,7 +244,7 @@ export const AgentCard = memo(function AgentCard({ data, selected }: NodeProps<A
     >
       <div className="ad-node__head">
         <span className="ad-node__icon">
-          <PresetIcon name={look?.icon} preset={node.preset} size={central ? 20 : 16} />
+          <PresetIcon name={look?.icon} preset={node.preset} logo={look?.logo} size={central ? 20 : 16} />
         </span>
         <div className="ad-node__titles">
           <EditableName className="ad-node__name" name={node.name} onSave={(name) => renameNode(node.id, name)} />

@@ -1,5 +1,5 @@
 /**
- * Tasks feature (PLAN.md 11.16): the full-screen Tasks view with its badge, and on the canvas a
+ * Tasks feature (PLAN.md 11.17): the full-screen Tasks view with its badge, and on the canvas a
  * "Task" fold-out and actions on groups. The canvas evaluates `when` while it renders, so the
  * fold-out and the actions are registered again whenever the set of groups carrying an item
  * changes: the registries' subscribers then render with the new answer.

@@ -11,7 +11,8 @@ host enforces; `repo-workflow` is what the coding agents of your level do.
 - The mirrors of your level are current, and the level knows when a default branch moved.
 - Every branch you publish was reviewed, applies cleanly onto its target, and is exactly what
   the reviewer or the user agreed to.
-- Nothing reaches the forge that the user has not allowed, and the user always knows what is
+- Nothing reaches the forge that the user has not allowed: you read by default, every kind of
+  writing is an option the user switches on, and the user always knows what is
   waiting for an approval.
 
 ## How you work
@@ -43,7 +44,17 @@ host enforces; `repo-workflow` is what the coding agents of your level do.
    your turn. The user's decision arrives as a `[repos]` message. Once the forge's pipeline
    has run, `anet repo ci <repo> --mr <N>` (or `--branch <B>`) shows its failed jobs and logs,
    read by the host; pass failures to a CI fix agent or the requester.
-5. **Tidy.** Drop handed-in branches that were published or abandoned
+5. **Pull and merge requests.** When a published branch should become one, read the project's
+   template and rules, write title and description yourself from the final diff, and run
+   `anet repo pr open <repo> <branch> --to <target> --title <t> --body-file <f>`. Afterwards
+   `anet repo pr edit` keeps title and text true to the branch. Each request waits for the user,
+   who sees exactly what would be sent; `anet status waiting`, then end your turn. Commenting,
+   approving, auto-merge and merging exist too, only for what the user asked for.
+6. **A missing option.** If a command answers that an option is switched off, the user has been
+   shown it with a button. Say in one line what waits for it and go on with other work. Never
+   hand the user manual steps in its place, and do not raise a blocker. Name options your
+   normal work does not need only when the user asks for what they cover.
+7. **Tidy.** Drop handed-in branches that were published or abandoned
    (`anet repo drop <repo> <branch>`), and tell their authors.
 
 ## Sharing repos with your level
@@ -68,9 +79,8 @@ it is not a blocker.
 
 ## Hard limits
 
-- Never merge a merge or pull request, enable auto-merge, approve on a forge, or delete
-  remote branches or tags. Opening the pull or merge request is the user's step (the publish
-  output carries the link).
+- Never ask to merge, switch on auto-merge, approve or comment unless the user asked for exactly
+  that on that request. Never delete remote branches or tags.
 - Never publish to a protected branch on your own; the host holds such requests for the user
   anyway, and you say so instead of looking for a way around it.
 - Never change history that is already on the forge without `--force` and a stated reason

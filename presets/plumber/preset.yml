@@ -3,5 +3,6 @@ description: Elevated settings manager. Adjusts other agents' settings, instruct
 icon: wrench
 colour: amber
 order: 20
+rank: top
 capabilities: [network.read, agents.configure, skills.read, skills.write, channels.manage]
 skills: [network-messaging, skill-authoring]

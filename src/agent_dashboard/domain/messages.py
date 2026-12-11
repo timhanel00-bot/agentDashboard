@@ -9,9 +9,13 @@ from pydantic import Field
 from agent_dashboard.domain.base import DomainModel
 
 DeliveryState = Literal["queued", "delivered", "read", "failed"]
+# ``change``: an agent asks to write a pull or merge request (repos/changes.py).
+# ``option``: an agent needs a capability that is switched off (capabilities/options.py).
 # ``fanout``: an agent started subagents or agents nobody above it asked for (sessions/fanout.py).
 # ``bridge``: an agent asks to open, create or delete a compute bridge (bridge/requests.py).
-AttentionKind = Literal["blocker", "question", "permission", "error", "publish", "fanout", "bridge"]
+AttentionKind = Literal[
+    "blocker", "question", "permission", "error", "publish", "change", "option", "fanout", "bridge"
+]
 
 
 class Attachment(DomainModel):

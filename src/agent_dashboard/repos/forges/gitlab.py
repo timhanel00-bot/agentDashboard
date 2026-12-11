@@ -2,7 +2,7 @@
 
 Token: ``AGENT_DASHBOARD_GITLAB_TOKEN``, ``GITLAB_TOKEN`` or ``GITLAB_PRIVATE_TOKEN``, else the
 file ``~/.config/gitlabJobs/token`` (permissions 600). It needs Pipeline Read and Job Read (or
-``read_api``) on the project and its downstream projects.
+``read_api``) on the project and its downstream projects; merge requests need ``api``.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from agent_dashboard.repos.forges.base import (
     job_record,
     write_log,
 )
+from agent_dashboard.repos.models import ChangeState
 
 TOKEN_ENV = ("AGENT_DASHBOARD_GITLAB_TOKEN", "GITLAB_TOKEN", "GITLAB_PRIVATE_TOKEN")
 TOKEN_FILE = Path.home() / ".config" / "gitlabJobs" / "token"
@@ -32,8 +33,8 @@ class GitLab(Forge):
     kind = "gitlab"
     change_mark = "!"
 
-    def __init__(self, host: str) -> None:
-        super().__init__(host)
+    def __init__(self, host: str, account: str | None = None) -> None:
+        super().__init__(host, account)
         self._http: Http | None = None
 
     def token(self) -> str:
@@ -170,3 +171,79 @@ class GitLab(Forge):
                     self.collect(project, self._run(downstream), out, entry, seen)
         except CiError as exc:
             entry["errors"].append(str(exc))
+
+    # ------------------------------------------------------------------ writing
+
+    def login(self) -> str:
+        return self.http.get("user")[0]["username"]
+
+    def branch_sha(self, project: str, branch: str) -> str:
+        data, _ = self.http.get(f"projects/{_q(project)}/repository/branches/{_q(branch)}")
+        return data["commit"]["id"]
+
+    def _mr(self, project: str, number: int) -> str:
+        return f"projects/{_q(project)}/merge_requests/{number}"
+
+    def read_change(self, project: str, number: int) -> ChangeState:
+        detail, _ = self.http.get(self._mr(project, number))
+        return ChangeState(
+            number=number,
+            title=detail["title"],
+            body=detail.get("description") or "",
+            state="open" if detail["state"] == "opened" else detail["state"],
+            draft=bool(detail.get("draft")),
+            author=(detail.get("author") or {}).get("username") or "",
+            source=detail["source_branch"],
+            target=detail["target_branch"],
+            sha=detail["sha"],
+            web_url=detail.get("web_url") or "",
+        )
+
+    def open_change(
+        self, project: str, own: str, source: str, target: str, title: str, body: str, draft: bool
+    ) -> tuple[int, str]:
+        if draft and not title.lower().startswith("draft:"):
+            title = f"Draft: {title}"
+        fields = {
+            "source_branch": source,
+            "target_branch": target,
+            "title": title,
+            "description": body,
+        }
+        if own.lower() != project.lower():
+            fields["target_project_id"] = self.http.get(f"projects/{_q(project)}")[0]["id"]
+        made = self.http.send("POST", f"projects/{_q(own)}/merge_requests", fields)
+        return made["iid"], made["web_url"]
+
+    def edit_change(
+        self, project: str, number: int, title: str | None, body: str | None, target: str | None
+    ) -> str:
+        fields = {"title": title, "description": body, "target_branch": target}
+        sent = {k: v for k, v in fields.items() if v is not None}
+        return self.http.send("PUT", self._mr(project, number), sent)["web_url"]
+
+    def comment(self, project: str, number: int, body: str) -> str:
+        self.http.send("POST", f"{self._mr(project, number)}/notes", {"body": body})
+        return ""
+
+    def approve(self, project: str, number: int, sha: str, body: str) -> str:
+        self.http.send("POST", f"{self._mr(project, number)}/approve", {"sha": sha})
+        if body:
+            self.comment(project, number, body)
+        return ""
+
+    def _merge(self, project: str, number: int, sha: str, method: str, **more: Any) -> str:
+        if method == "rebase":
+            raise CiError("GitLab has no rebase merge per request; use merge or squash")
+        fields = {"sha": sha, "squash": method == "squash", **more}
+        self.http.send("PUT", f"{self._mr(project, number)}/merge", fields)
+        return ""
+
+    def automerge(self, project: str, number: int, sha: str, method: str) -> str:
+        # Both names of the option: an unknown one is ignored, and without it GitLab would
+        # merge at once.
+        wait = {"auto_merge": True, "merge_when_pipeline_succeeds": True}
+        return self._merge(project, number, sha, method, **wait)
+
+    def merge(self, project: str, number: int, sha: str, method: str) -> str:
+        return self._merge(project, number, sha, method)

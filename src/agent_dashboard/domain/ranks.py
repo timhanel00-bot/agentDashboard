@@ -1,15 +1,15 @@
 """Rank of an agent in the chain of command (token economy).
 
-Three tiers, guessed from what an agent is rather than set by hand:
+Three tiers, from ``options.rank`` and what the agent may do:
 
 * ``TOP`` (2): runs the network. Managers, the orchestrator, the plumber.
-* ``MID`` (1): oversees others. Coordinators, reviewers, the RepoController, the skill
-  manager, the reporter.
-* ``WORKER`` (0): does the work. Workers, CI fix, benchmark and anything not recognised.
+* ``MID`` (1): oversees others. Coordinators, agents that read the network or other agents'
+  work, and those whose ``options.rank`` says so (reviewers, repo controllers).
+* ``WORKER`` (0): does the work. Anything else.
 
-The user ranks above every agent. The heuristic looks at, in order: the role options, the
-preset the agent was made from, its capabilities, and finally its name, and takes the highest
-tier any of them suggests.
+The user ranks above every agent. The tier is the highest one suggested by the role options,
+the capabilities and ``options.rank``; without ``options.rank`` the name counts too. The preset
+an agent started from never counts: presets only fill in these settings.
 """
 
 from __future__ import annotations
@@ -22,20 +22,12 @@ WORKER, MID, TOP = 0, 1, 2
 USER_RANK = 3
 TIER_NAMES = {WORKER: "worker", MID: "mid-level", TOP: "top-level", USER_RANK: "user"}
 
-_PRESET_RANK = {
-    "orchestrator": TOP,
-    "manager": TOP,
-    "plumber": TOP,
-    "coordinator": MID,
-    "reviewer": MID,
-    "repo-controller": MID,
-    "skill-manager": MID,
-    "reporter": MID,
-}
+RANKS: dict[str, int] = {"worker": WORKER, "mid": MID, "top": TOP}
 # Capabilities that only overseeing roles hold.
 _TOP_CAPABILITIES = {"agents.configure", "agents.delete"}
 _MID_CAPABILITIES = {
     "network.read",
+    "messages.scope",
     "transcripts.read",
     "skills.write",
     "attention.manage",
@@ -51,20 +43,17 @@ _WORKER_NAME = re.compile(r"\bworker\b", re.I)
 
 def rank(agent: AgentNode) -> int:
     """The agent's tier: ``WORKER``, ``MID`` or ``TOP``."""
-    tiers = [WORKER]
+    tiers = [RANKS[agent.options.rank] if agent.options.rank else WORKER]
     if agent.options.manager:
         tiers.append(TOP)
     elif agent.options.coordinator:
         tiers.append(MID)
-    preset = (agent.preset or "").strip().lower()
-    if preset in _PRESET_RANK:
-        tiers.append(_PRESET_RANK[preset])
     caps = set(agent.capabilities)
     if caps & _TOP_CAPABILITIES:
         tiers.append(TOP)
     elif caps & _MID_CAPABILITIES:
         tiers.append(MID)
-    if not preset and not _WORKER_NAME.search(agent.name):
+    if agent.options.rank is None and not _WORKER_NAME.search(agent.name):
         for pattern, tier in _NAME_RANK:
             if pattern.search(agent.name):
                 tiers.append(tier)

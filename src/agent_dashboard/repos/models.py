@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_dashboard.domain.base import DomainModel
 
-PublishPolicy = Literal["ask", "auto"]
 RepoStatus = Literal["cloning", "ready", "error"]
 PublishStatus = Literal["pending", "published", "rejected", "failed"]
 
@@ -64,8 +63,7 @@ class Repo(DomainModel):
     default_branch: str
     # A group id, or null for the top level of the project.
     level: str | None = None
-    publish: PublishPolicy = "ask"
-    # Branch globs that always need the user's approval.
+    # Branch globs a publish request is marked with, so the user sees what it would change.
     protected: list[str] = Field(default_factory=list)
     status: RepoStatus = "cloning"
     error: str | None = None
@@ -76,6 +74,9 @@ class Repo(DomainModel):
     # Project (``owner/name``, same host and forge as ``url``) whose CI runs and merge or pull
     # requests ``anet repo ci`` reads: the upstream of a fork. Null: the project of ``url``.
     ci_project: str | None = None
+    # Login the host uses for pull and merge requests; null: whichever the token on this
+    # machine belongs to. A different login is refused.
+    forge_account: str | None = None
     # Where else it is shared (PLAN.md 11.10).
     shares: list[RepoShare] = Field(default_factory=list)
 
@@ -90,7 +91,6 @@ class RepoCreate(BaseModel):
     # Default: the remote's HEAD.
     default_branch: str | None = None
     level: str | None = None
-    publish: PublishPolicy = "ask"
     # Default: the default branch.
     protected: list[str] | None = None
 
@@ -101,12 +101,69 @@ class RepoPatch(BaseModel):
     default_branch: str | None = None
     # Absent: unchanged; null: the top level.
     level: str | None = None
-    publish: PublishPolicy | None = None
     protected: list[str] | None = None
     # Absent: unchanged; null or "": not set.
     local_path: str | None = None
     # Absent: unchanged; null or "": the project of the URL.
     ci_project: str | None = None
+    # Absent: unchanged; null or "": the token's own account.
+    forge_account: str | None = None
+
+
+ChangeAction = Literal["open", "edit", "comment", "approve", "automerge", "merge"]
+MergeMethod = Literal["merge", "squash", "rebase"]
+ChangeStatus = Literal["pending", "running", "done", "rejected", "failed"]
+
+
+class ChangeState(DomainModel):
+    """A pull request (GitHub) or merge request (GitLab) as the forge shows it."""
+
+    number: int
+    title: str
+    body: str = ""
+    # open, closed or merged.
+    state: str
+    draft: bool = False
+    author: str = ""
+    source: str
+    target: str
+    # Its head commit.
+    sha: str
+    web_url: str = ""
+
+
+class ChangeRequest(DomainModel):
+    """Something an agent asks to write on the forge; always decided by the user."""
+
+    id: str
+    repo_id: str
+    requested_by: str | None = None
+    action: ChangeAction
+    # github or gitlab.
+    forge: str
+    # Login on the forge it is done as.
+    account: str
+    # Project of the pull or merge request, and the one of the source branch (a fork).
+    project: str
+    source_project: str
+    number: int | None = None
+    source: str = ""
+    # Null (as for title and body): an edit leaves it as it is.
+    target: str | None = None
+    title: str | None = None
+    body: str | None = None
+    draft: bool = False
+    method: MergeMethod | None = None
+    # Head commit the request was made for, and the change as it was then.
+    sha: str = ""
+    before: ChangeState | None = None
+    reason: str = ""
+    status: ChangeStatus = "pending"
+    error: str | None = None
+    url: str = ""
+    created_at: str
+    attention: str | None = None
+    decided_at: str | None = None
 
 
 class Branch(DomainModel):

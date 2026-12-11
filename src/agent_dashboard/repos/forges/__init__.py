@@ -1,4 +1,5 @@
-"""Forges the host reads CI from (``anet repo ci``): one interface, one module per forge.
+"""Forges the host reads CI from (``anet repo ci``) and writes changes to:
+one interface, one module per forge.
 
 ``forge_for(host)`` picks the implementation: ``github.com`` (or a host listed in
 ``AGENT_DASHBOARD_GITHUB_HOSTS``) is GitHub, every other host GitLab. Add a forge by writing a
@@ -25,8 +26,9 @@ def kind_of(host: str) -> str:
     return "github" if host.lower() in github else "gitlab"
 
 
-def forge_for(host: str) -> Forge:
-    return _KINDS[kind_of(host)](host)
+def forge_for(host: str, account: str | None = None) -> Forge:
+    """``account``: the login to act as; another one is refused (``Forge.account_in_use``)."""
+    return _KINDS[kind_of(host)](host, account)
 
 
 __all__ = ["CiError", "Forge", "forge_for", "kind_of"]

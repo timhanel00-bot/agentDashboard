@@ -2,7 +2,7 @@
  * Left palette: preset agents and a blank agent, dragged onto the canvas (PLAN 11.1), plus
  * "new group". Clicking an entry adds it beside the current scope's nodes instead.
  */
-import { Bot, FolderPlus, GripVertical, Plus } from 'lucide-react';
+import { BookmarkPlus, Bot, FolderPlus, GripVertical, Pencil, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
@@ -11,7 +11,8 @@ import { ErrorText, Spinner } from '../../ui';
 import { useCanvas } from '../canvas/canvasStore';
 import { presetColour, PresetIcon } from '../canvas/icons';
 import { childrenOf, freeSlot } from '../canvas/model';
-import { BLANK_MIME, instantiatePreset, PRESET_MIME, usePresets, type Preset } from './presets';
+import { PresetDialog } from '../presets/PresetDialog';
+import { asksAtCreation, BLANK_MIME, instantiatePreset, openCreateFromPreset, PRESET_MIME, usePresets, type Preset } from './presets';
 import './palette.css';
 
 /** A free spot to the right of the scope's nodes, for click-to-add. */
@@ -76,6 +77,8 @@ export function AgentPalette() {
   const select = useDashboard((s) => s.select);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The preset in the dialog; null: a new one, undefined: closed. */
+  const [editing, setEditing] = useState<Preset | null>();
 
   useEffect(() => {
     if (!loaded) void load();
@@ -92,6 +95,7 @@ export function AgentPalette() {
 
   const add = async (preset: Preset) => {
     setError(null);
+    if (asksAtCreation(preset)) return openCreateFromPreset(preset, { parent: scope, position: freeSpot(scope) });
     setBusy(preset.id);
     try {
       const node = await instantiatePreset(preset.id, { parent: scope, position: freeSpot(scope) });
@@ -123,17 +127,28 @@ export function AgentPalette() {
     }
   };
 
-  const presetItems = presets.map((p) => (
-    <PaletteItem
-      key={p.id}
-      title={p.name}
-      description={p.description}
-      colour={presetColour(p.colour)}
-      icon={busy === p.id ? <Spinner /> : <PresetIcon name={p.icon} preset={p.id} />}
-      onDragStart={(e) => startDrag(e, PRESET_MIME, p.id)}
-      onActivate={() => void add(p)}
-    />
-  ));
+  const presetItems = presets.map((p) => {
+    const item = (
+      <PaletteItem
+        key={p.id}
+        title={p.name}
+        description={p.description}
+        colour={presetColour(p.colour)}
+        icon={busy === p.id ? <Spinner /> : <PresetIcon name={p.icon} preset={p.id} logo={p.logo} />}
+        onDragStart={(e) => startDrag(e, PRESET_MIME, p.id)}
+        onActivate={() => void add(p)}
+      />
+    );
+    if (p.source !== 'user') return item;
+    return (
+      <div key={p.id} className="ad-palette__own">
+        {item}
+        <button type="button" className="ad-palette__edit" aria-label={`Edit preset ${p.name}`} title="Edit or delete this preset" onClick={() => setEditing(p)}>
+          <Pencil size={13} aria-hidden />
+        </button>
+      </div>
+    );
+  });
   const blank = (
     <PaletteItem
       key="blank"
@@ -161,11 +176,17 @@ export function AgentPalette() {
         <button type="button" className="ad-palette__action" onClick={() => openCreateAgent({ parent: scope, position: freeSpot(scope) })}>
           <Plus size={14} /> New agent…
         </button>
+        {available && (
+          <button type="button" className="ad-palette__action" onClick={() => setEditing(null)}>
+            <BookmarkPlus size={14} /> Add preset…
+          </button>
+        )}
         <button type="button" className="ad-palette__action" onClick={() => void addGroup()}>
           <FolderPlus size={14} /> New group
         </button>
       </div>
       <ErrorText error={error} />
+      {editing !== undefined && <PresetDialog preset={editing} onClose={() => setEditing(undefined)} />}
     </div>
   );
 }

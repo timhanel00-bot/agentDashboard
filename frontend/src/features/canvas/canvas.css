@@ -572,12 +572,15 @@
 
 /* ------------------------------------------------------------ edges */
 
+/* --edge-heat, --edge-width: colour and width for the messages that went over the edge (heat.ts). */
 .ad-canvas .react-flow__edge-path.ad-edge {
-  stroke: var(--graph-edge);
-  stroke-width: 1.75;
+  stroke: var(--edge-heat, var(--graph-edge));
+  stroke-width: var(--edge-width, 2px);
+  transition: stroke 0.3s, stroke-width 0.3s;
 }
 .ad-canvas .react-flow__edge:hover .ad-edge {
-  stroke: var(--color-text-muted);
+  stroke: var(--edge-heat, var(--color-text-muted));
+  stroke-width: calc(var(--edge-width, 2px) + 0.5px);
 }
 .ad-canvas .react-flow__edge-path.ad-edge--dynamic {
   stroke: var(--graph-edge-dynamic);
@@ -587,9 +590,31 @@
   opacity: 0.45;
   stroke-dasharray: 2 5;
 }
+.ad-canvas__tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ad-heat {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.ad-heat__none {
+  width: 14px;
+  height: 2px;
+  background: var(--graph-edge);
+}
+.ad-heat__bar {
+  width: 84px;
+  height: 7px;
+  clip-path: polygon(0 32%, 100% 0, 100% 100%, 0 68%);
+}
 /* One-way channels (PLAN.md 11.9): an arrowhead at the receiving end of every edge. */
 .ad-canvas .ad-edge-arrow {
-  fill: var(--graph-edge);
+  fill: var(--edge-heat, var(--graph-edge));
   stroke: none;
   pointer-events: none;
 }
@@ -646,6 +671,9 @@
   color: var(--color-accent);
   font-weight: 600;
 }
+.ad-channel-options__used {
+  font-weight: 700;
+}
 .ad-channel-options__hint {
   color: var(--color-text-muted);
 }
@@ -664,7 +692,7 @@
 }
 .ad-canvas .react-flow__edge-path.ad-edge--selected {
   stroke: var(--color-accent);
-  stroke-width: 2.5;
+  stroke-width: calc(var(--edge-width, 2px) + 0.5px);
 }
 
 /* Labels carry the rename/delete menu: keep them above edge hit areas and cards, including the
@@ -851,4 +879,13 @@
 /* Cut nodes (PLAN 11.12) stay in place, dimmed, until pasted; Escape cancels the cut. */
 .ad-canvas .react-flow__node.ad-cut {
   opacity: 0.45;
+}
+
+/* A preset's logo in the frame of its icon (card, palette, preset dialog). */
+.ad-logo {
+  width: 100%;
+  height: 100%;
+  padding: 2px;
+  object-fit: contain;
+  pointer-events: none;
 }

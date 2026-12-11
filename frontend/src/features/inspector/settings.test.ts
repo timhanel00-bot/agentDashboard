@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentNode, GraphNode } from '../../api/types';
-import { draftOf, patchOf, reachText, roleOf, roleText, runtimeLock, scopeOf, toggleCapability, validate } from './settings';
+import { draftOf, fillFromPreset, patchOf, reachText, roleOf, roleText, runtimeLock, scopeOf, validate } from './settings';
 
 const node = {
   id: 'a1',
@@ -10,6 +10,7 @@ const node = {
   position: { x: 0, y: 0 },
   preset: null,
   project: 'p1',
+  preset_applied: true,
   role_instructions: 'do work',
   runtime: 'fake',
   runtime_options: { project: 'p' },
@@ -18,7 +19,7 @@ const node = {
   model: null,
   effort: null,
   unrestricted: false,
-  options: { wake_interval_s: 0, wake_prompt: '', autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false },
+  options: { wake_interval_s: 0, wake_prompt: '', autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null },
   capabilities: ['skills.read', 'network.read'],
   skills: [],
   bridge_targets: [],
@@ -38,7 +39,7 @@ describe('agent settings', () => {
     expect(patchOf(node, d)).toEqual({
       name: 'coder',
       model: 'opus',
-      options: { wake_interval_s: 60, wake_prompt: 'check', autocompact: { enabled: false, threshold: 0.8 }, coordinator: true, manager: false, cross_project: false },
+      options: { wake_interval_s: 60, wake_prompt: 'check', autocompact: { enabled: false, threshold: 0.8 }, coordinator: true, manager: false, cross_project: false, rank: null, spawns: null },
     });
   });
 
@@ -53,6 +54,23 @@ describe('agent settings', () => {
     const withModel = { ...node, model: 'x' } as AgentNode;
     const d = { ...draftOf(withModel), runtime: 'terok', runtime_options: {}, model: '' };
     expect(patchOf(withModel, d)).toEqual({ runtime: 'terok', runtime_options: {}, model: null });
+  });
+
+  it('turns any task into what a preset describes', () => {
+    const preset = {
+      id: 'ci-fix', name: 'CI fix', instructions: ' Fix CI. ', capabilities: ['tasks.spawn', 'repos.manage'],
+      skills: ['network-messaging', 'repo-control'], wake_interval_s: 0, wake_prompt: '', coordinator: false,
+      manager: false, rank: 'worker', spawns: ['worker'],
+    } as unknown as Parameters<typeof fillFromPreset>[1];
+    const lead = { ...node, preset: 'manager', options: { ...node.options, manager: true } } as AgentNode;
+    const patch = patchOf(lead, fillFromPreset(draftOf(lead), preset));
+    expect(patch).toEqual({
+      preset: 'ci-fix',
+      role_instructions: 'Fix CI.',
+      capabilities: ['repos.manage', 'tasks.spawn'],
+      skills: ['repo-control'],
+      options: { ...node.options, rank: 'worker', spawns: ['worker'] },
+    });
   });
 
   it('validates', () => {
@@ -116,13 +134,5 @@ describe('scope', () => {
   it('says when the scope is empty', () => {
     expect(reachText(scopeOf('w3', nodes))).toMatch(/empty/);
     expect(reachText(scopeOf('sib', { sib: nodes.sib, x: n('x', 'agent', 'G1') }))).toBe('Reaches 1 agent: all beside it.');
-  });
-});
-
-describe('toggleCapability', () => {
-  it('brings the base of tasks.observe along and drops it with the base', () => {
-    expect(toggleCapability(['network.read'], 'tasks.observe', true)).toEqual(['network.read', 'transcripts.read', 'tasks.observe']);
-    expect(toggleCapability(['transcripts.read', 'tasks.observe'], 'transcripts.read', false)).toEqual([]);
-    expect(toggleCapability(['transcripts.read', 'tasks.observe'], 'tasks.observe', false)).toEqual(['transcripts.read']);
   });
 });

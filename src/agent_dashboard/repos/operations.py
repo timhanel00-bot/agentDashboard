@@ -1,8 +1,9 @@
 """Control operations behind ``anet repo`` (PLAN.md 11.10).
 
 ``repos.list`` and ``repos.submit`` need no capability (every agent that sees a repo may hand
-work in); ``repos.fetch``, ``repos.publish``, ``repos.drop`` and ``repos.ci`` need
-``repos.manage`` and cover the repos of the caller's level and below. ``repos.share`` and
+work in); ``repos.fetch``, ``repos.drop``, ``repos.ci`` and ``repos.pr_show`` need
+``repos.manage`` and cover the repos of the caller's level and below. What writes on the forge
+(``repos.publish``, ``repos.pr_*``) needs its own option on top of it. ``repos.share`` and
 ``repos.unshare`` hand a repo over to the caller's level or below it: allowed with
 ``repos.manage`` for the repo, or for a manager and the repos it sees
 (``RepoService.hand_over_refusal``). No operation adds, removes or edits a repo.
@@ -95,7 +96,6 @@ async def repos_list(call: Call, args: NoArgs) -> dict[str, Any]:
                 "error": repo.error,
                 "last_fetch_at": repo.last_fetch_at,
                 "level": repo.level,
-                "publish": repo.publish,
                 "protected": repo.protected,
                 "you_manage": manage,
                 "shares": [
@@ -149,8 +149,8 @@ async def repos_fetch(call: Call, args: RepoRef) -> dict[str, Any]:
 
 @operation(
     "repos.publish",
-    "repos.manage",
-    "Push a branch of the mirror to the forge; published at once or waiting for the user.",
+    "repos.publish",
+    "Ask to push a branch of the mirror to the forge; it waits for the user.",
     PublishArgs,
 )
 async def repos_publish(call: Call, args: PublishArgs) -> dict[str, Any]:
@@ -272,6 +272,158 @@ async def repos_drop(call: Call, args: DropArgs) -> dict[str, Any]:
     except (ValueError, RepoConflict, GitError) as exc:
         raise _errors(exc, "repos.drop") from None
     return {"dropped": ref}
+
+
+class PrShowArgs(Args):
+    repo: str = Field(max_length=200, description="repo name")
+    number: int | None = Field(None, ge=1, description="pull or merge request (default: list)")
+
+
+class PrArgs(Args):
+    repo: str = Field(max_length=200, description="repo name")
+    number: int = Field(ge=1, description="pull or merge request")
+    reason: str = Field("", max_length=1000, description="shown to the user")
+
+
+class PrOpenArgs(Args):
+    repo: str = Field(max_length=200, description="repo name")
+    branch: str = Field(max_length=250, description="published branch on the forge")
+    target: str | None = Field(None, max_length=250, description="default: the default branch")
+    title: str = Field(min_length=1, max_length=250)
+    body: str = Field("", max_length=60_000, description="description, Markdown")
+    draft: bool = False
+    reason: str = Field("", max_length=1000, description="shown to the user")
+
+
+class PrEditArgs(PrArgs):
+    title: str | None = Field(None, min_length=1, max_length=250)
+    body: str | None = Field(None, max_length=60_000, description="replaces the description")
+    target: str | None = Field(None, max_length=250)
+
+
+class PrCommentArgs(PrArgs):
+    body: str = Field(min_length=1, max_length=60_000, description="Markdown")
+
+
+class PrApproveArgs(PrArgs):
+    body: str = Field("", max_length=60_000, description="text of the review")
+
+
+class PrMergeArgs(PrArgs):
+    method: Literal["merge", "squash", "rebase"] = "merge"
+
+
+@operation(
+    "repos.pr_show",
+    "repos.manage",
+    "Read a pull or merge request (title, text, branches, state), or list the open ones.",
+    PrShowArgs,
+)
+async def repos_pr_show(call: Call, args: PrShowArgs) -> dict[str, Any]:
+    repo = _find(call, args.repo, manage=True)
+    try:
+        return await _service(call).changes.show(repo, args.number)
+    except (ci.CiError, KeyError, TypeError) as exc:
+        raise ControlError(f"repos.pr_show: {exc}") from None
+
+
+async def _ask(call: Call, action: str, args: Any, **fields: Any) -> dict[str, Any]:
+    """Put a change request before the user; every one waits for the decision."""
+    repo = _find(call, args.repo, manage=True)
+    for field in ("title", "reason"):
+        text = getattr(args, field, None)
+        if text is not None and (text != text.strip() or "\n" in text):
+            raise ControlError(f"repos.pr_{action}: {field} must be one line without outer spaces")
+    for branch in (fields.get("source"), fields.get("target")):
+        if branch:
+            try:
+                await check_branch(branch)
+            except (ValueError, GitError) as exc:
+                raise _errors(exc, f"repos.pr_{action}") from None
+    try:
+        req = await _service(call).changes.ask(
+            call.caller, repo, action, reason=args.reason, **fields
+        )
+    except (ci.CiError, GraphError, KeyError, TypeError) as exc:
+        raise ControlError(f"repos.pr_{action}: {exc}") from None
+    return {
+        "result": "waiting for the user",
+        "request": req.id,
+        "project": req.project,
+        "account": req.account,
+        "number": req.number,
+    }
+
+
+@operation(
+    "repos.pr_open",
+    "repos.pr",
+    "Ask the user to open a pull or merge request from a published branch.",
+    PrOpenArgs,
+)
+async def repos_pr_open(call: Call, args: PrOpenArgs) -> dict[str, Any]:
+    if args.branch.startswith("agents/"):
+        raise ControlError(
+            "repos.pr_open: publish the branch first and name it as it is on the forge"
+        )
+    repo = _find(call, args.repo, manage=True)
+    return await _ask(
+        call, "open", args, source=args.branch, target=args.target or repo.default_branch,
+        title=args.title, body=args.body, draft=args.draft,
+    )  # fmt: skip
+
+
+@operation(
+    "repos.pr_edit",
+    "repos.pr",
+    "Ask the user to change the title, text or target of a pull or merge request.",
+    PrEditArgs,
+)
+async def repos_pr_edit(call: Call, args: PrEditArgs) -> dict[str, Any]:
+    return await _ask(
+        call, "edit", args, number=args.number, target=args.target, title=args.title,
+        body=args.body,
+    )  # fmt: skip
+
+
+@operation(
+    "repos.pr_comment",
+    "repos.comment",
+    "Ask the user to post a comment on a pull or merge request.",
+    PrCommentArgs,
+)
+async def repos_pr_comment(call: Call, args: PrCommentArgs) -> dict[str, Any]:
+    return await _ask(call, "comment", args, number=args.number, body=args.body)
+
+
+@operation(
+    "repos.pr_approve",
+    "repos.approve",
+    "Ask the user to approve a pull or merge request in their name.",
+    PrApproveArgs,
+)
+async def repos_pr_approve(call: Call, args: PrApproveArgs) -> dict[str, Any]:
+    return await _ask(call, "approve", args, number=args.number, body=args.body)
+
+
+@operation(
+    "repos.pr_automerge",
+    "repos.automerge",
+    "Ask the user to switch on auto-merge (merges once the checks pass, at once if they have).",
+    PrMergeArgs,
+)
+async def repos_pr_automerge(call: Call, args: PrMergeArgs) -> dict[str, Any]:
+    return await _ask(call, "automerge", args, number=args.number, method=args.method)
+
+
+@operation(
+    "repos.pr_merge",
+    "repos.merge",
+    "Ask the user to merge a pull or merge request.",
+    PrMergeArgs,
+)
+async def repos_pr_merge(call: Call, args: PrMergeArgs) -> dict[str, Any]:
+    return await _ask(call, "merge", args, number=args.number, method=args.method)
 
 
 class ShareArgs(Args):

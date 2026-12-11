@@ -38,7 +38,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from agent_dashboard.capabilities.registry import effective_capabilities
+from agent_dashboard.capabilities.registry import effective_capabilities, reaches_scope
 from agent_dashboard.domain.graph import LIVE_STATES, AgentNode, Channel, GroupNode, NodeEndpoint
 from agent_dashboard.domain.messages import Message
 from agent_dashboard.domain.ranks import MID, rank, sender_rank
@@ -52,6 +52,7 @@ from agent_dashboard.messaging.attachments import (
 )
 from agent_dashboard.messaging.mailbox import AttachmentProblem, Mailbox, RawEntry
 from agent_dashboard.messaging.models import MAX_BODY, OutboxEntry, Refused
+from agent_dashboard.messaging.traffic import EdgeTraffic
 from agent_dashboard.store import dumps, new_id
 
 log = logging.getLogger(__name__)
@@ -136,11 +137,13 @@ class MessageRouter:
         # agent -> attention item id (or "" without the attention package) while braked
         self._braked: dict[str, str] = {}
         self.attachments = AttachmentStore(services)
+        self.traffic = EdgeTraffic(services)
         self._polls = 0
 
     # ------------------------------------------------------------------ wiring
 
     def attach(self) -> None:
+        self.traffic.attach()
         self.sessions.on_started.append(self._on_started)
         self.sessions.on_turn_end.append(self._on_turn_end)
         for prefix in ("node", "channel", "edge"):
@@ -394,7 +397,7 @@ class MessageRouter:
                     }
                 )
             doc["other_projects"] = sorted(others.values(), key=lambda p: p["name"])
-        if agent.options.reaches_scope:
+        if reaches_scope(agent):
             doc["scope"] = sorted(
                 (
                     {"id": n, "name": name(n), "kind": state.nodes[n].kind}
@@ -651,10 +654,10 @@ class MessageRouter:
         agent = state.nodes.get(sender)
         if not isinstance(agent, AgentNode):
             raise Refused(f"unknown sender {sender}")
-        if not agent.options.reaches_scope:
+        if not reaches_scope(agent):
             raise Refused(
-                "broadcast is for coordinators and managers, and you are neither. Send to a "
-                "channel instead (`anet peers`)."
+                "broadcast needs the capability messages.scope (coordinators and managers hold "
+                "it), which you do not hold. Send to a channel instead (`anet peers`)."
             )
         scope = state.scope(sender)
         if group:
@@ -766,7 +769,7 @@ class MessageRouter:
                 return ch, reaches
         agent = state.agent(sender)
         can_open = (
-            agent.options.reaches_scope and state.in_scope(sender, node.id)
+            reaches_scope(agent) and state.in_scope(sender, node.id)
         ) or node.id in state.cross_reach(sender)
         if best is not None and (best[1] == wanted or not can_open):
             return best
@@ -792,7 +795,7 @@ class MessageRouter:
                 "message the user (`anet send user <text>`) and ask for a channel, or reach "
                 f"{node.name} through another peer. " + self._reachable_hint(state, sender)
             )
-        outside = " It is outside your scope as well." if agent.options.reaches_scope else ""
+        outside = " It is outside your scope as well." if reaches_scope(agent) else ""
         raise Refused(
             f"no channel connects you to {node.name}.{outside} "
             + self._reachable_hint(state, sender)
@@ -1031,6 +1034,7 @@ class MessageRouter:
             if isinstance(node, AgentNode) and self._write_inbox(node, message, state):
                 message.delivery[recipient] = "delivered"
         self.bus.publish("message", message)
+        self.traffic.count(state, message)
         for recipient in recipients:
             if message.delivery.get(recipient) == "delivered" and recipient != USER:
                 self._pending.setdefault(recipient, []).append(message.id)
@@ -1295,10 +1299,11 @@ class MessageRouter:
         state = self.graph.load()
         agent = state.agent(agent_id)
         reach = state.cross_reach(agent_id)
-        if not agent.options.reaches_scope and not reach:
+        if not reaches_scope(agent) and not reach:
             raise Refused(
-                "open is for coordinators and managers, and you are neither. Use the channels in "
-                "`anet peers`, or ask the user or the orchestrator to connect you."
+                "open needs the capability messages.scope (coordinators and managers hold it), "
+                "which you do not hold. Use the channels in `anet peers`, or ask the user or "
+                "the orchestrator to connect you."
             )
         node = self._find_node(state, target, agent.project, agent_id)
         if node is None:
@@ -1306,10 +1311,10 @@ class MessageRouter:
         cross = node.id in reach
         if cross:
             pass  # another project: the reach of a level 0 coordinator there
-        elif not agent.options.reaches_scope:
+        elif not reaches_scope(agent):
             raise Refused(
-                f"{node.name} is in your own project; open there is for coordinators and "
-                "managers. Use the channels in `anet peers`."
+                f"{node.name} is in your own project; open there needs the "
+                "capability messages.scope. Use the channels in `anet peers`."
             )
         elif not state.in_scope(agent_id, node.id):
             raise Refused(

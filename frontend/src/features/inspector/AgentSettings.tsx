@@ -1,5 +1,5 @@
 /** Inspector "Settings" tab of an agent: every editable field, saved with one PATCH. */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import { isAgent, type AgentNode, type GraphNode } from '../../api/types';
 import { SchemaFields } from '../../app/CreateAgentDialog';
@@ -7,20 +7,20 @@ import { useDashboard } from '../../app/store';
 import { Button, Checkbox, ErrorText, Field, Select, TextArea, TextInput, Topic } from '../../ui';
 import { BridgeFoldout } from '../bridge/BridgeFoldout';
 import { ScopeBridges } from '../bridge/ScopeBridges';
+import { usePresets } from '../palette/presets';
 import { ModelPicker } from '../models/ModelPicker';
 import { applyModel, CLAUDE_API } from '../models/catalogue';
+import { CapabilityPicker } from './CapabilityPicker';
 import {
-  CAPABILITIES,
-  CHANGE_CAPABILITIES,
-  MANAGER_CAPABILITIES,
+  RANKS,
   draftOf,
+  fillFromPreset,
   patchOf,
   reachText,
   roleOf,
   roleText,
   runtimeLock,
   scopeOf,
-  toggleCapability,
   validate,
   type AgentDraft,
 } from './settings';
@@ -36,6 +36,10 @@ function AgentForm({ node }: { node: AgentNode }) {
   const runtimes = useDashboard((s) => s.runtimes);
   const nodes = useDashboard((s) => s.nodes);
   const scope = useMemo(() => scopeOf(node.id, nodes), [node.id, nodes]);
+  const { presets, loaded: presetsLoaded, load: loadPresets } = usePresets();
+  useEffect(() => {
+    if (!presetsLoaded) void loadPresets();
+  }, [presetsLoaded, loadPresets]);
   const [draft, setDraft] = useState<AgentDraft>(() => draftOf(node));
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
@@ -60,7 +64,6 @@ function AgentForm({ node }: { node: AgentNode }) {
   const switchProvider = live && draft.agent_cli !== (node.session_cli ?? node.agent_cli);
   const locked = runtimeLock(node, live);
   const role = roleOf(draft);
-  const extraCaps = draft.capabilities.filter((c) => !CAPABILITIES.some((k) => k.id === c));
 
   const save = async () => {
     const problem = validate(draft);
@@ -78,8 +81,6 @@ function AgentForm({ node }: { node: AgentNode }) {
       setSaving(false);
     }
   };
-
-  const toggleCap = (cap: string, on: boolean) => update({ capabilities: toggleCapability(draft.capabilities, cap, on) });
 
   return (
     <form
@@ -110,6 +111,22 @@ function AgentForm({ node }: { node: AgentNode }) {
                 rows={7}
                 value={draft.role_instructions}
                 onChange={(e) => update({ role_instructions: e.target.value })}
+              />
+            )}
+          </Field>
+          <Field
+            label="Turn into"
+            hint="Fills in the role instructions, skills, capabilities and options of a preset. Nothing changes until you save; name, model, runtime and conversation stay."
+          >
+            {(id) => (
+              <Select
+                id={id}
+                value=""
+                onChange={(e) => {
+                  const preset = presets.find((p) => p.id === e.target.value);
+                  if (preset) update(fillFromPreset(draft, preset));
+                }}
+                options={[{ value: '', label: 'Choose a preset…' }, ...presets.map((p) => ({ value: p.id, label: p.name }))]}
               />
             )}
           </Field>
@@ -253,8 +270,47 @@ function AgentForm({ node }: { node: AgentNode }) {
               onChange={(cross_project) => update({ cross_project })}
             />
           )}
+          <Field label="Rank" hint="Its place in the chain of command: who reaches it at once and who may ask it to fan out.">
+            {(id) => (
+              <Select
+                id={id}
+                value={draft.rank ?? ''}
+                onChange={(e) => update({ rank: (e.target.value || null) as AgentDraft['rank'] })}
+                options={RANKS}
+              />
+            )}
+          </Field>
+          {draft.spawns !== null ? (
+            <Field label="May create only these presets" hint="Preset ids, separated by commas.">
+              {(id) => (
+                <div className="ad-row">
+                  <TextInput
+                    key={node.id}
+                    id={id}
+                    defaultValue={draft.spawns?.join(', ')}
+                    onChange={(e) =>
+                      update({ spawns: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })
+                    }
+                  />
+                  <Button size="sm" onClick={() => update({ spawns: null })}>
+                    Lift
+                  </Button>
+                </div>
+              )}
+            </Field>
+          ) : (
+            <Checkbox
+              label={
+                <span>
+                  Limit which presets it may create <span className="ad-muted">· with `tasks.spawn`</span>
+                </span>
+              }
+              checked={false}
+              onChange={() => update({ spawns: ['worker'] })}
+            />
+          )}
           <p className="ad-settings__role" data-testid="role-text">
-            {roleText(role, scope)} {reachText(scope)}
+            {roleText(role, scope, draft.capabilities.includes('messages.scope'))} {reachText(scope)}
           </p>
           <p className="ad-muted ad-settings__role-note">
             You may switch these on and off for any agent. Agents: a coordinator or manager may make an agent a
@@ -264,37 +320,11 @@ function AgentForm({ node }: { node: AgentNode }) {
         </Topic>
 
         <Topic title="Capabilities">
-          {role === 'manager' && (
-            <p className="ad-muted ad-settings__role-note">
-              As a manager it also holds {MANAGER_CAPABILITIES.join(', ')} by its role, within its scope.
-            </p>
-          )}
-          {role === 'coordinator' && (
-            <p className="ad-muted ad-settings__role-note">
-              As a coordinator it never uses the capabilities that change things ({CHANGE_CAPABILITIES.join(', ')}),
-              even when ticked here.
-            </p>
-          )}
-          <div className="ad-settings__caps">
-            {CAPABILITIES.map((c) => (
-              // One that requires another sits indented below it.
-              <div key={c.id} className={c.requires ? 'ad-settings__needs' : undefined}>
-                <Checkbox
-                  label={
-                    <span className="ad-settings__cap">
-                      <code>{c.id}</code>
-                      <span className="ad-muted">{c.label}</span>
-                    </span>
-                  }
-                  checked={draft.capabilities.includes(c.id)}
-                  onChange={(on) => toggleCap(c.id, on)}
-                />
-              </div>
-            ))}
-            {extraCaps.map((c) => (
-              <Checkbox key={c} label={<code>{c}</code>} checked onChange={(on) => toggleCap(c, on)} />
-            ))}
-          </div>
+          <CapabilityPicker
+            value={draft.capabilities}
+            role={role}
+            onChange={(capabilities) => update({ capabilities })}
+          />
         </Topic>
       </div>
 

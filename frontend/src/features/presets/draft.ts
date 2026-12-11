@@ -1,0 +1,77 @@
+/** The preset dialog's form: the new agent it describes, plus what only a preset has. */
+import type { Schemas } from '../../api/types';
+import { emptyDraft } from '../../app/CreateAgentDialog';
+import type { AgentDraft } from '../../app/registry';
+import { draftFromPreset } from '../inspector/settings';
+import { CLAUDE_API } from '../models/catalogue';
+import type { PresetInfo } from './api';
+
+export interface PresetDraft {
+  /** The fields shared with the create dialog. */
+  agent: AgentDraft;
+  description: string;
+  /** Name no CLI, model or effort: new agents get the project's. */
+  projectModel: boolean;
+  /** A new logo as a data URL, null: none; undefined: as saved. */
+  logo?: string | null;
+}
+
+export const MAX_LOGO_BYTES = 512 * 1024;
+
+export function presetDraft(preset: PresetInfo | null): PresetDraft {
+  const agent = emptyDraft(preset ? { ...draftFromPreset(preset), name: preset.name, bundles: preset.bundles } : {});
+  return { agent, description: preset?.description ?? '', projectModel: preset?.default_cli ?? true };
+}
+
+/** Put the description above the role instructions, unless they already hold it. */
+export function withDescription(instructions: string, description: string): string {
+  const text = description.trim();
+  if (!text || instructions.includes(text)) return instructions;
+  return instructions.trim() ? `${text}\n\n${instructions}` : text;
+}
+
+/** The request that saves the draft; what the dialog does not show stays as in `preset`. */
+export function presetBody({ agent, ...draft }: PresetDraft, preset: PresetInfo | null): Schemas['PresetWrite'] {
+  const claudeApi = !draft.projectModel && agent.agent_cli === CLAUDE_API;
+  return {
+    ...(preset && {
+      icon: preset.icon,
+      colour: preset.colour,
+      order: preset.order,
+      wake_interval_s: preset.wake_interval_s,
+      wake_prompt: preset.wake_prompt,
+      rank: preset.rank,
+      spawns: preset.spawns,
+    }),
+    name: agent.name.trim(),
+    description: draft.description.trim(),
+    instructions: agent.role_instructions ?? '',
+    runtime: claudeApi ? 'terok' : (agent.runtime ?? null),
+    runtime_options: agent.runtime_options ?? {},
+    capabilities: agent.capabilities ?? [],
+    skills: agent.skills ?? [],
+    bundles: agent.bundles ?? [],
+    coordinator: agent.options?.coordinator ?? false,
+    manager: agent.options?.manager ?? false,
+    ...(!draft.projectModel && { agent_cli: agent.agent_cli, model: agent.model, effort: agent.effort }),
+    ...(draft.logo !== undefined && { logo: draft.logo && draft.logo.slice(draft.logo.indexOf(',') + 1) }),
+  };
+}
+
+/** Read a chosen logo. The server checks what it really is; this only saves a useless upload. */
+export function readLogo(file: File): Promise<string> {
+  if (!/\.(png|svg)$/i.test(file.name)) return Promise.reject(new Error('The logo must be a PNG or SVG file.'));
+  if (file.size > MAX_LOGO_BYTES) return Promise.reject(new Error(`The logo is larger than ${MAX_LOGO_BYTES / 1024} KiB.`));
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('The logo could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/** The first sentence of a text, and the rest ('' when there is none). */
+export function splitSentence(text: string): [string, string] {
+  const end = /[.!?](?=\s+[A-Z])/.exec(text);
+  return end ? [text.slice(0, end.index + 1), text.slice(end.index + 1).trim()] : [text, ''];
+}

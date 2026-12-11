@@ -1,4 +1,4 @@
-"""What the lead of a task item is told (PLAN.md 11.16).
+"""What the lead of a task item is told (PLAN.md 11.17).
 
 Every prompt stays in the lead's context and is re-read on each model call, so the texts are
 dense: what the item is, who works on it, and the exact commands to report. Lead selection is

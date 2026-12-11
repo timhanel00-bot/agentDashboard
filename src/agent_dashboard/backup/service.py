@@ -501,6 +501,7 @@ class BackupService:
         """Let the other packages catch up with the changed rows."""
         services = self.services
         bus, projects = services.bus, services.projects
+        services.get("presets").settle(project_id)  # agents of an older backup
         # Channels from other projects to agents that are gone now.
         services.graph.mutate(lambda state: state.cleanup())
         part = services.graph.load().view(project_id)

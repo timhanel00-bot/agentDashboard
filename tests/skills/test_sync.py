@@ -22,11 +22,11 @@ def make_skills(services, *names):
         store.update(name, {"SKILL.md": skill_md(name)})
 
 
-async def test_effective_through_nested_groups_and_preset(services):
+async def test_effective_through_nested_groups(services):
     make_skills(services, "own", "inner", "outer", "network-messaging")
     outer = add_group(services, "outer", skills=["outer", "own"])
     inner = add_group(services, "inner", parent=outer.id, skills=["inner"])
-    agent = add_agent(services, "a", parent=inner.id, skills=["own", "ghost"], preset="worker")
+    agent = add_agent(services, "a", parent=inner.id, skills=["own", "ghost"])
     effective = services.get("skills").effective(agent.id)
     assert [e.name for e in effective] == [
         "own",
@@ -34,13 +34,12 @@ async def test_effective_through_nested_groups_and_preset(services):
         "inner",
         "outer",
         "network-messaging",
-        "repo-workflow",
     ]
     by_name = {e.name: e for e in effective}
     assert [s.kind for s in by_name["own"].sources] == ["agent", "group"]
     assert by_name["own"].sources[1].id == outer.id
     assert by_name["ghost"].missing
-    # A base skill shows one source, "every agent", even when the preset lists it too.
+    # A base skill shows one source, "every agent".
     assert [s.kind for s in by_name["network-messaging"].sources] == ["network"]
     # A group's effective set includes its ancestors' skills.
     group_effective = services.get("skills").effective_for(services.graph.load(), inner.id)
@@ -147,7 +146,7 @@ def test_skills_api(client, tmp_path, monkeypatch):
     assert ("preset", "worker") in {(u["kind"], u["id"]) for u in usage}
     assert ("agent", agent["id"], False) in {(u["kind"], u["id"], u["direct"]) for u in usage}
     effective = client.get(f"/api/effective-skills/{agent['id']}").json()
-    assert [e["name"] for e in effective] == ["demo", "network-messaging", "repo-workflow"]
+    assert [e["name"] for e in effective] == ["demo", "network-messaging"]
     assert client.get(f"/api/effective-skills/{group.json()['id']}").status_code == 200
 
     # Import from a host directory.

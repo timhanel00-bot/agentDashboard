@@ -60,6 +60,10 @@ async def startup(services: Services) -> None:
         message_router.attachments.sweep()
     except Exception:
         log.exception("sweeping attachments failed")
+    try:
+        message_router.traffic.backfill()
+    except Exception:
+        log.exception("counting earlier messages failed")
 
 
 async def shutdown(services: Services) -> None:
@@ -91,6 +95,13 @@ async def send_message(body: SendRequest, services: ServicesDep) -> Message:
         return message_router.send("user", body.target, body.body, body.reply_to, project=project)
     except Refused as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@router.delete("/api/projects/{project_id}/traffic", status_code=204)
+async def reset_traffic(project_id: str, services: ServicesDep) -> None:
+    """Set the message counts of the project's edges back to zero; no message is deleted."""
+    message_router: MessageRouter = services.get("messaging")
+    message_router.traffic.reset(services.projects.resolve(project_id))
 
 
 @router.get("/api/messages/{message_id}", response_model=Message)

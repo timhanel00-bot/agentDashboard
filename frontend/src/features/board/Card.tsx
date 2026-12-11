@@ -1,6 +1,6 @@
 /**
  * A task card on a project's lane. Its size says how big the work is (size.ts); bigger cards
- * show more. Dropping a preset on it adds a member, as a drop on the canvas does.
+ * show more. Dropping a preset on it opens the create dialog for a new member.
  */
 import { Bell, Bot, Eye, MessageSquare, Users } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -146,7 +146,7 @@ export function TaskCard({ task, presets }: { task: TaskView; presets: Preset[] 
       {big && lead && (
         <div className="tb-lead" title="Leads this item">
           <span className="tb-lead__icon">
-            {leadPreset ? <PresetIcon name={leadPreset.icon} preset={leadPreset.id} size={13} /> : <Bot size={13} />}
+            {leadPreset ? <PresetIcon name={leadPreset.icon} preset={leadPreset.id} logo={leadPreset.logo} size={13} /> : <Bot size={13} />}
           </span>
           {lead.name}
         </div>

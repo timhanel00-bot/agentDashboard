@@ -2,17 +2,12 @@
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
-import { Badge, Button, Checkbox, confirmAction, EmptyState, ErrorText, Row, Section, Select, Spinner, Stack, TextInput } from '../../ui';
+import { Badge, Button, Checkbox, confirmAction, EmptyState, ErrorText, Row, Section, Spinner, Stack, TextInput } from '../../ui';
 import { andReload, defaultTarget, reposApi, useRepos } from './api';
 import { localApi } from '../localdev/api';
 import { LinkedText } from './Requests';
 import { RepoShares } from './Shares';
-import type { Branch, Branches, PublishPolicy, PublishRequest, Repo } from './types';
-
-const POLICY_OPTIONS = [
-  { value: 'ask', label: 'Ask me before publishing' },
-  { value: 'auto', label: 'Publish at once (protected and forced still ask)' },
-];
+import type { Branch, Branches, PublishRequest, Repo } from './types';
 
 function when(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : 'never';
@@ -241,6 +236,26 @@ function CiProjectEditor({ repo, save, busy }: { repo: Repo; save: (project: str
   );
 }
 
+function AccountEditor({ repo, save, busy }: { repo: Repo; save: (account: string | null) => void; busy: boolean }) {
+  const [draft, setDraft] = useState(repo.forge_account ?? '');
+  useEffect(() => setDraft(repo.forge_account ?? ''), [repo.forge_account]);
+  return (
+    <Row>
+      <span className="sh-muted">Pull requests as:</span>
+      <TextInput
+        aria-label={`Account for pull requests of ${repo.name}`}
+        placeholder="login on the forge (empty: the one logged in on this machine)"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && save(draft.trim() || null)}
+      />
+      <Button size="sm" variant="ghost" disabled={busy || draft.trim() === (repo.forge_account ?? '')} onClick={() => save(draft.trim() || null)}>
+        Save
+      </Button>
+    </Row>
+  );
+}
+
 function LocalPathEditor({ repo, save, busy }: { repo: Repo; save: (path: string | null) => void; busy: boolean }) {
   const [draft, setDraft] = useState(repo.local_path ?? '');
   const [found, setFound] = useState<string[] | null>(null);
@@ -369,19 +384,10 @@ function RepoRow({ repo }: { repo: Repo }) {
         </div>
       )}
       <div className="sh-muted">Last fetch: {when(repo.last_fetch_at)}</div>
-      <Row>
-        <span className="sh-muted">Publishing:</span>
-        <Select
-          aria-label={`Publish policy of ${repo.name}`}
-          value={repo.publish}
-          disabled={busy}
-          options={POLICY_OPTIONS}
-          onChange={(e) => void run(() => reposApi.update(repo.id, { publish: e.target.value as PublishPolicy }))}
-        />
-      </Row>
       <ProtectedEditor repo={repo} save={(p) => void run(() => reposApi.update(repo.id, { protected: p }))} />
       <LocalPathEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { local_path: p }))} />
       <CiProjectEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { ci_project: p }))} />
+      <AccountEditor repo={repo} busy={busy} save={(a) => void run(() => reposApi.update(repo.id, { forge_account: a }))} />
       <RepoShares repo={repo} />
       <ErrorText error={error} />
       {open && <BranchList repo={repo} />}

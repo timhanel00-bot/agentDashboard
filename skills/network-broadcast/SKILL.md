@@ -1,6 +1,6 @@
 ---
 name: network-broadcast
-description: Send one message to every agent in your scope with anet broadcast, and know when not to. Comes with the coordinator and manager roles. Read it before telling many agents the same thing.
+description: Send one message to every agent in your scope with anet broadcast, and know when not to. Comes with the capability messages.scope, which coordinators and managers hold. Read it before telling many agents the same thing.
 ---
 
 # Broadcast

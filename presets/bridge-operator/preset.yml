@@ -3,5 +3,6 @@ description: Takes requests for compute access from the agents in its scope and 
 icon: server
 colour: sky
 order: 16
+rank: mid
 capabilities: [network.read, bridges.spawn]
 skills: [network-messaging]

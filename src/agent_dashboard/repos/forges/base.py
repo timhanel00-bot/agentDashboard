@@ -11,6 +11,9 @@ workflow run. Every forge answers the same questions:
 ``collect(project, run, out, entry)``  failed jobs of a run (and of runs it triggered), logs
                                    written to ``out``
 
+Writing (``repos/changes.py``, only after the user approved) has its own methods below; each
+returns the link to what it made.
+
 Only current runs count: the newest run per workflow or pipeline for the tested commit, never an
 older failure.
 """
@@ -25,6 +28,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from agent_dashboard.repos.models import ChangeState
 
 MAX_JOBS = 30  # failed jobs listed and downloaded per change or branch
 MAX_LOG_BYTES = 8 * 1024 * 1024  # the tail of a longer log is kept
@@ -65,6 +70,41 @@ class Http:
         except (URLError, TimeoutError, OSError, ValueError) as exc:
             raise CiError(f"{self.label} request for {path} failed: {exc}") from None
 
+    def send(self, method: str, path: str, body: dict[str, Any]) -> Any:
+        """A write; returns the parsed answer (None when empty). Never repeated: a request
+        without an answer may have arrived."""
+        url = path if path.startswith("https://") else self.base + path
+        headers = {**self.headers, "Content-Type": "application/json"}
+        request = Request(url, data=json.dumps(body).encode(), headers=headers, method=method)
+        try:
+            with self.opener.open(request, timeout=TIMEOUT_S) as response:
+                data = response.read()
+        except HTTPError as exc:
+            raise CiError(f"{self.label} refused (HTTP {exc.code}): {_reason(exc)}") from None
+        except (URLError, TimeoutError, OSError) as exc:
+            raise CiError(
+                f"no answer from {self.label} ({exc}); it may have arrived, look there first"
+            ) from None
+        try:
+            return json.loads(data) if data.strip() else None
+        except ValueError:
+            raise CiError(f"{self.label} sent an unreadable answer; look there first") from None
+
+
+def _reason(exc: HTTPError) -> str:
+    """What the forge says about a refused write, in one short line."""
+    try:
+        answer = json.loads(exc.read(64 * 1024))
+    except (ValueError, OSError):
+        return "no reason given"
+    if not isinstance(answer, dict):
+        return str(answer)[:500]
+    parts = [answer.get("message") or answer.get("error") or ""]
+    for error in answer.get("errors") or []:
+        parts.append(error.get("message") or "" if isinstance(error, dict) else error)
+    text = "; ".join(p if isinstance(p, str) else json.dumps(p) for p in parts if p)
+    return text[:500] or "no reason given"
+
 
 def write_log(out: Path, job_id: Any, name: str, data: bytes, record: dict[str, Any]) -> None:
     """Keep the tail of ``data`` as ``<id>-<name>.log`` and note it in ``record``."""
@@ -98,8 +138,10 @@ class Forge(ABC):
     # How the forge numbers its changes in text: "!" (GitLab) or "#" (GitHub).
     change_mark: str
 
-    def __init__(self, host: str) -> None:
+    def __init__(self, host: str, account: str | None = None) -> None:
         self.host = host
+        # The login to act as; null: the one the token belongs to.
+        self.account = account
 
     @abstractmethod
     def token(self) -> str: ...
@@ -115,6 +157,50 @@ class Forge(ABC):
 
     @abstractmethod
     def collect(self, project: str, run: dict, out: Path, entry: dict, seen: set) -> None: ...
+
+    # ------------------------------------------------------------------ writing
+
+    @abstractmethod
+    def login(self) -> str:
+        """Login the token belongs to."""
+
+    def account_in_use(self) -> str:
+        """The login writes are made as; refuses when the user set another one."""
+        login = self.login()
+        if self.account and login.lower() != self.account.lower():
+            raise CiError(
+                f"the token on this machine belongs to {login}, the repo is set to act as "
+                f"{self.account}; the user logs that account in or changes the repo's setting"
+            )
+        return login
+
+    @abstractmethod
+    def branch_sha(self, project: str, branch: str) -> str: ...
+
+    @abstractmethod
+    def read_change(self, project: str, number: int) -> ChangeState: ...
+
+    @abstractmethod
+    def open_change(
+        self, project: str, own: str, source: str, target: str, title: str, body: str, draft: bool
+    ) -> tuple[int, str]: ...
+
+    @abstractmethod
+    def edit_change(
+        self, project: str, number: int, title: str | None, body: str | None, target: str | None
+    ) -> str: ...
+
+    @abstractmethod
+    def comment(self, project: str, number: int, body: str) -> str: ...
+
+    @abstractmethod
+    def approve(self, project: str, number: int, sha: str, body: str) -> str: ...
+
+    @abstractmethod
+    def automerge(self, project: str, number: int, sha: str, method: str) -> str: ...
+
+    @abstractmethod
+    def merge(self, project: str, number: int, sha: str, method: str) -> str: ...
 
     def change_context(self, number: int, **fields: Any) -> dict[str, Any]:
         return {"type": "change", "number": number, "label": f"{self.change_mark}{number}",

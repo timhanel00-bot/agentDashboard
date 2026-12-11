@@ -3,6 +3,7 @@ description: Reads failed CI jobs, finds the causes and briefs Workers who fix t
 icon: hammer
 colour: red
 order: 50
+rank: worker
 capabilities: [repos.manage, tasks.spawn, channels.manage]
 # Hands parts of the work to general coding workers, never to more CI fix agents.
 spawns: [worker]

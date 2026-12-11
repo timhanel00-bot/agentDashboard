@@ -33,6 +33,9 @@ class AutocompactOptions(DomainModel):
 Role = Literal["plain", "coordinator", "manager"]
 ROLE_RANK: dict[str, int] = {"plain": 0, "coordinator": 1, "manager": 2}
 
+# Place in the chain of command (``domain/ranks.py``), lowest first.
+RankName = Literal["worker", "mid", "top"]
+
 
 class AgentOptions(DomainModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
@@ -47,6 +50,10 @@ class AgentOptions(DomainModel):
     # Level 0 only: may see the other projects and open dynamic channels into them
     # (PLAN.md 11.3, cross-project reach). Set by the user.
     cross_project: bool = False
+    # Place in the chain of command; null: guessed from role, capabilities and name.
+    rank: RankName | None = None
+    # Presets it may create with ``tasks.spawn``; null: any (within its capabilities).
+    spawns: list[str] | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -64,11 +71,6 @@ class AgentOptions(DomainModel):
             return "manager"
         return "coordinator" if self.coordinator else "plain"
 
-    @property
-    def reaches_scope(self) -> bool:
-        """True when the agent may message anything in its scope (coordinator or manager)."""
-        return self.coordinator or self.manager
-
 
 class AgentNode(DomainModel):
     id: str
@@ -79,7 +81,11 @@ class AgentNode(DomainModel):
     project: str = ""
     parent: str | None = None
     position: Position = Field(default_factory=Position)
+    # The preset it started from: its look on the canvas, nothing else (PLAN.md 6.2).
     preset: str | None = None
+    # False only for agents stored before presets became starting values: their preset's
+    # skills, rank and spawn limit are copied once (``PresetService.settle``).
+    preset_applied: bool = False
     role_instructions: str = ""
     runtime: str = "fake"
     runtime_options: dict[str, Any] = Field(default_factory=dict)
@@ -229,3 +235,5 @@ class Network(DomainModel):
     # node id -> hierarchy level (0 at the top)
     levels: dict[str, int]
     foreign: list[ForeignNode] = Field(default_factory=list)
+    # Edge id -> messages that went over it; edges without one, and dynamic ones, are missing.
+    traffic: dict[str, int] = Field(default_factory=dict)

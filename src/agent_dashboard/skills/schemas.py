@@ -47,11 +47,11 @@ class SkillRevision(DomainModel):
 
 
 class SkillSource(DomainModel):
-    # "network": a skill every agent gets, whatever its preset (BASE_SKILLS in the service).
+    # "network": a skill every agent gets (BASE_SKILLS in the service).
     # "role": comes with options.manager or options.coordinator (ROLE_SKILLS, PLAN.md 11.6).
     # "project": assigned to every agent of the project; "shared": every agent of every project
     # (PLAN.md 11.3, skill levels).
-    kind: Literal["agent", "group", "preset", "role", "network", "project", "shared"]
+    kind: Literal["agent", "group", "role", "network", "project", "shared"]
     id: str
     name: str
 

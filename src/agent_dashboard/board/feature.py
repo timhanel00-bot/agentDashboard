@@ -1,4 +1,4 @@
-"""Tasks board feature (PLAN.md 11.16): service ``board``, its HTTP API and the ``board.*``
+"""Tasks board feature (PLAN.md 11.17): service ``board``, its HTTP API and the ``board.*``
 control operations."""
 
 from __future__ import annotations

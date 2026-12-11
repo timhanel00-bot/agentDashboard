@@ -1,12 +1,12 @@
 /**
  * The Tasks board, the automatic mode: a to-do assigned to the project gets a group on the
- * canvas, a worker added from the card starts it, and the item runs.
+ * canvas, a worker added through the create dialog starts it, and the item runs.
  */
 import { expect, test, type Page } from '@playwright/test';
 
 const SHOTS = process.env.E2E_SHOTS;
 
-/** Both themes, set on the page itself: an open sheet or dialog may cover the header's toggle. */
+/** Both themes, set on the page itself: an open dialog covers the header's toggle. */
 async function shots(page: Page, name: string) {
   if (!SHOTS) return;
   const before = await page.locator('html').getAttribute('data-theme');
@@ -53,9 +53,14 @@ test('a to-do becomes a running task with its group on the canvas', async ({ pag
   await expect(card.getByText(/No agents yet/)).toBeVisible();
   await shots(page, 'staffing');
 
-  // Add a worker: like a drop on the canvas, the preset creates it at once.
+  // Add a worker: the create dialog asks first, filled from the preset.
   await card.getByRole('button', { name: 'Actions for Speed up the solver' }).click();
   await page.getByRole('menuitem', { name: 'Add Worker' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Name')).toHaveValue('Worker');
+  await shots(page, 'dialog');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(dialog).toBeHidden();
   await expect(card.getByText('Running', { exact: true })).toBeVisible();
   await expect(card.getByText(/lead is not running/)).toHaveCount(0);
   await expect(card.locator('.tb-dot')).toHaveCount(1);

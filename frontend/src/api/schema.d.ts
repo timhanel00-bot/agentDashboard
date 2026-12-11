@@ -1972,7 +1972,11 @@ export interface paths {
         /** List Presets */
         get: operations["list_presets_api_presets_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Preset
+         * @description Save a user preset; its id is made from its name.
+         */
+        post: operations["create_preset_api_presets_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2008,9 +2012,14 @@ export interface paths {
         };
         /** Get Preset */
         get: operations["get_preset_api_presets__preset_id__get"];
-        put?: never;
+        /**
+         * Update Preset
+         * @description Replace a user preset. Agents made from it before stay as they are.
+         */
+        put: operations["update_preset_api_presets__preset_id__put"];
         post?: never;
-        delete?: never;
+        /** Delete Preset */
+        delete: operations["delete_preset_api_presets__preset_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2027,6 +2036,23 @@ export interface paths {
         put?: never;
         /** Instantiate Preset */
         post: operations["instantiate_preset_api_presets__preset_id__instantiate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presets/{preset_id}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preset Logo */
+        get: operations["preset_logo_api_presets__preset_id__logo_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2175,6 +2201,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/traffic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Reset Traffic
+         * @description Set the message counts of the project's edges back to zero; no message is deleted.
+         */
+        delete: operations["reset_traffic_api_projects__project_id__traffic_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/providers": {
         parameters: {
             query?: never;
@@ -2205,6 +2251,60 @@ export interface paths {
         put?: never;
         /** Create Repo */
         post: operations["create_repo_api_repos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Change Requests
+         * @description What agents asked to write on the forge beside pushes, newest first.
+         */
+        get: operations["list_change_requests_api_repos_changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/changes/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Change Request */
+        post: operations["approve_change_request_api_repos_changes__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/changes/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Change Request */
+        post: operations["reject_change_request_api_repos_changes__request_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3199,6 +3299,11 @@ export interface components {
             /** Preset */
             preset: string | null;
             /**
+             * Preset Applied
+             * @default false
+             */
+            preset_applied: boolean;
+            /**
              * Project
              * @default
              */
@@ -3255,6 +3360,10 @@ export interface components {
              * @default false
              */
             manager?: boolean;
+            /** Rank */
+            rank?: ("worker" | "mid" | "top") | null;
+            /** Spawns */
+            spawns?: string[] | null;
             /**
              * Wake Interval S
              * @default 0
@@ -3284,6 +3393,10 @@ export interface components {
              * @default false
              */
             manager: boolean;
+            /** Rank */
+            rank: ("worker" | "mid" | "top") | null;
+            /** Spawns */
+            spawns: string[] | null;
             /**
              * Wake Interval S
              * @default 0
@@ -3395,7 +3508,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "fanout" | "bridge";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "option" | "fanout" | "bridge";
             /**
              * Project
              * @default
@@ -4082,6 +4195,13 @@ export interface components {
             id: string;
             /** Operations */
             operations: components["schemas"]["OperationInfo"][];
+            /** Option Of */
+            option_of: string | null;
+            /**
+             * User Granted
+             * @default false
+             */
+            user_granted: boolean;
         };
         /** CatalogueModel */
         CatalogueModel: {
@@ -4097,6 +4217,119 @@ export interface components {
              * @enum {string}
              */
             source: "builtin" | "user" | "session";
+        };
+        /**
+         * ChangeRequest
+         * @description Something an agent asks to write on the forge; always decided by the user.
+         */
+        ChangeRequest: {
+            /** Account */
+            account: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "open" | "edit" | "comment" | "approve" | "automerge" | "merge";
+            /** Attention */
+            attention: string | null;
+            before: components["schemas"]["ChangeState"] | null;
+            /** Body */
+            body: string | null;
+            /** Created At */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Draft
+             * @default false
+             */
+            draft: boolean;
+            /** Error */
+            error: string | null;
+            /** Forge */
+            forge: string;
+            /** Id */
+            id: string;
+            /** Method */
+            method: ("merge" | "squash" | "rebase") | null;
+            /** Number */
+            number: number | null;
+            /** Project */
+            project: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Repo Id */
+            repo_id: string;
+            /** Requested By */
+            requested_by: string | null;
+            /**
+             * Sha
+             * @default
+             */
+            sha: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Source Project */
+            source_project: string;
+            /**
+             * Status
+             * @default pending
+             * @enum {string}
+             */
+            status: "pending" | "running" | "done" | "rejected" | "failed";
+            /** Target */
+            target: string | null;
+            /** Title */
+            title: string | null;
+            /**
+             * Url
+             * @default
+             */
+            url: string;
+        };
+        /**
+         * ChangeState
+         * @description A pull request (GitHub) or merge request (GitLab) as the forge shows it.
+         */
+        ChangeState: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /**
+             * Body
+             * @default
+             */
+            body: string;
+            /**
+             * Draft
+             * @default false
+             */
+            draft: boolean;
+            /** Number */
+            number: number;
+            /** Sha */
+            sha: string;
+            /** Source */
+            source: string;
+            /** State */
+            state: string;
+            /** Target */
+            target: string;
+            /** Title */
+            title: string;
+            /**
+             * Web Url
+             * @default
+             */
+            web_url: string;
         };
         /** Channel */
         Channel: {
@@ -5070,6 +5303,10 @@ export interface components {
              * @default
              */
             project: string;
+            /** Traffic */
+            traffic: {
+                [key: string]: number;
+            };
         };
         /**
          * NewEnvironment
@@ -5409,6 +5646,8 @@ export interface components {
             id: string;
             /** Instructions */
             instructions: string;
+            /** Logo */
+            logo: string | null;
             /** Manager */
             manager: boolean;
             /** Model */
@@ -5419,6 +5658,8 @@ export interface components {
             order: number;
             /** Overrides Builtin */
             overrides_builtin: boolean;
+            /** Rank */
+            rank: ("worker" | "mid" | "top") | null;
             /** Role Capabilities */
             role_capabilities: string[];
             /** Role Skills */
@@ -5442,6 +5683,87 @@ export interface components {
             wake_interval_s: number;
             /** Wake Prompt */
             wake_prompt: string;
+        };
+        /**
+         * PresetWrite
+         * @description A user preset as the dashboard saves it. Leave out ``agent_cli``, ``model`` and
+         *     ``effort`` to give new agents the project's.
+         */
+        PresetWrite: {
+            /**
+             * Agent Cli
+             * @default claude
+             */
+            agent_cli?: string;
+            /** Bundles */
+            bundles?: string[];
+            /** Capabilities */
+            capabilities?: string[];
+            /**
+             * Colour
+             * @default slate
+             */
+            colour?: string;
+            /**
+             * Coordinator
+             * @default false
+             */
+            coordinator?: boolean;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Effort */
+            effort?: string | null;
+            /**
+             * Icon
+             * @default bot
+             */
+            icon?: string;
+            /**
+             * Instructions
+             * @default
+             */
+            instructions?: string;
+            /** Logo */
+            logo?: string | null;
+            /**
+             * Manager
+             * @default false
+             */
+            manager?: boolean;
+            /** Model */
+            model?: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Order
+             * @default 100
+             */
+            order?: number;
+            /** Rank */
+            rank?: ("worker" | "mid" | "top") | null;
+            /** Runtime */
+            runtime?: string | null;
+            /** Runtime Options */
+            runtime_options?: {
+                [key: string]: unknown;
+            };
+            /** Skills */
+            skills?: string[];
+            /** Spawns */
+            spawns?: string[] | null;
+            /**
+             * Wake Interval S
+             * @default 0
+             */
+            wake_interval_s?: number;
+            /**
+             * Wake Prompt
+             * @default
+             */
+            wake_prompt?: string;
         };
         /**
          * ProjectBridgeRequest
@@ -5666,6 +5988,8 @@ export interface components {
             default_branch: string;
             /** Error */
             error: string | null;
+            /** Forge Account */
+            forge_account: string | null;
             /** Id */
             id: string;
             /** Last Fetch At */
@@ -5680,12 +6004,6 @@ export interface components {
             project_id: string;
             /** Protected */
             protected: string[];
-            /**
-             * Publish
-             * @default ask
-             * @enum {string}
-             */
-            publish: "ask" | "auto";
             /** Shares */
             shares: components["schemas"]["RepoShare"][];
             /**
@@ -5709,12 +6027,6 @@ export interface components {
             project_id: string;
             /** Protected */
             protected?: string[] | null;
-            /**
-             * Publish
-             * @default ask
-             * @enum {string}
-             */
-            publish?: "ask" | "auto";
             /** Url */
             url: string;
         };
@@ -5724,14 +6036,14 @@ export interface components {
             ci_project?: string | null;
             /** Default Branch */
             default_branch?: string | null;
+            /** Forge Account */
+            forge_account?: string | null;
             /** Level */
             level?: string | null;
             /** Local Path */
             local_path?: string | null;
             /** Protected */
             protected?: string[] | null;
-            /** Publish */
-            publish?: ("ask" | "auto") | null;
         };
         /**
          * RepoShare
@@ -6457,7 +6769,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "agent" | "group" | "preset" | "role" | "network" | "project" | "shared";
+            kind: "agent" | "group" | "role" | "network" | "project" | "shared";
             /** Name */
             name: string;
         };
@@ -11001,6 +11313,39 @@ export interface operations {
             };
         };
     };
+    create_preset_api_presets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bootstrap_api_presets_bootstrap_post: {
         parameters: {
             query?: {
@@ -11063,6 +11408,70 @@ export interface operations {
             };
         };
     };
+    update_preset_api_presets__preset_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_preset_api_presets__preset_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     instantiate_preset_api_presets__preset_id__instantiate_post: {
         parameters: {
             query?: never;
@@ -11086,6 +11495,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AgentNode"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preset_logo_api_presets__preset_id__logo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -11415,6 +11853,35 @@ export interface operations {
             };
         };
     };
+    reset_traffic_api_projects__project_id__traffic_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_providers_api_providers_get: {
         parameters: {
             query?: never;
@@ -11519,6 +11986,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Repo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_change_requests_api_repos_changes_get: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequest"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_change_request_api_repos_changes__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_change_request_api_repos_changes__request_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeRequest"];
                 };
             };
             /** @description Validation Error */

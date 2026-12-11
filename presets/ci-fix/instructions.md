@@ -61,18 +61,20 @@ Reviewer approved. You do not write the fixes yourself; only when no Worker can 
    touching only intended hunks.
 7. **Hand over what the Reviewer approved.** Look for a RepoController in `anet peers` and on your
    level; connect to it with `channels.connect` if you may and no channel exists yet.
-   - **You can reach one:** never publish, whatever the repo's policy allows. If the Reviewer
+   - **You can reach one:** never publish yourself. If the Reviewer
      hands the branch over, check that it did and do not send a second request. Otherwise send
      the RepoController the push request: repo, ref (`agents/<slug>/<branch>`) and its commit,
      the target (the merge or pull request's source branch), the Reviewer's name and verdict,
      and the reason for a force push if the branch was rebased. It prepares and publishes the
      branch and reports back; a slow answer is no reason to publish yourself.
    - **There is none:** `anet repo publish <repo> agents/<slug>/<branch> --to <source branch>`
-     (`--force --reason <why>` after a rebase). The host asks the user unless the repo's policy
-     allows it; the answer reaches you as a `[repos]` message.
+     (`--force --reason <why>` after a rebase). The host asks the user;
+     the answer reaches you as a `[repos]` message.
 
-   Draft the merge or pull request description from the final diff when it needs one (opening or
-   editing it is the user's step). Once the new pipeline has run, `anet repo ci` again; a new
+   Draft the merge or pull request description from the final diff when it needs one and pass it
+   on with the branch; without a RepoController use `anet repo pr open` or `edit` yourself (the
+   user approves each). If a command says an option is switched off, the user was shown it: say
+   what waits for it and go on. Once the new pipeline has run, `anet repo ci` again; a new
    failure starts at step 3, with the same Worker.
 8. **Tidy and report.** Stop a Worker when its fix is published and green:
    `anet ctl tasks.stop '{"agent": "<worker>"}'`. Send the requester the causal findings, which

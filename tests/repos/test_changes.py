@@ -1,0 +1,296 @@
+"""Pull and merge requests through the host (PLAN.md 11.16): options that are off by default,
+the user's approval, and what is sent being what was approved. No network: a fake forge."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from agent_dashboard.capabilities import ControlDenied, ControlError
+from agent_dashboard.capabilities.registry import OPTION_OF, effective_capabilities
+from agent_dashboard.domain.graph import AgentOptions
+from agent_dashboard.repos import changes
+from agent_dashboard.repos.forges import CiError
+from agent_dashboard.repos.forges.github import GitHub
+from agent_dashboard.repos.forges.gitlab import GitLab
+from agent_dashboard.repos.models import ChangeState, Repo
+from agent_dashboard.repos.service import RepoConflict
+from agent_dashboard.store import new_id
+from agent_dashboard.testing import add_agent
+
+OPTIONS = sorted(OPTION_OF)
+
+
+class FakeForge:
+    kind, change_mark = "github", "#"
+
+    def __init__(self):
+        self.account, self.head, self.calls = "me", "a" * 40, []
+        self.pull = ChangeState(
+            number=7, title="Old", body="Text", state="open", source="me:fix", target="dev",
+            sha="b" * 40, web_url="https://forge/7",
+        )  # fmt: skip
+
+    def account_in_use(self):
+        return self.account
+
+    def open_changes(self, project, own):
+        return [7]
+
+    def branch_sha(self, project, branch):
+        if branch != "fix":
+            raise CiError("HTTP 404")
+        return self.head
+
+    def read_change(self, project, number):
+        return self.pull.model_copy()
+
+    def open_change(self, *args):
+        self.calls.append(("open", *args))
+        return 8, "https://forge/8"
+
+    def __getattr__(self, name):
+        def call(*args):
+            self.calls.append((name, *args))
+            return ""
+
+        return call
+
+
+@pytest.fixture
+def forge(monkeypatch):
+    fake = FakeForge()
+    monkeypatch.setattr(changes, "forge_for", lambda host, account: fake)
+    return fake
+
+
+@pytest.fixture
+def repo(services):
+    repo = Repo(
+        id=new_id(), project_id=services.projects.default_id(), name="lib",
+        url="git@github.com:me/lib.git", default_branch="dev", status="ready",
+        ci_project="up/lib",
+    )  # fmt: skip
+    return services.get("repos")._save(repo, insert=True)
+
+
+def agent_with(services, *options, name="anyone"):
+    return add_agent(services, name, capabilities=["repos.manage", *options])
+
+
+async def ask(services, agent, operation, **args):
+    return await services.get("control").handle(agent.id, operation, {"repo": "lib", **args})
+
+
+def items(services, kind, open_only=True):
+    return [i for i in services.get("attention").list(open_only=open_only) if i.kind == kind]
+
+
+OPEN = {"branch": "fix", "title": "Fix it", "body": "Because."}
+
+
+async def test_repos_manage_alone_only_reads(services, repo, forge):
+    agent = agent_with(services)
+    assert (await ask(services, agent, "repos.pr_show"))["open"] == [7]
+    shown = await ask(services, agent, "repos.pr_show", number=7)
+    assert shown["project"] == "up/lib" and shown["change"]["title"] == "Old"
+    for operation, args in (
+        ("repos.publish", {"branch": "main"}),
+        ("repos.pr_open", OPEN),
+        ("repos.pr_edit", {"number": 7, "title": "New"}),
+        ("repos.pr_comment", {"number": 7, "body": "hi"}),
+        ("repos.pr_approve", {"number": 7}),
+        ("repos.pr_automerge", {"number": 7}),
+        ("repos.pr_merge", {"number": 7}),
+    ):
+        with pytest.raises(ControlDenied, match="switched off for you"):
+            await ask(services, agent, operation, **args)
+    assert not forge.calls and not items(services, "change")
+    assert len(items(services, "option")) == len(OPTIONS)
+
+
+async def test_a_missing_option_is_shown_once_and_announced_when_it_comes_on(services, repo, forge):
+    agent = agent_with(services)
+    for _ in range(2):
+        with pytest.raises(ControlDenied):
+            await ask(services, agent, "repos.pr_open", **OPEN)
+    [item] = items(services, "option")
+    assert item.agent == agent.id and item.summary.endswith("[option repos.pr]")
+    services.graph.update_agent(agent.id, capabilities=["repos.manage", "repos.pr"])
+    assert not items(services, "option")
+    texts = [m.body for m in services.get("messaging").messages() if m.sender == "user"]
+    assert any("repos.pr is switched on" in t for t in texts)
+    assert (await ask(services, agent, "repos.pr_open", **OPEN))["account"] == "me"
+
+    # Leaving an option off is an answer: the user is not asked again.
+    with pytest.raises(ControlDenied):
+        await ask(services, agent, "repos.pr_merge", number=7)
+    services.get("attention").resolve(items(services, "option")[0].id)
+    with pytest.raises(ControlDenied, match="not asked again"):
+        await ask(services, agent, "repos.pr_merge", number=7)
+    assert not items(services, "option")
+
+
+async def test_options_need_their_base_and_only_the_user_grants_them(services):
+    control = services.get("control")
+    alone = add_agent(services, "alone", capabilities=["repos.merge"])
+    assert effective_capabilities(alone) == set()
+    boss = add_agent(services, "boss", options=AgentOptions(manager=True))
+    worker = add_agent(services, "worker")
+    await control.handle(
+        boss.id, "agents.configure", {"node": worker.id, "capabilities": ["repos.manage"]}
+    )
+    for option in OPTIONS:
+        with pytest.raises(ControlDenied, match="only the user"):
+            await control.handle(
+                boss.id,
+                "agents.configure",
+                {"node": worker.id, "capabilities": ["repos.manage", option]},
+            )
+
+
+async def test_open_waits_for_the_user_and_sends_what_was_approved(services, repo, forge):
+    agent = agent_with(services, "repos.pr")
+    answer = await ask(services, agent, "repos.pr_open", **OPEN, draft=True)
+    assert answer["result"] == "waiting for the user" and not forge.calls
+    [item] = items(services, "change")
+    assert "open a pull request in up/lib from fix to dev as me: Fix it" in item.summary
+    service = services.get("repos").changes
+    done = await service.approve(answer["request"])
+    assert (done.status, done.number, done.url) == ("done", 8, "https://forge/8")
+    assert forge.calls == [("open", "up/lib", "me/lib", "fix", "dev", "Fix it", "Because.", True)]
+    assert not items(services, "change")
+    with pytest.raises(RepoConflict):
+        await service.approve(answer["request"])
+
+
+async def test_two_clicks_send_once(services, repo, forge):
+    agent = agent_with(services, "repos.comment")
+    request = (await ask(services, agent, "repos.pr_comment", number=7, body="hi"))["request"]
+    service = services.get("repos").changes
+    results = await asyncio.gather(
+        service.approve(request), service.approve(request), return_exceptions=True
+    )
+    assert sum(isinstance(r, RepoConflict) for r in results) == 1
+    assert forge.calls == [("comment", "up/lib", 7, "hi")]
+
+
+async def test_reject_sends_nothing(services, repo, forge):
+    agent = agent_with(services, "repos.merge")
+    request = (await ask(services, agent, "repos.pr_merge", number=7))["request"]
+    assert (await services.get("repos").changes.reject(request)).status == "rejected"
+    assert not forge.calls and not items(services, "change")
+
+
+@pytest.mark.parametrize(
+    "option,operation,args,change,error",
+    [
+        ("repos.pr", "repos.pr_open", OPEN, {"head": "c" * 40}, "moved on the forge"),
+        ("repos.pr", "repos.pr_open", OPEN, {"account": "other"}, "would act as other"),
+        ("repos.pr", "repos.pr_edit", {"number": 7, "title": "N"}, {"body": "x"}, "was changed"),
+        ("repos.merge", "repos.pr_merge", {"number": 7}, {"sha": "c" * 40}, "other commits"),
+        ("repos.approve", "repos.pr_approve", {"number": 7}, {"target": "main"}, "other commits"),
+        ("repos.automerge", "repos.pr_automerge", {"number": 7}, {"state": "closed"}, "closed"),
+    ],
+)
+async def test_refused_when_it_changed_after_the_request(
+    services, repo, forge, option, operation, args, change, error
+):
+    agent = agent_with(services, option)
+    request = (await ask(services, agent, operation, **args))["request"]
+    for name, value in change.items():
+        setattr(forge if name in ("head", "account") else forge.pull, name, value)
+    result = await services.get("repos").changes.approve(request)
+    assert result.status == "failed" and error in result.error and not forge.calls
+
+
+async def test_invalid_requests_never_reach_the_user(services, repo, forge):
+    agent = agent_with(services, "repos.pr", "repos.merge")
+    for args, message in (
+        ({**OPEN, "branch": "agents/x/fix"}, "publish the branch first"),
+        ({**OPEN, "branch": "gone"}, "404"),
+        ({**OPEN, "title": "two\nlines"}, "one line"),
+    ):
+        with pytest.raises(ControlError, match=message):
+            await ask(services, agent, "repos.pr_open", **args)
+    with pytest.raises(ControlError, match="nothing would change"):
+        await ask(services, agent, "repos.pr_edit", number=7, title="Old")
+    forge.pull.state = "merged"
+    with pytest.raises(ControlError, match="is merged"):
+        await ask(services, agent, "repos.pr_merge", number=7)
+    assert not items(services, "change")
+
+
+async def test_interrupted_requests_are_never_sent_again(services, repo, forge):
+    agent = agent_with(services, "repos.merge")
+    service = services.get("repos").changes
+    request = (await ask(services, agent, "repos.pr_merge", number=7))["request"]
+    service._claim(request, "running")
+    service.resume()
+    assert service.get(request).status == "failed" and not forge.calls
+
+
+# ---------------------------------------------------------------------- what the forges get
+
+
+class FakeHttp:
+    def __init__(self, answers):
+        self.answers, self.sent = answers, []
+
+    def get(self, path, params=None, raw=False):
+        return self.answers[path], {}
+
+    def send(self, method, path, body):
+        self.sent.append((method, path, body))
+        return self.answers.get(path, {})
+
+
+def test_github_opens_from_a_fork_and_pins_the_commit():
+    gh = GitHub("github.com")
+    gh._http = http = FakeHttp(
+        {
+            "repos/up/lib/pulls": {"number": 1, "html_url": "u"},
+            "repos/up/lib/pulls/1": {"node_id": "N", "html_url": "u"},
+            "https://api.github.com/graphql": {"errors": [{"message": "Auto merge is off"}]},
+        }
+    )
+    assert gh.open_change("up/lib", "me/lib", "fix", "dev", "T", "B", True) == (1, "u")
+    assert http.sent[-1][2] == {
+        "head": "me:fix", "base": "dev", "title": "T", "body": "B", "draft": True,
+    }  # fmt: skip
+    gh.merge("up/lib", 1, "abc", "squash")
+    assert http.sent[-1] == (
+        "PUT", "repos/up/lib/pulls/1/merge", {"merge_method": "squash", "sha": "abc"},
+    )  # fmt: skip
+    with pytest.raises(CiError, match="Auto merge is off"):
+        gh.automerge("up/lib", 1, "abc", "merge")
+
+
+def test_gitlab_opens_from_a_fork_and_never_merges_by_accident():
+    gl = GitLab("gitlab.example.org")
+    gl._http = http = FakeHttp(
+        {
+            "projects/up%2Flib": {"id": 5},
+            "projects/me%2Flib/merge_requests": {"iid": 2, "web_url": "u"},
+        }
+    )
+    assert gl.open_change("up/lib", "me/lib", "fix", "dev", "T", "B", True) == (2, "u")
+    assert http.sent[-1][2]["target_project_id"] == 5
+    assert http.sent[-1][2]["title"] == "Draft: T"
+    gl.automerge("up/lib", 2, "abc", "merge")
+    body = http.sent[-1][2]
+    assert body["auto_merge"] and body["merge_when_pipeline_succeeds"] and body["sha"] == "abc"
+    with pytest.raises(CiError, match="no rebase"):
+        gl.merge("up/lib", 2, "abc", "rebase")
+
+
+def test_another_account_than_the_one_set_is_refused(monkeypatch):
+    for login, ok in (("Bot", True), ("me", False)):
+        gh = GitHub("github.com", "bot")
+        gh._http = FakeHttp({"user": {"login": login}})
+        if ok:
+            assert gh.account_in_use() == "Bot"
+        else:
+            with pytest.raises(CiError, match="set to act as bot"):
+                gh.account_in_use()

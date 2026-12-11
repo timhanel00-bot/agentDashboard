@@ -99,6 +99,34 @@
 .ad-palette__item:hover .ad-palette__grip {
   opacity: 1;
 }
+/* A user preset: the item and, where others have the grip, its edit button. */
+.ad-palette__own {
+  position: relative;
+}
+.ad-palette__own .ad-palette__item {
+  padding-right: 30px;
+}
+.ad-palette__own .ad-palette__grip {
+  display: none;
+}
+.ad-palette__edit {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  display: inline-flex;
+  padding: 5px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-faint);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+.ad-palette__edit:hover,
+.ad-palette__edit:focus-visible {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
 .ad-palette__actions {
   display: flex;
   flex-direction: column;

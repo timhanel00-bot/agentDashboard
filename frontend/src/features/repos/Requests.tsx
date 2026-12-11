@@ -131,15 +131,15 @@ export function RequestsSection({ recent = 10 }: { recent?: number }) {
   );
 }
 
-/** On an attention item of kind `publish`: Approve / Reject when the agent has a pending request. */
-export function PublishRequestActions({ agentId }: { agentId: string }) {
+/** On an attention item of kind `publish`: Approve / Reject for the request the item is about. */
+export function PublishRequestActions({ itemId }: { itemId: string }) {
   const requests = useRepos((s) => s.requests);
   const loaded = useRepos((s) => s.loaded);
   useEffect(() => {
     wireReposEvents();
     if (!loaded) void useRepos.getState().load();
   }, [loaded]);
-  const request = requests.find((r) => r.status === 'pending' && r.requested_by === agentId);
+  const request = requests.find((r) => r.status === 'pending' && r.attention === itemId);
   if (!request) return null;
   return (
     <div className="rp-attention">

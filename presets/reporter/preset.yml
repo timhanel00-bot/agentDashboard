@@ -3,6 +3,7 @@ description: Wakes periodically and summarises what needs the user — blockers,
 icon: megaphone
 colour: rose
 order: 70
+rank: mid
 capabilities: [network.read, attention.manage, transcripts.read, tasks.observe]
 skills: [network-messaging, task-board]
 wake_interval_s: 1800

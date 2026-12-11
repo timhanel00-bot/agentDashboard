@@ -1,15 +1,17 @@
 /**
- * Repos view (PLAN.md 11.10): pending publish requests on top, recent results, then the repos of
- * the project by level, and the form to add one by URL.
+ * Repos view (PLAN.md 11.10): the repos of the project by level and the form to add one by URL
+ * on top, then publish requests and the pull and merge requests. A line on top names waiting
+ * publish requests and jumps to them.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ViewParams } from '../../app/store';
 import { useDashboard } from '../../app/store';
-import { Button, ErrorText, Field, Row, Section, Select, Spinner, Stack, TextInput } from '../../ui';
+import { Badge, Button, ErrorText, Field, Row, Section, Select, Spinner, Stack, TextInput } from '../../ui';
 import { andReload, reposApi, useRepos, wireReposEvents } from './api';
+import { ChangesSection } from './Changes';
 import { RepoList, useGroups } from './RepoList';
 import { RequestsSection } from './Requests';
-import type { PublishPolicy, RepoCreate } from './types';
+import type { RepoCreate } from './types';
 
 function AddRepo({ onDone }: { onDone: () => void }) {
   const projectId = useDashboard((s) => s.projectId);
@@ -18,13 +20,12 @@ function AddRepo({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('');
   const [level, setLevel] = useState('');
-  const [policy, setPolicy] = useState<PublishPolicy>('ask');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   async function add() {
     if (!projectId) return;
-    const body: RepoCreate = { project_id: projectId, url: url.trim(), level: level || null, publish: policy };
+    const body: RepoCreate = { project_id: projectId, url: url.trim(), level: level || null };
     if (name.trim()) body.name = name.trim();
     if (branch.trim()) body.default_branch = branch.trim();
     setBusy(true);
@@ -60,19 +61,6 @@ function AddRepo({ onDone }: { onDone: () => void }) {
           />
         )}
       </Field>
-      <Field label="Publishing">
-        {(id) => (
-          <Select
-            id={id}
-            value={policy}
-            onChange={(e) => setPolicy(e.target.value as PublishPolicy)}
-            options={[
-              { value: 'ask', label: 'Ask me before publishing' },
-              { value: 'auto', label: 'Publish at once (protected and forced still ask)' },
-            ]}
-          />
-        )}
-      </Field>
       <ErrorText error={error} />
       <Row>
         <Button variant="primary" disabled={busy || !url.trim() || !projectId} onClick={() => void add()}>
@@ -89,7 +77,9 @@ function AddRepo({ onDone }: { onDone: () => void }) {
 export function ReposView(_props: { params: ViewParams; close: () => void }) {
   const loaded = useRepos((s) => s.loaded);
   const error = useRepos((s) => s.error);
+  const waiting = useRepos((s) => s.requests.filter((r) => r.status === 'pending').length);
   const [adding, setAdding] = useState(false);
+  const requestsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     wireReposEvents();
@@ -101,9 +91,14 @@ export function ReposView(_props: { params: ViewParams; close: () => void }) {
       <Stack gap={4}>
         <ErrorText error={error} />
         {!loaded && <Spinner />}
-        <Section title="Publish requests">
-          <RequestsSection />
-        </Section>
+        {waiting > 0 && (
+          <Row>
+            <Badge tone="warning">{waiting === 1 ? '1 publish request waits' : `${waiting} publish requests wait`}</Badge>
+            <Button size="sm" variant="ghost" onClick={() => requestsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+              Show
+            </Button>
+          </Row>
+        )}
         <Section
           title="Repositories"
           actions={
@@ -120,6 +115,14 @@ export function ReposView(_props: { params: ViewParams; close: () => void }) {
           </div>
         </Section>
         <RepoList />
+        <div ref={requestsRef}>
+          <Section title="Publish requests">
+            <RequestsSection />
+          </Section>
+        </div>
+        <Section title="Pull and merge requests">
+          <ChangesSection />
+        </Section>
       </Stack>
     </div>
   );

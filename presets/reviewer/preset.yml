@@ -3,4 +3,5 @@ description: Reviews the work of connected agents against evidence, sends concre
 icon: search-check
 colour: blue
 order: 40
+rank: mid
 skills: [network-messaging, repo-workflow]

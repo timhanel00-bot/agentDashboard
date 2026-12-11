@@ -3,6 +3,7 @@ description: Wakes periodically, looks for failures and repeated mistakes in rec
 icon: graduation-cap
 colour: teal
 order: 30
+rank: mid
 capabilities: [network.read, transcripts.read, skills.read, skills.write]
 skills: [network-messaging, skill-authoring]
 wake_interval_s: 900

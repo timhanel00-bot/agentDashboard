@@ -1,44 +1,88 @@
 /** Pure helpers for the agent settings form: the editable draft and the PATCH it produces. */
-import type { AgentNode, GraphNode, NodePatch } from '../../api/types';
+import type { AgentCreate, AgentNode, GraphNode, NodePatch, Schemas } from '../../api/types';
 
 export interface Capability {
   id: string;
   label: string;
-  /** The capability it works only with (REQUIRES of the backend): it comes and goes with it. */
+  /** The capability it widens; off by default and useless without it (OPTION_OF of the backend). */
+  optionOf?: string;
+  /**
+   * The capability it works only with (REQUIRES of the backend). Unlike an option it is a plain
+   * capability (a preset with it opens no dialog), but it comes and goes with its base.
+   */
   requires?: string;
+  /** Off by default and switched on by the user only; no agent hands it out (USER_GRANTED). */
+  userGranted?: boolean;
 }
 
-export const CAPABILITIES: Capability[] = [
-  { id: 'network.read', label: 'Read the network' },
-  { id: 'tasks.spawn', label: 'Spawn and delegate to agents' },
-  { id: 'channels.manage', label: 'Add and delete edges' },
-  { id: 'agents.configure', label: "Configure other agents" },
-  { id: 'agents.delete', label: 'Delete agents and groups' },
-  { id: 'skills.read', label: 'Read skills' },
-  { id: 'skills.write', label: 'Write skills' },
-  { id: 'transcripts.read', label: "Read others' transcripts" },
+/** In the order shown: groups as drop-downs (PLAN.md 6.1), what has no group below them. */
+export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] = [
   {
-    id: 'tasks.observe',
-    label: 'Note task items and their progress on the Tasks board for the agents in its scope',
-    requires: 'transcripts.read',
+    label: 'Network',
+    capabilities: [
+      { id: 'network.read', label: 'Read the network' },
+      { id: 'messages.scope', label: 'Message everyone in its scope, channel or not' },
+      { id: 'channels.manage', label: 'Add and delete edges' },
+      { id: 'transcripts.read', label: "Read others' transcripts" },
+      {
+        id: 'tasks.observe',
+        label: 'Note task items and their progress on the Tasks board for the agents in its scope',
+        requires: 'transcripts.read',
+      },
+    ],
   },
-  { id: 'attention.manage', label: 'Manage attention items' },
-  // Only you grant it: no agent hands it out (USER_GRANTED of the backend).
-  { id: 'bridges.spawn', label: 'Ask you to open, add and remove compute bridges; you approve each request' },
+  {
+    label: 'Agents',
+    capabilities: [
+      { id: 'tasks.spawn', label: 'Spawn and delegate to agents' },
+      { id: 'agents.configure', label: 'Configure other agents' },
+      { id: 'agents.delete', label: 'Delete agents and groups' },
+    ],
+  },
+  {
+    label: 'Skills',
+    capabilities: [
+      { id: 'skills.read', label: 'Read skills' },
+      { id: 'skills.write', label: 'Write skills' },
+    ],
+  },
+  {
+    label: 'Repositories',
+    capabilities: [
+      { id: 'repos.manage', label: 'Read the repos of its level: fetch, CI, pull requests; sort handed-in branches' },
+      { id: 'repos.publish', label: 'Push branches to GitHub or GitLab. You approve each push', optionOf: 'repos.manage' },
+      { id: 'repos.pr', label: 'Open and edit pull or merge requests. You approve each one', optionOf: 'repos.manage' },
+      { id: 'repos.comment', label: 'Comment on pull or merge requests. You approve each comment', optionOf: 'repos.manage' },
+      { id: 'repos.approve', label: 'Give a pull or merge request an approving review, under your login. You confirm each one', optionOf: 'repos.manage' },
+      { id: 'repos.automerge', label: 'Switch on auto-merge for a pull or merge request. You confirm each one', optionOf: 'repos.manage' },
+      { id: 'repos.merge', label: 'Merge pull or merge requests. You confirm each one', optionOf: 'repos.manage' },
+    ],
+  },
+  {
+    label: 'Compute',
+    capabilities: [
+      {
+        id: 'bridges.spawn',
+        label: 'Ask you to open, add and remove compute bridges for agents in its scope. Each request waits for your approval',
+        userGranted: true,
+      },
+    ],
+  },
 ];
 
-/**
- * The capability list after ticking or unticking one: a capability that requires another brings
- * it along, and unticking the base drops what requires it (it would do nothing on its own).
- */
-export function toggleCapability(held: string[], id: string, on: boolean): string[] {
-  if (on) {
-    const base = CAPABILITIES.find((c) => c.id === id)?.requires;
-    return [...new Set([...held, ...(base ? [base] : []), id])];
-  }
-  const dependents = new Set(CAPABILITIES.filter((c) => c.requires === id).map((c) => c.id));
-  return held.filter((c) => c !== id && !dependents.has(c));
-}
+const UNGROUPED: Capability[] = [{ id: 'attention.manage', label: 'Manage attention items' }];
+
+export const CAPABILITIES: Capability[] = [...CAPABILITY_GROUPS.flatMap((g) => g.capabilities), ...UNGROUPED];
+
+export const optionsOf = (id: string): Capability[] => CAPABILITIES.filter((c) => c.optionOf === id);
+
+/** What goes with a capability when it is switched off: its options and what requires it. */
+export const dependentsOf = (id: string): Capability[] =>
+  CAPABILITIES.filter((c) => c.optionOf === id || c.requires === id);
+
+/** Whether the user decides on `id` when an agent gets it: it has options, or only the user grants it. */
+export const decidedByUser = (id: string): boolean =>
+  optionsOf(id).length > 0 || CAPABILITIES.some((c) => c.id === id && c.userGranted);
 
 export interface AgentDraft {
   name: string;
@@ -59,11 +103,27 @@ export interface AgentDraft {
   manager: boolean;
   /** Level 0 only: may reach into other projects (PLAN.md 11.3). */
   cross_project: boolean;
+  rank: Rank;
+  /** Presets it may create with tasks.spawn; null: any. */
+  spawns: string[] | null;
   capabilities: string[];
+  /** Own skills; edited in the Skills tab, filled here only by `fillFromPreset`. */
+  skills: string[];
+  /** The look on the canvas (icon, colour, label); null: none. */
+  preset: string | null;
 }
 
-/** Capabilities a manager holds by its role (PLAN.md 11.6). */
-export const MANAGER_CAPABILITIES = ['network.read', 'tasks.spawn', 'agents.configure', 'agents.delete', 'channels.manage'];
+export type Rank = AgentNode['options']['rank'];
+export const RANKS: { value: string; label: string }[] = [
+  { value: '', label: 'Automatic (role, capabilities, name)' },
+  { value: 'worker', label: 'Worker' },
+  { value: 'mid', label: 'Mid-level' },
+  { value: 'top', label: 'Top-level' },
+];
+
+/** Capabilities held by a role (PLAN.md 11.6). */
+export const COORDINATOR_CAPABILITIES = ['messages.scope'];
+export const MANAGER_CAPABILITIES = [...COORDINATOR_CAPABILITIES, 'network.read', 'tasks.spawn', 'agents.configure', 'agents.delete', 'channels.manage'];
 /** Capabilities that change the network: a coordinator never uses them (skills.write it keeps). */
 export const CHANGE_CAPABILITIES = ['tasks.spawn', 'agents.configure', 'agents.delete', 'channels.manage'];
 
@@ -90,7 +150,57 @@ export function draftOf(node: AgentNode): AgentDraft {
     coordinator: node.options.coordinator ?? false,
     manager: node.options.manager ?? false,
     cross_project: node.options.cross_project ?? false,
+    rank: node.options.rank ?? null,
+    spawns: node.options.spawns ?? null,
     capabilities: [...node.capabilities].sort(),
+    skills: [...node.skills],
+    preset: node.preset ?? null,
+  };
+}
+
+/** Skills every agent has anyway (BASE_SKILLS of the backend): never in an agent's own list. */
+export const BASE_SKILLS = ['network-messaging'];
+
+/** The create request of a new agent with the preset's values; its bundles follow by themselves. */
+export function draftFromPreset(preset: Schemas['Preset']): Partial<AgentCreate> {
+  return {
+    preset: preset.id,
+    role_instructions: preset.instructions.trim(),
+    capabilities: [...preset.capabilities].sort(),
+    skills: preset.skills.filter((s) => !BASE_SKILLS.includes(s)),
+    options: {
+      wake_interval_s: preset.wake_interval_s,
+      wake_prompt: preset.wake_prompt,
+      autocompact: { enabled: false, threshold: 0.8 },
+      coordinator: preset.coordinator,
+      manager: preset.manager,
+      cross_project: false,
+      rank: preset.rank ?? null,
+      spawns: preset.spawns ?? null,
+    },
+    ...(!preset.default_cli && { agent_cli: preset.agent_cli, model: preset.model, effort: preset.effort ?? null }),
+    ...(preset.runtime && { runtime: preset.runtime, runtime_options: preset.runtime_options }),
+  };
+}
+
+/**
+ * Turn the draft into what the preset describes: role description, skills, capabilities and
+ * options. Tasks differ in nothing else, so any task can become any other; its name, model,
+ * runtime and session stay.
+ */
+export function fillFromPreset(draft: AgentDraft, preset: Schemas['Preset']): AgentDraft {
+  return {
+    ...draft,
+    preset: preset.id,
+    role_instructions: preset.instructions.trim(),
+    wake_interval_s: preset.wake_interval_s,
+    wake_prompt: preset.wake_prompt,
+    coordinator: preset.coordinator,
+    manager: preset.manager,
+    rank: preset.rank ?? null,
+    spawns: preset.spawns ?? null,
+    capabilities: [...preset.capabilities].sort(),
+    skills: preset.skills.filter((s) => !BASE_SKILLS.includes(s)),
   };
 }
 
@@ -118,6 +228,8 @@ export function patchOf(node: AgentNode, draft: AgentDraft): NodePatch {
     coordinator: draft.coordinator,
     manager: draft.manager,
     cross_project: draft.cross_project,
+    rank: draft.rank,
+    spawns: draft.spawns,
   };
   const current = {
     wake_interval_s: node.options.wake_interval_s,
@@ -126,10 +238,14 @@ export function patchOf(node: AgentNode, draft: AgentDraft): NodePatch {
     coordinator: node.options.coordinator ?? false,
     manager: node.options.manager ?? false,
     cross_project: node.options.cross_project ?? false,
+    rank: node.options.rank ?? null,
+    spawns: node.options.spawns ?? null,
   };
   if (!same(options, current)) patch.options = options;
   const caps = [...draft.capabilities].sort();
   if (!same(caps, base.capabilities)) patch.capabilities = caps;
+  if (!same(draft.skills, base.skills)) patch.skills = draft.skills;
+  if (draft.preset !== base.preset) patch.preset = draft.preset;
   return patch;
 }
 
@@ -228,7 +344,7 @@ export function reachText(scope: ScopeInfo): string {
 }
 
 /** What the role lets this node do, in plain words. */
-export function roleText(role: Role, scope: ScopeInfo): string {
+export function roleText(role: Role, scope: ScopeInfo, reaches = false): string {
   const where = levelText(scope);
   if (role === 'manager')
     return (
@@ -242,5 +358,6 @@ export function roleText(role: Role, scope: ScopeInfo): string {
       `Coordinator at ${where}. It may message every node in its scope whether or not a channel is ` +
       'drawn, and changes nothing: no creating, editing or deleting.'
     );
+  if (reaches) return `Plain agent at ${where}, but it may message every node in its scope (messages.scope).`;
   return `Plain agent at ${where}: it messages only over the channels drawn to it.`;
 }

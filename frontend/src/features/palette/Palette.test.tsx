@@ -59,4 +59,24 @@ describe('AgentPalette', () => {
     expect(await post.json()).toEqual({ parent: null, position: { x: 0, y: 0 }, project: 'p1' });
     expect(useDashboard.getState().selectedId).toBe('n1');
   });
+
+  it('opens the create dialog for a preset whose capabilities have options', async () => {
+    const fetch = stubFetch([
+      {
+        id: 'ops', name: 'Ops', description: '', icon: 'bot', colour: 'green', instructions: ' Run the repos. ',
+        capabilities: ['repos.manage'], skills: ['network-messaging', 'repo-control'], wake_interval_s: 0, wake_prompt: '',
+        coordinator: false, manager: false, rank: 'mid', spawns: null, default_cli: true, runtime: null,
+      },
+    ]);
+    await act(async () => {
+      render(<AgentPalette />);
+    });
+    fireEvent.click((await screen.findByText('Ops')).closest('button')!);
+    const { open, defaults } = useDashboard.getState().createAgent;
+    expect(open).toBe(true);
+    expect(defaults).toMatchObject({
+      name: 'Ops', preset: 'ops', role_instructions: 'Run the repos.', capabilities: ['repos.manage'], skills: ['repo-control'],
+    });
+    expect(fetch.mock.calls.some((c) => (c[0] as Request).method === 'POST')).toBe(false);
+  });
 });

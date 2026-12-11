@@ -3,4 +3,5 @@ description: General coding agent. Takes a task, does it in its workspace, and r
 icon: code
 colour: slate
 order: 1
+rank: worker
 skills: [network-messaging, repo-workflow]

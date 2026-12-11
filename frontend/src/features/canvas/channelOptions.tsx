@@ -35,12 +35,15 @@ export function ChannelOptionsPanel({
   channel,
   from,
   to,
+  used,
   onError,
 }: {
   channel: Channel;
   /** Names of the ends of the selected edge, source first (for the direction text). */
   from: string;
   to: string;
+  /** How many messages went over the edge, in words; null where they are not counted. */
+  used?: string | null;
   onError: (message: string | null) => void;
 }) {
   const options = channel.options;
@@ -74,6 +77,11 @@ export function ChannelOptionsPanel({
         if (e.key !== 'Escape') e.stopPropagation();
       }}
     >
+      {used && (
+        <div className="ad-channel-options__used" data-testid="edge-messages">
+          {used}
+        </div>
+      )}
       <div className="ad-channel-options__row" role="radiogroup" aria-label="Direction">
         <button
           type="button"

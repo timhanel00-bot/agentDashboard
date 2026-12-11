@@ -4,7 +4,7 @@ import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { useCanvas } from '../canvas/canvasStore';
 import { freeSlot } from '../canvas/model';
-import { instantiatePreset, type Preset } from '../palette/presets';
+import { openCreateFromPreset, type Preset } from '../palette/presets';
 import { joinedTask, useBoard, type TaskState, type TaskView } from './store';
 
 export const STATE_LABEL: Record<TaskState, string> = {
@@ -37,23 +37,19 @@ export const TOKENS_TITLE =
 export const DIFFICULTY_TITLE = ['', 'Small', 'Modest', 'Medium', 'Large', 'Very large'];
 
 /**
- * Add a member to the item, in its group and project. A preset creates the agent at once, as a
- * drop on the canvas does; a blank agent opens the create dialog. Either way the item learns of
- * the new agent afterwards.
+ * Open the create dialog for a new member of the item: in its group and project, filled from
+ * the preset (null: a blank agent). Once the dialog created it, the item learns of it.
  */
 export async function openAddAgent(task: TaskView, preset: Preset | null): Promise<void> {
   if (!task.project || !task.group) return;
-  // The canvas knows only the project it shows: the free slot comes from the server.
+  // The canvas knows only the project it shows: names and free slots come from the server.
   const network = await unwrap(api.GET('/api/network', { params: { query: { project: task.project } } }));
-  const at = { parent: task.group, position: freeSlot(network.nodes as GraphNode[], task.group), project: task.project };
-  const joined = (node: GraphNode) =>
+  const nodes = network.nodes as GraphNode[];
+  const at = { parent: task.group, position: freeSlot(nodes, task.group), project: task.project };
+  const onCreated = (node: GraphNode) =>
     void joinedTask(task.id, node.id).catch((error: unknown) => useBoard.setState({ error }));
-  if (!preset) return useDashboard.getState().openCreateAgent(at, joined);
-  try {
-    joined(await instantiatePreset(preset.id, at));
-  } catch (error) {
-    useBoard.setState({ error });
-  }
+  if (preset) openCreateFromPreset(preset, at, { taken: nodes.map((n) => n.name), onCreated });
+  else useDashboard.getState().openCreateAgent(at, onCreated);
 }
 
 /** Leave the board for a project's canvas (the manual mode), optionally showing a node. */

@@ -104,6 +104,8 @@ export interface CreateAgentSection {
   title: string;
   order?: number;
   component: ComponentType<{ draft: AgentDraft; update: (patch: Partial<AgentDraft>) => void }>;
+  /** Also part of the preset dialog: the field is one a preset keeps. */
+  presets?: boolean;
   /** Return an error message to block creation. */
   validate?: (draft: AgentDraft) => string | null;
 }

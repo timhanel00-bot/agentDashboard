@@ -323,6 +323,51 @@ class GraphState:
         result.discard(sender)
         return result
 
+    def edges_between(
+        self, channel_id: str | None, sender: str, recipients: Iterable[str]
+    ) -> set[str]:
+        """The edges a message takes on a drawn channel: the shortest way to each recipient.
+        Empty for dynamic channels. A two-way channel is one line for all its members, so the
+        way may pass a member; on a one-way channel it follows the arrows."""
+        channel = self.channels.get(channel_id or "")
+        start = self.nodes.get(sender)
+        if channel is None or channel.kind != "static" or start is None:
+            return set()
+        Place = tuple[str | None, tuple[str, str]]
+
+        def places(edge: Edge, ep: Endpoint) -> list[Place]:
+            """Where an end is: a group's outside and its port inside are the same place."""
+            at: list[Place] = [(edge.scope, ep_key(ep))]
+            if isinstance(ep, PortEndpoint) and edge.scope in self.nodes:
+                at.append((self.nodes[edge.scope].parent, ("node", edge.scope)))
+            elif isinstance(ep, NodeEndpoint) and isinstance(self.nodes.get(ep.node), GroupNode):
+                at.append((ep.node, ("port", channel.id)))
+            return at
+
+        steps: dict[Place, list[tuple[str, list[Place]]]] = {}
+        for edge in self.edges_of_channel(channel.id):
+            a, b = places(edge, edge.a), places(edge, edge.b)
+            for source, target in ((a, b),) if channel.one_way else ((a, b), (b, a)):
+                steps.setdefault(source[0], []).append((edge.id, target))
+
+        first: Place = (start.parent, ("node", sender))
+        came: dict[Place, tuple[Place, str] | None] = {first: None}
+        todo = [first]
+        for here in todo:  # grows while it runs: breadth first
+            for edge_id, target in steps.get(here, []):
+                if target[0] not in came:
+                    for place in target:
+                        came[place] = (here, edge_id)
+                        todo.append(place)
+        used: set[str] = set()
+        for recipient in recipients:
+            node = self.nodes.get(recipient)
+            step = came.get((node.parent, ("node", recipient))) if node else None
+            while step is not None:
+                used.add(step[1])
+                step = came[step[0]]
+        return used
+
     def flip(self, channel_id: str) -> Channel:
         """Reverse every edge of a channel (the direction of a one-way channel)."""
         channel = self.channel(channel_id)
@@ -670,6 +715,8 @@ class GraphState:
                 node.project = parent.project
             elif parent.project != node.project:
                 raise GraphError("a group holds nodes of its own project only")
+        if isinstance(node, AgentNode):
+            node.preset_applied = True
         self.nodes[node.id] = node
         return node
 
