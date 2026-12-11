@@ -24,7 +24,9 @@ A bridge is **offered** in scopes and **opened** per task. These are two separat
   the gateway refuses every call.
 - You **open** the bridge for a task in the Bridge menu on its card. It works from that moment, in
   the running session. Nothing opens a bridge for you: not a scope, not a new task, not a copy,
-  and agents cannot do it either. An orchestrator may close bridges of agents in its scope.
+  and agents cannot do it either; an agent you gave `bridges.spawn` can only ask you (see
+  [Agents that ask for bridges](#agents-that-ask-for-bridges)). An orchestrator, and an agent with
+  `bridges.spawn`, may close bridges of agents in its scope.
 
 ### Scopes
 
@@ -236,6 +238,37 @@ HAL to a project does not offer HAL's ROCm environment.
   environment created again under the same name uses them again.
 - Environments of one machine share its CPUs and GPUs. Agents are told so, since it matters for
   benchmarks.
+
+## Agents that ask for bridges
+
+An agent you give the capability `bridges.spawn` (agent settings, Capabilities; off everywhere
+until you tick it, also on the orchestrator) may ask you for compute access for
+itself and the agents in its scope. The **Bridge operator** preset is made for this: it takes the
+requests of its scope, checks that the need is real and asks for the smallest thing. Only you
+create one or give an agent this capability; no agent hands it out.
+
+- **What it can ask for.** To open a bridge that you offered to that agent; to add an environment
+  on a machine whose bridges that agent is offered (name, image, GPUs, idle stop: the fields of
+  your own form, nothing else), which is then offered to that agent only and opened for it; and to
+  remove an environment that such a request made. It never changes offers, and never removes a
+  bridge you made.
+- **What you see.** Each request is an item in **Attention** (and a banner in the Compute view):
+  who asks, for which agent, which bridge on which machine (for a new environment: image, GPUs,
+  idle stop), and the reason in the agent's own words. Its capability only lets the agent ask;
+  your approval is the second factor. Nothing happens before you approve, and exactly what the
+  item says happens after it. If the world changed meanwhile (the offer was withdrawn, the agent
+  is gone, the agent lost the capability), the request is marked stale and nothing is done.
+- **Slurm clusters.** On a machine whose containers run in Slurm jobs, an agent can ask to open a
+  unit; the item says how many private jobs the task may then submit. It cannot ask for a new
+  environment there: that is another shared job on the cluster, which you add yourself.
+- **Logins with a second factor.** When the machine needs a password or one-time code, the item
+  has a field for it. It goes to the gateway once, with your approval, and is not stored. Left
+  empty, the bridge is open and its Bridge menu asks for the code as usual.
+- **Answers.** The asking agent gets one message: done, rejected, failed (with the reason; nothing
+  is retried) or stale. Each agent has at most three requests waiting; a rejected request is not
+  shown again for an hour unless its reason changed.
+- **Closing** needs no approval. A new bridge offered to a running agent may need one restart of
+  its session before the agent sees it; the Bridge menu offers it.
 
 ## The Compute view
 

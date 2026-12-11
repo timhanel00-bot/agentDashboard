@@ -318,10 +318,11 @@ capability set, and every control request is written to an audit table.
 
 An agent can never grant a capability it does not hold, and `agents.configure` cannot be used on
 the caller itself. The exception is an orchestrator (a manager at level 0): it may grant any
-capability and create any role except another manager at level 0 (changed by the user,
-2026-12-06). It does not use the capabilities it lacks; the roles it creates do that work. It
-alone may also close bridges of agents in its scope (`bridges.close`). Offering and opening bridges
-stays with the user (7.2).
+capability but the user-granted ones (below), and create any role except another
+manager at level 0 (changed by the user, 2026-12-06). It does not use the capabilities it lacks;
+the roles it creates do that work. It and agents holding `bridges.spawn` may also close bridges of
+agents in their scope (`bridges.close`). Offering bridges stays with the user, and so does opening:
+an agent holding `bridges.spawn` only asks, and the user's approval opens (7.2).
 
 Every control operation that targets a node (configure, delete, start, stop, delegate, spawn
 into a group, group members, connect, disconnect) is bounded by the caller's scope (section 11.6), as
@@ -353,6 +354,18 @@ instructions and the "holds more than the caller" comparison all use it.
 |---|---|
 | `repos.manage` | for the repos of the caller's level and below: fetch from the forge, ask the host to publish a branch, drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Not part of the manager role. |
 
+| Capability added with agents' bridge requests (2026-12-11) | Allows |
+|---|---|
+| `bridges.spawn` | ask the host to open offered bridges for itself and agents in its scope, to add environments on machines whose bridges they are offered and to remove environments such requests made (`bridges.list`, `bridges.open`, `bridges.create`, `bridges.delete`); the user approves every request. Also `bridges.close`, without approval. User-granted; not part of any role. |
+
+**User-granted capabilities.** `bridges.spawn` is a capability that only the user switches on:
+`USER_GRANTED` in `capabilities/registry.py`. It is off by default, in the orchestrator preset
+too, and can be ticked on any agent in its settings. No agent hands it out, not even one that holds
+it or the orchestrator, and no agent spawns a preset that carries it. `may_hand_out` is that rule,
+used by `check_grant` (`agents.configure`, `tasks.spawn`). A preset may carry it, since the user
+writes presets and creates agents from them. An agent lacking it is told that only the user grants
+it.
+
 ### 6.2 Presets
 
 A preset is a directory `presets/<id>/` with `preset.yml` (name, description, icon, colour,
@@ -372,6 +385,7 @@ User presets in `~/.config/agentDashboard/presets/` override built-ins by id.
 | `ci-fix` | none | Distilled from `gitlabFix.prompt.md`: reads failed CI jobs, fixes root causes, push gated. |
 | `benchmark` | none | Runs and compares benchmarks, reports revision, command, device and numbers. |
 | `reporter` | `network.read`, `attention.manage`, `transcripts.read`, `tasks.observe` | Wake timer on. Summarises blockers that need the user, and keeps the Tasks board current: notes milestones, raises work started without the board, describes items that lack a text (skill `task-board`, 11.16). |
+| `bridge-operator` | `network.read`, `bridges.spawn` | "Bridge operator": takes compute requests from the agents in its scope, checks the need, asks the host for the smallest bridge or environment, closes and removes what is no longer used. Only the user creates one (`bridges.spawn`). |
 | `worker` | none | Generic coding agent. |
 
 Preset instructions keep the hard rules of the originals: no merge, no push to protected
@@ -504,7 +518,8 @@ example gateway configs: `docs/compute-bridge.md`.
   host: venv in `<state>/compute-gateway`, configuration through computeMCP's own bootstrap,
   user service `agentdash-compute-gateway`. `POST /api/bridges` adds a bridge to a host without
   a scheduler through computeMCP's add-target code (free name, image, GPU access; several per host),
-  `DELETE /api/bridges/{id}` removes one everywhere. All are the user's steps; agents have no operation for them.
+  `DELETE /api/bridges/{id}` removes one everywhere. All are the user's steps; agents holding
+  `bridges.spawn` can only ask for environments, and the user approves each request (below).
 - **SSH hosts.** `POST /api/bridge/ssh-hosts` reads the `Host` names of the user's SSH
   configuration, only when asked. A host typed by hand is a fixed set of checked fields, never
   free options (`ProxyCommand` and `Match exec` run commands, `RemoteForward` opens ports). It
@@ -522,9 +537,54 @@ example gateway configs: `docs/compute-bridge.md`.
   `GET /api/bridges/{id}/scopes` is the whole tree, `GET /api/bridge/scope?scope=` one scope,
   `PUT /api/bridges/{id}/offer` changes one. Display names are in `bridge_names`; the id is fixed.
 - **Opening is always the user's own act, per agent** (decided by the user, 2026-12-10). Offers,
-  new tasks, copies and agents never open a bridge. What is no longer offered is closed
+  new tasks, copies and agents never open a bridge. Approving an agent's request (below) is that
+  act. What is no longer offered is closed
   (`reconcile`); a change of scope or a move that would do that answers 409 `needs_confirm` until
   it is confirmed (`confirm`, `close_bridges`).
+- **Requests of agents** (`bridges.spawn`, 2026-12-11; `bridge/requests.py`, table
+  `bridge_requests`, operations in `bridge/operations.py`). The capability is the first factor,
+  the user's approval the second. `bridges.open {agent, target, reason}` asks for a bridge that is
+  offered to the agent (the caller or one passing `check_target`); agents never change offers.
+  `bridges.create {machine, name, image?, gpus?, idle_stop?, for_agent, reason}` asks for an
+  environment on a machine the gateway knows and on which a bridge is offered to `for_agent`; the
+  fields are checked by `NewEnvironment`, as the user's own route does, and nothing else is taken.
+  On approval the host adds it, offers it at `node:<for_agent>` only and opens it there.
+  `bridges.delete {target, reason}` only for an environment such a request made (`bridge_made`),
+  for an agent in the caller's reach; bridges the user made are never removed by agents.
+  `bridges.list` shows what the caller may ask for. Each request raises an attention item of kind
+  `bridge` that says all of it, with the reason in the agent's words.
+  - Nothing happens before the approval, and exactly what was shown after it. On approval the host
+    checks again (the requester still holds the capability and reaches the agent, agent and bridge
+    exist, still offered, machine still known, the environment does not exist yet, no more tasks
+    have a bridge open that would be removed) and marks the request `stale` with the reason
+    instead of acting on a changed world.
+  - A request is taken (`approved`) before it is carried out, so two clicks act once; one that was
+    being carried out when the dashboard stopped is marked `failed` at startup, never repeated.
+  - A target with a second factor: the approval form has the password-type field and passes the
+    value once to the factor path (`submit_factor`); it is stored nowhere. Left empty, the login
+    blocker of the Bridge menu takes over.
+  - The new environment is offered with the registry directly, not through `set_offer`, which could
+    also set projects up: a project without the client kit fails the opening with the reason
+    ("open it once in the Bridge menu").
+  - Slurm machines (containers in Slurm jobs): `bridges.create` is refused there, since a new
+    unit is another shared job on the cluster's account, the user's to set up. `bridges.open`
+    works; the request shows the private jobs the task may then submit (the machine's limit), and
+    a limit changed before the approval makes it stale.
+  - Budget: 3 pending requests per requester; the same pending request is returned instead of a
+    second one. After a rejection the same request (action, unit, agent, environment) is refused
+    for an hour unless its reason differs.
+  - The requester gets one `[bridges]` message with the outcome (done, rejected, failed, stale);
+    the attention item is resolved. Gateway failures are reported, not retried. Closing
+    (`bridges.close`) needs no approval: it is the safe direction.
+  - API: `GET /api/bridge/requests?project=`, `POST /api/bridge/requests/{id}/approve` `{factor?}`,
+    `POST /api/bridge/requests/{id}/reject`; event `bridges.requests` `{project, id}`.
+  - Agents cannot approve their own requests: no control operation (`anet ctl`, the only way an
+    agent talks to the host) decides a request; the HTTP API listens on loopback only and checks
+    `Host` and `Origin` (`security.py`); a terok container reaches the host's loopback only through
+    a Shield grant (9.5), and the dashboard grants none for its own port: the mounted relay socket
+    leads to the gateway's port and nothing else. A program on the host itself, outside the
+    containers, can call the API like every other route of it (no login, SECURITY.md).
+  - Not in backups: requests are about the gateway on this host at one moment.
 - One gateway **client per (agent, target)**, named `agentdash-<agent>-<target>-<8 hex>`, with
   exactly that target in its ACL (multi-job Slurm targets: `job_limits = {target: 1}`). The
   dashboard makes the token, keeps it in `<state>/compute-clients.json` (0600) and gives it to the
@@ -551,7 +611,8 @@ example gateway configs: `docs/compute-bridge.md`.
   sessions through `--mcp-config`. `TerokRuntime.mcp_servers_of` is the seam; a gateway
   outage never fails a session start. A bridge offered after the session started needs one restart
   (`needs_restart`); the panel offers it. The instructions explain that closed bridges refuse calls
-  and that only the user opens them.
+  and that only the user opens them; holders of `bridges.spawn` also learn how to ask, that each
+  request waits for the user, to ask for the smallest thing and to close bridges when done.
 - **The way out of the container** is a Unix socket in the mounted kit (`bridge/relay.py`), which the
   dashboard connects to the gateway's port; `bin/mcp-server.py` offers it to computeMCP as a port
   on the container's own loopback. terok 0.9 writes the `localhost:<port>` Shield grant into the
