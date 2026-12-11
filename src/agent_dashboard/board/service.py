@@ -1,4 +1,4 @@
-"""The ``board`` service: task items, their lifecycle and their views (PLAN.md 11.16).
+"""The ``board`` service: task items, their lifecycle and their views (PLAN.md 11.17).
 
 An item starts in To do, is assigned to a project (a group is created for it, or an existing
 group adopted), gets agents and starts: every member is started and the brief goes to the lead,
@@ -38,7 +38,7 @@ from agent_dashboard.board.models import (
     WarningCode,
 )
 from agent_dashboard.board.tokens import TokenEstimate
-from agent_dashboard.capabilities.registry import ControlError
+from agent_dashboard.capabilities.registry import ControlError, reaches_scope
 from agent_dashboard.domain.graph import LIVE_STATES, AgentNode, GroupNode, Position
 from agent_dashboard.domain.ranks import TIER_NAMES, rank
 from agent_dashboard.events import Event, now_iso
@@ -256,7 +256,7 @@ class BoardService:
             ids = {m.id for m in members}
             leading = lead if lead is not None and lead.id in ids else None
             leading = leading or brief.pick_lead(members, item.lead_pin)
-            if leading is not None and not leading.options.reaches_scope:
+            if leading is not None and not reaches_scope(leading):
                 found.append("no_lead")
         if item.max_agents is not None and len(members) > item.max_agents:
             found.append("over_limit")

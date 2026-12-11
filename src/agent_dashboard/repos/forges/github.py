@@ -2,7 +2,8 @@
 
 Token: ``AGENT_DASHBOARD_GITHUB_TOKEN``, ``GH_TOKEN`` or ``GITHUB_TOKEN``, else what the GitHub
 CLI on this machine holds (``gh auth token --hostname <host>``). Read access to the repository
-and its Actions is enough.
+and its Actions is enough for CI; pull requests need write access to them. With an account set
+(``Repo.forge_account``) the CLI's token of that account comes first.
 
 Current runs: of a pull request, the newest run per workflow for its head commit; of a branch,
 the newest run per workflow for the newest commit that has runs. A job log download answers
@@ -17,7 +18,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
 from agent_dashboard.repos.forges.base import (
@@ -29,6 +30,7 @@ from agent_dashboard.repos.forges.base import (
     job_record,
     write_log,
 )
+from agent_dashboard.repos.models import ChangeState
 
 TOKEN_ENV = ("AGENT_DASHBOARD_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 FAILED = {"failure", "timed_out", "startup_failure"}
@@ -38,28 +40,34 @@ class GitHub(Forge):
     kind = "github"
     change_mark = "#"
 
-    def __init__(self, host: str) -> None:
-        super().__init__(host)
+    def __init__(self, host: str, account: str | None = None) -> None:
+        super().__init__(host, account)
         self._http: Http | None = None
 
+    def _cli_token(self, *more: str) -> str:
+        gh = shutil.which("gh")
+        if not gh:
+            return ""
+        try:
+            result = subprocess.run(  # noqa: S603 - fixed argument list
+                [gh, "auth", "token", "--hostname", self.host, *more],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        return result.stdout.strip() if result.returncode == 0 else ""
+
     def token(self) -> str:
+        if self.account and (token := self._cli_token("--user", self.account)):
+            return token
         for name in TOKEN_ENV:
             if os.environ.get(name):
                 return os.environ[name].strip()
-        gh = shutil.which("gh")
-        if gh:
-            try:
-                result = subprocess.run(  # noqa: S603 - fixed argument list
-                    [gh, "auth", "token", "--hostname", self.host],
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                    check=False,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                result = None
-            if result is not None and result.returncode == 0 and result.stdout.strip():
-                return result.stdout.strip()
+        if token := self._cli_token():
+            return token
         raise CiError(
             f"no GitHub token on the host for {self.host}; the user runs `gh auth login` or sets "
             "GH_TOKEN for the dashboard"
@@ -219,3 +227,77 @@ class GitHub(Forge):
                     entry["errors"].append(str(exc))
         except CiError as exc:
             entry["errors"].append(str(exc))
+
+    # ------------------------------------------------------------------ writing
+
+    def login(self) -> str:
+        return self.http.get("user")[0]["login"]
+
+    def branch_sha(self, project: str, branch: str) -> str:
+        data, _ = self.http.get(f"repos/{project}/branches/{quote(branch, safe='')}")
+        return data["commit"]["sha"]
+
+    def read_change(self, project: str, number: int) -> ChangeState:
+        pull, _ = self.http.get(f"repos/{project}/pulls/{number}")
+        return ChangeState(
+            number=number,
+            title=pull["title"],
+            # GitHub keeps the line ends of its web editor.
+            body=(pull.get("body") or "").replace("\r\n", "\n"),
+            state="merged" if pull.get("merged") else pull["state"],
+            draft=bool(pull.get("draft")),
+            author=(pull.get("user") or {}).get("login") or "",
+            source=(pull["head"].get("label") or pull["head"]["ref"]),
+            target=pull["base"]["ref"],
+            sha=pull["head"]["sha"],
+            web_url=pull.get("html_url") or "",
+        )
+
+    def open_change(
+        self, project: str, own: str, source: str, target: str, title: str, body: str, draft: bool
+    ) -> tuple[int, str]:
+        head = source if own.lower() == project.lower() else f"{own.split('/')[0]}:{source}"
+        pull = self.http.send(
+            "POST",
+            f"repos/{project}/pulls",
+            {"head": head, "base": target, "title": title, "body": body, "draft": draft},
+        )
+        return pull["number"], pull["html_url"]
+
+    def edit_change(
+        self, project: str, number: int, title: str | None, body: str | None, target: str | None
+    ) -> str:
+        fields = {"title": title, "body": body, "base": target}
+        sent = {k: v for k, v in fields.items() if v is not None}
+        return self.http.send("PATCH", f"repos/{project}/pulls/{number}", sent)["html_url"]
+
+    def comment(self, project: str, number: int, body: str) -> str:
+        path = f"repos/{project}/issues/{number}/comments"
+        return self.http.send("POST", path, {"body": body})["html_url"]
+
+    def approve(self, project: str, number: int, sha: str, body: str) -> str:
+        review = {"event": "APPROVE", "commit_id": sha, "body": body}
+        return self.http.send("POST", f"repos/{project}/pulls/{number}/reviews", review)["html_url"]
+
+    def automerge(self, project: str, number: int, sha: str, method: str) -> str:
+        pull, _ = self.http.get(f"repos/{project}/pulls/{number}")
+        url = (
+            "https://api.github.com/graphql"
+            if self.host == "github.com"
+            else f"https://{self.host}/api/graphql"
+        )
+        query = (
+            "mutation($pull: ID!, $method: PullRequestMergeMethod!, $sha: GitObjectID!) {"
+            " enablePullRequestAutoMerge(input: {pullRequestId: $pull, mergeMethod: $method,"
+            " expectedHeadOid: $sha}) { clientMutationId } }"
+        )
+        variables = {"pull": pull["node_id"], "method": method.upper(), "sha": sha}
+        answer = self.http.send("POST", url, {"query": query, "variables": variables})
+        if errors := (answer or {}).get("errors"):
+            raise CiError("GitHub refused: " + "; ".join(str(e.get("message")) for e in errors))
+        return pull["html_url"]
+
+    def merge(self, project: str, number: int, sha: str, method: str) -> str:
+        path = f"repos/{project}/pulls/{number}/merge"
+        self.http.send("PUT", path, {"merge_method": method, "sha": sha})
+        return ""

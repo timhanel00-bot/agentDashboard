@@ -124,7 +124,7 @@ def test_history_is_pruned(tmp_path, extra):
 
 
 async def test_inherited_skills_show_one_source_and_duplicates_are_cleaned(services):
-    """A base or preset skill also in the agent's own list shows one source, and the own copy
+    """A base skill also in the agent's own list shows one source, and the own copy
     is removed at startup (older data)."""
     skills = services.get("skills")
     skills.store.update("network-messaging", {"SKILL.md": skill_md("network-messaging")})
@@ -142,7 +142,7 @@ async def test_inherited_skills_show_one_source_and_duplicates_are_cleaned(servi
 def test_assigning_an_inherited_skill_does_not_duplicate_it(client):
     services = client.app.state.services
     node = client.post("/api/presets/orchestrator/instantiate", json={"name": "o"}).json()
-    assert node["skills"] == []  # preset skills stay on the preset
+    assert node["skills"] == []  # its only preset skill is a base skill
     r = client.patch(f"/api/nodes/{node['id']}", json={"skills": ["network-messaging"]})
     assert r.status_code == 200 and r.json()["skills"] == []
     effective = services.get("skills").effective(node["id"])

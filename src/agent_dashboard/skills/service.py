@@ -22,6 +22,7 @@ import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from agent_dashboard.capabilities.registry import reaches_scope
 from agent_dashboard.config import PROJECT_ROOT
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.events import Event
@@ -60,6 +61,9 @@ def project_scope(project_id: str) -> str:
 
 
 def role_skills(agent: AgentNode) -> tuple[list[str], str] | None:
+    """The skills of its role; one that only holds ``messages.scope`` gets those on reach."""
+    if agent.options.role == "plain" and reaches_scope(agent):
+        return ROLE_SKILLS["coordinator"][0], "messages.scope"
     return ROLE_SKILLS.get(agent.options.role)
 
 
@@ -100,15 +104,6 @@ class SkillService:
 
     # ------------------------------------------------------------------ effective skills
 
-    def _preset_skills(self, preset_id: str | None) -> tuple[str, list[str]] | None:
-        if not preset_id:
-            return None
-        try:
-            preset = self.services.get("presets").find(preset_id)
-        except LookupError:
-            return None
-        return (preset.name, list(preset.skills)) if preset else None
-
     def effective_for(self, state: GraphState, node_id: str) -> list[EffectiveSkill]:
         node = state.node(node_id)
         order: list[str] = []
@@ -136,24 +131,18 @@ class SkillService:
             SkillSource(kind="shared", id="shared", name="every project"),
         )
         if isinstance(node, AgentNode):
-            preset = self._preset_skills(node.preset)
-            if preset:
-                add(preset[1], SkillSource(kind="preset", id=node.preset or "", name=preset[0]))
             role = role_skills(node)
             if role:
                 add(role[0], SkillSource(kind="role", id=node.options.role, name=role[1]))
             add(BASE_SKILLS, SkillSource(kind="network", id="network", name="every agent"))
         # One source per origin the user cannot change per agent: a base skill is "every
-        # agent" only, and a preset skill the agent also lists shows the preset only (older
-        # data, or a duplicate assignment; the inspector does not offer either).
+        # agent" only, a role skill the role only.
         for name in order:
             kinds = {src.kind for src in sources[name]}
             if "network" in kinds:
                 sources[name] = [src for src in sources[name] if src.kind == "network"]
             elif "role" in kinds:
                 sources[name] = [src for src in sources[name] if src.kind == "role"]
-            elif "preset" in kinds:
-                sources[name] = [src for src in sources[name] if src.kind != "agent"]
         result = []
         for name in order:
             try:
@@ -199,16 +188,14 @@ class SkillService:
             return project_id
 
     def drop_inherited_duplicates(self) -> list[str]:
-        """Remove from agents' own lists the skills they get anyway (base skills and their
-        preset's skills); returns the ids changed. Run at startup to clean older data."""
+        """Remove from agents' own lists the base skills they get anyway; returns the ids
+        changed. Run at startup to clean older data."""
         state = self.services.graph.load()
         fixes: dict[str, list[str]] = {}
         for node in state.nodes.values():
             if not isinstance(node, AgentNode) or not node.skills:
                 continue
-            preset = self._preset_skills(node.preset)
-            inherited = set(BASE_SKILLS) | set(preset[1] if preset else [])
-            kept = [n for n in node.skills if n not in inherited]
+            kept = [n for n in node.skills if n not in BASE_SKILLS]
             if kept != node.skills:
                 fixes[node.id] = kept
         for agent_id, kept in fixes.items():
@@ -361,7 +348,8 @@ class SkillService:
         if data.get("kind") == "agent":
             options = data.get("options") or {}
             role = (bool(options.get("manager")), bool(options.get("coordinator")))
-            key += (data.get("preset"), bool(data.get("runtime_ref")), role)
+            reach = "messages.scope" in (data.get("capabilities") or ())
+            key += (bool(data.get("runtime_ref")), role, reach)
         if self._node_keys.get(node_id) == key:
             return
         known = node_id in self._node_keys

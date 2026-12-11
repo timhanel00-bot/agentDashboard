@@ -30,10 +30,12 @@ from agent_dashboard.domain.graph import AgentNode, GroupNode
 from agent_dashboard.events import now_iso
 from agent_dashboard.graph.core import GraphError, GraphState, NotFound
 from agent_dashboard.repos import git
+from agent_dashboard.repos.changes import RepoChanges
 from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
     Branch,
     Branches,
+    ChangeRequest,
     PublishCommit,
     PublishRequest,
     Repo,
@@ -82,6 +84,7 @@ class RepoService:
         self._locks: dict[str, asyncio.Lock] = {}
         self._tasks: set[asyncio.Task] = set()
         self.shares = RepoShares(self)
+        self.changes = RepoChanges(self)
 
     # ------------------------------------------------------------------ storage
 
@@ -208,7 +211,6 @@ class RepoService:
             url=url,
             default_branch=default,
             level=body.level,
-            publish=body.publish,
             protected=protected,
             status="cloning",
         )
@@ -230,8 +232,6 @@ class RepoService:
         if "level" in given:
             self._check_level(repo.project_id, patch.level)
             fields["level"] = patch.level
-        if patch.publish is not None:
-            fields["publish"] = patch.publish
         if patch.protected is not None:
             fields["protected"] = self._check_protected(patch.protected)
         if "local_path" in given:
@@ -252,6 +252,11 @@ class RepoService:
                     fields["ci_project"] = check_project(patch.ci_project)
                 except CiError as exc:
                     raise GraphError(str(exc)) from None
+        if "forge_account" in given:
+            account = (patch.forge_account or "").strip()
+            if account and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", account):
+                raise GraphError(f"invalid account {account!r}")
+            fields["forge_account"] = account or None
         async with self.lock(repo_id):
             repo = self._update(repo_id, **fields)
             if "default_branch" in fields and repo.status == "ready":
@@ -266,6 +271,7 @@ class RepoService:
             for req in self.requests(repo.project_id, limit=100000):
                 if req.repo_id == repo_id and req.status == "pending":
                     self._resolve_attention(req)
+            self.changes.drop_repo(repo_id)
             with self.store.tx():
                 self.store.execute("DELETE FROM repos WHERE id=?", [repo_id])
                 self.store.execute("DELETE FROM repo_requests WHERE repo=?", [repo_id])
@@ -276,6 +282,7 @@ class RepoService:
 
     def remove_project(self, project_id: str) -> None:
         for repo in self.list(project_id):
+            self.changes.drop_repo(repo.id)
             with self.store.tx():
                 self.store.execute("DELETE FROM repos WHERE id=?", [repo.id])
                 self.store.execute("DELETE FROM repo_requests WHERE repo=?", [repo.id])
@@ -283,6 +290,7 @@ class RepoService:
 
     async def resume(self) -> None:
         """At startup: clones an earlier run left half done start again."""
+        self.changes.resume()
         for repo in self.list():
             if repo.status == "cloning":
                 self.spawn(self._clone(repo.id, protect_default=not repo.protected))
@@ -530,10 +538,6 @@ class RepoService:
             sha=sha,
         )
 
-    def needs_approval(self, repo: Repo, req: PublishRequest) -> bool:
-        protected = any(fnmatch.fnmatchcase(req.target, glob) for glob in repo.protected)
-        return repo.publish == "ask" or protected or req.force
-
     async def publish_as_user(
         self, repo_id: str, branch: str, target: str | None, force: bool
     ) -> PublishRequest:
@@ -658,7 +662,7 @@ class RepoService:
         except LookupError:
             return None
 
-    def _resolve_attention(self, req: PublishRequest) -> None:
+    def _resolve_attention(self, req: PublishRequest | ChangeRequest) -> None:
         attention = self._attention()
         if attention is not None and req.attention:
             try:
@@ -675,7 +679,7 @@ class RepoService:
         except Exception as exc:  # noqa: BLE001 - a note must never fail the operation
             log.info("repos note to %s not delivered: %s", agent_id, exc)
 
-    def _tell_requester(self, req: PublishRequest, repo: Repo, text: str) -> None:
+    def _tell_requester(self, req: PublishRequest | ChangeRequest, repo: Repo, text: str) -> None:
         if req.requested_by:
             self.tell(req.requested_by, repo.project_id, text)
 
@@ -858,16 +862,15 @@ class RepoService:
         force: bool,
         reason: str,
     ) -> PublishRequest:
+        """Every publish an agent asks for waits for the user; no setting skips that."""
         req = await self._prepare(repo, branch, target, force, agent.id)
         req.reason = reason
-        if not self.needs_approval(repo, req):
-            self._save_request(req, repo.project_id, insert=True)
-            return await self._execute(repo, req)
-        why = "forced" if force else "protected branch" if repo.publish == "auto" else "policy ask"
+        protected = any(fnmatch.fnmatchcase(req.target, glob) for glob in repo.protected)
+        marks = [m for m, on in (("protected branch", protected), ("forced", force)) if on]
         subjects = "; ".join(c.subject for c in req.commits[:5]) or "no new commits"
         summary = (
             f"{agent.name} asks to publish {branch_name(req.source)} to {repo.name}:{req.target}"
-            f" ({why}); {len(req.commits)}"
+            f"{f' ({", ".join(marks)})' if marks else ''}; {len(req.commits)}"
             f"{'+' if len(req.commits) >= MAX_COMMITS else ''} commit(s): {subjects}"
             + (f". Reason: {reason}" if reason else "")
             + f" [request {req.id}]"

@@ -83,7 +83,61 @@ export function SchemaFields({
   );
 }
 
-function emptyDraft(defaults: Record<string, unknown>): AgentDraft {
+export interface DraftProps {
+  draft: AgentDraft;
+  update: (patch: Partial<AgentDraft>) => void;
+}
+
+export function RuntimeFields({ draft, update }: DraftProps) {
+  const runtimes = useDashboard((s) => s.runtimes);
+  const projectRuntime = useDashboard((s) => s.projects.find((p) => p.id === (draft.project ?? s.projectId))?.effective_runtime);
+  const runtime = useMemo(() => runtimes.find((r) => r.name === draft.runtime), [runtimes, draft.runtime]);
+  return (
+    <details className="ad-advanced">
+      <summary>Advanced: runtime</summary>
+      <Field
+        label="Runtime"
+        hint={runtime ? runtime.detail || (runtime.isolated ? 'isolated' : 'not isolated') : "The project's runtime, set in the project settings"}
+      >
+        {(id) => (
+          <Select
+            id={id}
+            value={draft.runtime ?? ''}
+            onChange={(e) => update({ runtime: e.target.value || null, runtime_options: {} })}
+            options={[
+              { value: '', label: `As the project (${projectRuntime ?? 'default'})` },
+              ...runtimes.map((r) => ({
+                value: r.name,
+                label: r.available ? r.label : `${r.label} (unavailable)`,
+              })),
+            ]}
+          />
+        )}
+      </Field>
+      {runtime && (
+        <SchemaFields
+          schema={runtime.options_schema}
+          value={(draft.runtime_options ?? {}) as Record<string, unknown>}
+          onChange={(runtime_options) => update({ runtime_options })}
+        />
+      )}
+    </details>
+  );
+}
+
+export function ModelFields({ draft, update }: DraftProps) {
+  return (
+    <ModelPicker
+      value={{ agent_cli: draft.agent_cli ?? 'claude', model: draft.model ?? null, effort: draft.effort ?? null }}
+      onChange={(choice) => update({
+        ...choice,
+        ...(choice.agent_cli === CLAUDE_API && { runtime: 'terok', runtime_options: {} }),
+      })}
+    />
+  );
+}
+
+export function emptyDraft(defaults: Record<string, unknown>): AgentDraft {
   // runtime null: the project's runtime (PLAN.md 11.3); another kind only under "Advanced".
   // The dialog may create an agent in another project than the one shown (Tasks board).
   const { projectId, projects } = useDashboard.getState();
@@ -98,18 +152,15 @@ function emptyDraft(defaults: Record<string, unknown>): AgentDraft {
 }
 
 export function CreateAgentDialog() {
-  const runtimes = useDashboard((s) => s.runtimes);
   const defaults = useDashboard((s) => s.createAgent.defaults);
   const close = useDashboard((s) => s.closeCreateAgent);
   const onCreated = useDashboard((s) => s.createAgent.onCreated);
   const select = useDashboard((s) => s.select);
   const sections = useRegistry(createAgentSections);
   const [draft, setDraft] = useState<AgentDraft>(() => emptyDraft(defaults));
-  const projectRuntime = useDashboard((s) => s.projects.find((p) => p.id === (draft.project ?? s.projectId))?.effective_runtime);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const update = (patch: Partial<AgentDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const runtime = useMemo(() => runtimes.find((r) => r.name === draft.runtime), [runtimes, draft.runtime]);
 
   const submit = async () => {
     const problem =
@@ -150,42 +201,8 @@ export function CreateAgentDialog() {
             <TextInput id={id} autoFocus value={draft.name} onChange={(e) => update({ name: e.target.value })} />
           )}
         </Field>
-        <details className="ad-advanced">
-          <summary>Advanced: runtime</summary>
-          <Field
-            label="Runtime"
-            hint={runtime ? runtime.detail || (runtime.isolated ? 'isolated' : 'not isolated') : "The project's runtime, set in the project settings"}
-          >
-            {(id) => (
-              <Select
-                id={id}
-                value={draft.runtime ?? ''}
-                onChange={(e) => update({ runtime: e.target.value || null, runtime_options: {} })}
-                options={[
-                  { value: '', label: `As the project (${projectRuntime ?? 'default'})` },
-                  ...runtimes.map((r) => ({
-                    value: r.name,
-                    label: r.available ? r.label : `${r.label} (unavailable)`,
-                  })),
-                ]}
-              />
-            )}
-          </Field>
-          {runtime && (
-            <SchemaFields
-              schema={runtime.options_schema}
-              value={(draft.runtime_options ?? {}) as Record<string, unknown>}
-              onChange={(runtime_options) => update({ runtime_options })}
-            />
-          )}
-        </details>
-        <ModelPicker
-          value={{ agent_cli: draft.agent_cli ?? 'claude', model: draft.model ?? null, effort: draft.effort ?? null }}
-          onChange={(choice) => update({
-            ...choice,
-            ...(choice.agent_cli === CLAUDE_API && { runtime: 'terok', runtime_options: {} }),
-          })}
-        />
+        <RuntimeFields draft={draft} update={update} />
+        <ModelFields draft={draft} update={update} />
         <Field label="Role instructions">
           {(id) => (
             <TextArea

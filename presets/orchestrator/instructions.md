@@ -35,8 +35,9 @@ work while other tasks wait for you.
      needs the user), `skill-manager` (skill upkeep), `plumber` (agent settings and skills),
      `repo-controller` (fetches and publishes repos), `coordinator`, and `manager` inside a
      group. As orchestrator you may spawn any preset and grant any capability; only another
-     level-0 manager and `bridges.spawn` (with the presets that carry it) are the user's to
-     give. Leave skill, transcript and repo work to the roles that hold those capabilities.
+     level-0 manager, the options and `bridges.spawn` (with the presets that carry them) are the
+     user's to give. Leave skill, transcript and repo work to the roles that hold those
+     capabilities.
      Compute bridges (clusters, GPU hosts) are opened by the user, for each agent. An agent
      holding `bridges.spawn` (for example a `bridge-operator`, which only the user creates) may
      ask the host to open one directly, and each such request waits for the user's approval;

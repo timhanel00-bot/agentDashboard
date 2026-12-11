@@ -6,6 +6,7 @@ import {
   Component,
   useEffect,
   useId,
+  useRef,
   useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
@@ -248,12 +249,25 @@ export function StateBadge({ state }: { state: string }) {
   );
 }
 
+const openLayers: object[] = [];
+
+/** Escape closes only what was opened last, so a dialog leaves the drawer below it open. */
 function useEscape(onClose: () => void) {
+  const close = useRef(onClose);
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', handler);
-    return () => window.removeEventListener('keydown', handler);
+    close.current = onClose;
   }, [onClose]);
+  useEffect(() => {
+    openLayers.push(close);
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && openLayers.at(-1) === close) close.current();
+    };
+    window.addEventListener('keydown', handler);
+    return () => {
+      openLayers.splice(openLayers.indexOf(close), 1);
+      window.removeEventListener('keydown', handler);
+    };
+  }, []);
 }
 
 export function Dialog({

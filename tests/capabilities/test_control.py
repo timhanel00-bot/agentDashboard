@@ -229,11 +229,9 @@ async def test_spawn_into_a_group_extends_the_channel_that_enters_it(services):
     assert state.recipients_from(channel.id, caller.id) >= {result["agent"]}
 
 
-async def test_ci_fix_spawns_only_workers(services):
-    caller = add_agent(
-        services, "ci", capabilities=["tasks.spawn", "channels.manage", "repos.manage"]
-    )
-    services.graph.mutate(lambda s: setattr(s.nodes[caller.id], "preset", "ci-fix"))
+async def test_spawns_limits_what_an_agent_creates_whatever_its_preset(services):
+    caller = services.get("presets").instantiate("ci-fix")
+    assert caller.options.spawns == ["worker"]
     control = services.get("control")
     with pytest.raises(ControlDenied, match="only these presets: worker"):
         await control.handle(caller.id, "tasks.spawn", {"preset": "ci-fix", "start": False})
@@ -241,6 +239,36 @@ async def test_ci_fix_spawns_only_workers(services):
         caller.id, "tasks.spawn", {"preset": "worker", "name": "fixer", "start": False}
     )
     assert result["preset"] == "worker" and result["channel"]
+
+    # The limit is a setting of the agent: turned into something else, it is gone.
+    def lift(state):
+        state.nodes[caller.id].options.spawns = None
+
+    services.graph.mutate(lift)
+    await control.handle(
+        caller.id, "tasks.spawn", {"preset": "worker", "name": "second", "start": False}
+    )
+    plain = add_agent(services, "plain", capabilities=["tasks.spawn"], preset="ci-fix")
+    await control.handle(plain.id, "tasks.spawn", {"preset": "reviewer", "start": False})
+
+
+async def test_configure_rank_and_spawns_never_above_the_caller(services):
+    control = services.get("control")
+    limited = add_agent(
+        services, "limited", capabilities=["agents.configure"], options={"spawns": ["worker"]}
+    )
+    target = add_agent(services, "target")
+
+    async def configure(**options):
+        await control.handle(
+            limited.id, "agents.configure", {"node": target.id, "options": options}
+        )
+        return services.graph.get_agent(target.id).options
+
+    assert (await configure(rank="mid", spawns=["worker"])).rank == "mid"
+    for options in ({"spawns": ["reviewer"]}, {"spawns_any": True}):
+        with pytest.raises(ControlDenied, match="cannot let another agent create more"):
+            await configure(**options)
 
 
 async def test_configure_options_and_group_skills(services):

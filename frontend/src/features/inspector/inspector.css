@@ -16,8 +16,18 @@
   flex-direction: column;
   gap: 6px;
 }
-.ad-settings__needs {
-  padding-left: var(--space-5);
+.ad-capgroup > summary {
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.ad-capgroup > summary .ad-muted {
+  font-size: var(--font-size-xs);
+}
+.ad-capgroup > .ad-settings__caps {
+  margin: var(--space-1) 0 var(--space-1) var(--space-4, 16px);
+}
+.ad-settings__option {
+  margin-left: var(--space-5, 22px);
 }
 .ad-settings__cap {
   display: inline-flex;

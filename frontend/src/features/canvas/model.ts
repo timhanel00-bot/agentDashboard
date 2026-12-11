@@ -90,6 +90,7 @@ export function focusScope(nodes: Record<string, GraphNode>, expanded: ReadonlyS
 export interface PresetLook {
   icon?: string | null;
   colour?: string | null;
+  logo?: string | null;
   name?: string;
 }
 
@@ -302,6 +303,11 @@ export interface ChannelEdgeData extends Record<string, unknown> {
   /** Names of the edge's `a` (source) and `b` (target) ends, for the direction text. */
   fromName: string;
   toName: string;
+  /** Messages that went over a drawn edge, and its colour (heat.ts). */
+  messages?: number;
+  heat?: string;
+  /** Line width in px that goes with `heat`. */
+  width?: number;
 }
 
 export type ChannelFlowEdge = FlowEdge<ChannelEdgeData, 'channel'>;

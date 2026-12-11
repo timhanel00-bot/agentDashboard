@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { onEvent, useDashboard } from '../../app/store';
-import type { PublishBody, PublishRequest, Repo, RepoCreate, RepoPatch, RepoShareCreate } from './types';
+import type { ChangeRequest, PublishBody, PublishRequest, Repo, RepoCreate, RepoPatch, RepoShareCreate } from './types';
 
 const repo = (id: string) => ({ params: { path: { repo_id: id } } });
 const request = (id: string) => ({ params: { path: { request_id: id } } });
@@ -21,6 +21,9 @@ export const reposApi = {
     unwrap(api.DELETE('/api/repos/shares/{share_id}', { params: { path: { share_id: shareId } } })),
   requests: (project: string) => unwrap(api.GET('/api/repos/requests', { params: { query: { project } } })),
   approve: (id: string) => unwrap(api.POST('/api/repos/requests/{request_id}/approve', request(id))),
+  changes: (project: string) => unwrap(api.GET('/api/repos/changes', { params: { query: { project } } })),
+  approveChange: (id: string) => unwrap(api.POST('/api/repos/changes/{request_id}/approve', request(id))),
+  rejectChange: (id: string) => unwrap(api.POST('/api/repos/changes/{request_id}/reject', request(id))),
   reject: (id: string) => unwrap(api.POST('/api/repos/requests/{request_id}/reject', request(id))),
 };
 
@@ -28,6 +31,7 @@ interface ReposState {
   project: string | null;
   repos: Repo[];
   requests: PublishRequest[];
+  changes: ChangeRequest[];
   loaded: boolean;
   error: unknown;
   /** Bumped on every load, so open branch lists reload too. */
@@ -39,19 +43,24 @@ export const useRepos = create<ReposState>((set) => ({
   project: null,
   repos: [],
   requests: [],
+  changes: [],
   loaded: false,
   error: null,
   version: 0,
   async load() {
     const project = useDashboard.getState().projectId;
     if (!project) {
-      set({ project: null, repos: [], requests: [], loaded: true, error: null });
+      set({ project: null, repos: [], requests: [], changes: [], loaded: true, error: null });
       return;
     }
     try {
-      const [repos, requests] = await Promise.all([reposApi.list(project), reposApi.requests(project)]);
+      const [repos, requests, changes] = await Promise.all([
+        reposApi.list(project),
+        reposApi.requests(project),
+        reposApi.changes(project),
+      ]);
       if (useDashboard.getState().projectId !== project) return; // switched meanwhile
-      set((s) => ({ project, repos, requests, loaded: true, error: null, version: s.version + 1 }));
+      set((s) => ({ project, repos, requests, changes, loaded: true, error: null, version: s.version + 1 }));
     } catch (error) {
       set({ loaded: true, error });
     }

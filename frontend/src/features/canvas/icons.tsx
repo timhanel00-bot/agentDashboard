@@ -1,7 +1,8 @@
 /**
  * Preset icons by lucide name. A curated map instead of lucide's full icon index keeps the bundle
- * small; names outside the map fall back to a robot.
+ * small; names outside the map fall back to a robot. A preset's logo takes the icon's place.
  */
+import { useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -117,8 +118,22 @@ export function iconFor(name?: string | null, preset?: string | null): LucideIco
   return (name && ICONS[normalise(name)]) || (preset && BY_PRESET[preset]) || Bot;
 }
 
-export function PresetIcon({ name, preset, size = 16 }: { name?: string | null; preset?: string | null; size?: number }) {
+export function PresetIcon({
+  name,
+  preset,
+  logo,
+  size = 16,
+}: {
+  name?: string | null;
+  preset?: string | null;
+  logo?: string | null;
+  size?: number;
+}) {
+  const [broken, setBroken] = useState<string | null>(null);
   const Icon = iconFor(name, preset);
+  // Only ever an <img>: there a logo's scripts do not run and it loads nothing else.
+  if (logo && logo !== broken)
+    return <img className="ad-logo" src={logo} alt="" draggable={false} onError={() => setBroken(logo)} />;
   return <Icon size={size} strokeWidth={1.75} aria-hidden />;
 }
 

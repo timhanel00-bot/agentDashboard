@@ -3,5 +3,6 @@ description: Keeps a team in step by messaging every agent in its scope, channel
 icon: workflow
 colour: cyan
 order: 14
+rank: mid
 coordinator: true
 skills: [network-messaging]

@@ -70,7 +70,11 @@ async def get_network(services: ServicesDep, project: str | None = None) -> Netw
     """The network of one project (default: the first). Cross-project channels that reach
     into it list their other end under ``foreign``."""
     project_id = services.projects.resolve(project)
-    return services.graph.network(project_id, services.projects.names())
+    network = services.graph.network(project_id, services.projects.names())
+    messaging = services.extras.get("messaging")
+    if messaging is not None:
+        network.traffic = messaging.traffic.counts(project_id)
+    return network
 
 
 @router.get("/api/nodes/{node_id}", response_model=Node)
@@ -153,7 +157,7 @@ async def patch_node(node_id: str, body: NodePatch, services: ServicesDep) -> An
     if "skills" in changes and isinstance(node, AgentNode):
         skills = services.extras.get("skills")
         if skills is not None and node.id in skills.drop_inherited_duplicates():
-            node = services.graph.get_node(node_id)  # a base or preset skill is never "own"
+            node = services.graph.get_node(node_id)  # a base skill is never "own"
     return node
 
 

@@ -439,7 +439,7 @@ async def test_broadcast_reaches_exactly_the_scope(services, kind):
     router = services.get("messaging")
     want = BROADCAST_REACH[kind]
     if want is None:
-        with pytest.raises(Refused, match="coordinators and managers"):
+        with pytest.raises(Refused, match="messages.scope"):
             router.broadcast(caller.id, "hello all")
         return
     message = router.broadcast(caller.id, "hello all")
@@ -573,3 +573,33 @@ async def test_managers_and_coordinators_restart_agents_in_scope(services):
     with pytest.raises(ControlDenied, match="managers and coordinators"):
         await control.handle(plain.id, "tasks.restart", {"agent": "x"})
     assert OPERATIONS["tasks.restart"].available is not None
+
+
+async def test_messages_scope_gives_a_plain_agent_the_reach_and_nothing_else(services):
+    n = build(services, "plain")
+    caller = services.graph.update_agent(n["C"].id, capabilities=["messages.scope"])
+    router, control = services.get("messaging"), services.get("control")
+    message = router.broadcast(caller.id, "hello all")
+    assert set(message.recipients) == {n[name].id for name in BROADCAST_REACH["coordinator"]}
+    assert {s["name"] for s in router.state_document(caller, services.graph.load())["scope"]}
+    names = {e.name: e.sources[0].name for e in services.get("skills").effective(caller.id)}
+    assert names["network-broadcast"] == names["network-coordination"] == "messages.scope"
+    # Restarting and making coordinators stay with the roles.
+    with pytest.raises(ControlDenied, match="managers and coordinators"):
+        await control.handle(caller.id, "tasks.restart", {"agent": n["W"].id})
+    services.graph.update_agent(caller.id, capabilities=["messages.scope", "agents.configure"])
+    with pytest.raises(ControlDenied, match="coordinator"):
+        await control.handle(
+            caller.id, "agents.configure", {"node": n["S"].id, "options": {"coordinator": True}}
+        )
+
+
+async def test_messages_scope_is_passed_on_only_by_who_holds_it(services):
+    n = build(services, "plain")
+    grant = {"node": n["S"].id, "capabilities": ["messages.scope"]}
+    services.graph.update_agent(n["C"].id, capabilities=["agents.configure"])
+    with pytest.raises(ControlDenied, match="messages.scope"):
+        await services.get("control").handle(n["C"].id, "agents.configure", grant)
+    services.graph.update_agent(n["C"].id, options=AgentOptions(manager=True))
+    await services.get("control").handle(n["C"].id, "agents.configure", grant)
+    assert services.graph.get_agent(n["S"].id).capabilities == ["messages.scope"]

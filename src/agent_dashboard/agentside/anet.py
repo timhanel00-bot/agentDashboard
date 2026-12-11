@@ -32,7 +32,7 @@ examples:
   anet send A "tests pass on main"    message everybody on channel A
   anet send reviewer "please review"  message one peer (on a channel you share)
   anet send user "I need the API key" message the user
-  anet broadcast "main is frozen"     coordinators and managers: everyone in your scope
+  anet broadcast "main is frozen"     with messages.scope: everyone in your scope
   anet send A --text-file notes.md    the message text from a file (or - for stdin)
   anet send bob "see log" --file out.log --file plot.png   attach files
   anet inbox --unread                 list unread messages
@@ -293,7 +293,7 @@ def cmd_peers(box: str, args: argparse.Namespace) -> int:
                 )
             )
     print("The user is always reachable: anet send user <text>")
-    if role in ("coordinator", "manager"):
+    if "scope" in state:
         scope = ", ".join("{} ({})".format(n["name"], n["kind"]) for n in state.get("scope", []))
         print("Your scope (anet send <name> reaches any of them): " + (scope or "nothing"))
     caps = state.get("capabilities") or []
@@ -794,6 +794,50 @@ def cmd_repo_ci(box: str, args: argparse.Namespace) -> int:
     return EXIT_ERROR if result.get("errors") else EXIT_OK
 
 
+def cmd_repo_pr(box: str, args: argparse.Namespace) -> int:
+    action = args.pr_command
+    params: dict = {"repo": args.repo}
+    if getattr(args, "body_file", None):
+        if args.body is not None:
+            raise Fail("give --body or --body-file, not both", EXIT_USAGE)
+        try:
+            if args.body_file == "-":
+                args.body = sys.stdin.read()
+            else:
+                with open(args.body_file, encoding="utf-8") as handle:
+                    args.body = handle.read()
+        except (OSError, ValueError) as exc:
+            raise Fail(f"cannot read {args.body_file}: {exc}") from None
+    for name in ("number", "branch", "target", "title", "body", "draft", "method", "reason"):
+        value = getattr(args, name, None)
+        if value is not None and value is not False:
+            params[name] = value
+    result = control(box, f"repos.pr_{action}", params, args.timeout)
+    if action != "show":
+        print(
+            "{}: {} in {} as {} (request {})".format(
+                result.get("result"),
+                action,
+                result.get("project"),
+                result.get("account"),
+                result.get("request"),
+            )  # fmt: skip
+        )
+        print("the decision reaches you as a [repos] message")
+        return EXIT_OK
+    change = result.get("change")
+    if not change:
+        numbers = ", ".join(str(n) for n in result.get("open") or [])
+        print("{}: open {}".format(result.get("project"), numbers or "none"))
+        return EXIT_OK
+    draft = " (draft)" if change.get("draft") else ""
+    print("{} {}{}: {}".format(change["number"], change["state"], draft, change["title"]))
+    print("{} -> {} at {}".format(change["source"], change["target"], change["sha"][:12]))
+    print("by {}  {}".format(change.get("author"), change.get("web_url")))
+    print("\n" + (change.get("body") or "(no description)"))
+    return EXIT_OK
+
+
 def cmd_repo_drop(box: str, args: argparse.Namespace) -> int:
     result = control(box, "repos.drop", {"repo": args.repo, "branch": args.branch}, args.timeout)
     print("dropped " + str(result.get("dropped")))
@@ -942,7 +986,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add(
         "broadcast",
-        "coordinators and managers: one message to every agent in your scope",
+        "with messages.scope (coordinators, managers): one message to every agent in your scope",
         cmd_broadcast,
     )
     p.add_argument("text", nargs="*", help="the message (quote it)")
@@ -972,8 +1016,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = add(
         "open",
-        "coordinators and managers: open (or reopen) a channel to an agent or group in your "
-        "scope for up to 30 minutes",
+        "with messages.scope (coordinators, managers): open (or reopen) a "
+        "channel to an agent or group in your scope for up to 30 minutes",
         cmd_open,
     )
     p.add_argument("node", help="agent or group name or id")
@@ -984,13 +1028,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="how long it stays open, 1 to 30 (default 30); reopening restarts the time",
     )
 
-    p = add("close", "coordinators and managers: close a channel you opened", cmd_close)
+    p = add("close", "close a channel you opened", cmd_close)
     p.add_argument("channel", help="channel name or id")
 
     repo = sub.add_parser(
         "repo",
-        help="repos of your level: list, submit; with repos.manage also fetch, publish, drop, "
-        "share, unshare, bundle",
+        help="repos of your level: list, submit; with repos.manage also fetch, ci, pr show, drop, "
+        "share, unshare, bundle; with its options publish and pr open, edit, comment, ...",
         description="Repos the dashboard mirrors for your level (read-only bare repos you clone "
         "from). Hand work in with `submit` inside your clone.",
     )
@@ -1016,7 +1060,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = add_repo("fetch", "repos.manage: fetch the repo from its forge", cmd_repo_fetch)
     p.add_argument("repo", help="repo name")
     p = add_repo(
-        "publish", "repos.manage: push a branch of the mirror to the forge", cmd_repo_publish
+        "publish", "repos.publish: push a branch of the mirror to the forge", cmd_repo_publish
     )
     p.add_argument("repo", help="repo name")
     p.add_argument("branch", help="branch of the mirror, e.g. agents/bob/fix or main")
@@ -1050,6 +1094,44 @@ def build_parser() -> argparse.ArgumentParser:
         help="another project on the repo's host (default: the repo's CI project, which the "
         "user sets for a fork)",
     )
+    pr = repo_sub.add_parser(
+        "pr",
+        aliases=["mr"],
+        help="pull requests (GitHub) and merge requests (GitLab); every write waits for the user",
+        description="Pull requests (GitHub) and merge requests (GitLab). Every write waits for "
+        "the user, who sees exactly what would be sent.",
+    )
+    pr_sub = pr.add_subparsers(dest="pr_command", metavar="<pr command>", required=True)
+    for name, help_text in (
+        ("show", "repos.manage: read one, or list the open ones"),
+        ("open", "repos.pr: open one from a published branch"),
+        ("edit", "repos.pr: change title, text or target"),
+        ("comment", "repos.comment: post a comment"),
+        ("approve", "repos.approve: approve it in the user's name"),
+        ("automerge", "repos.automerge: merge once the checks pass"),
+        ("merge", "repos.merge: merge it"),
+    ):
+        p = pr_sub.add_parser(name, help=help_text, description=help_text)
+        p.set_defaults(fn=cmd_repo_pr)
+        p.add_argument("--timeout", type=float, default=120.0, help="seconds to wait")
+        p.add_argument("repo", help="repo name")
+        if name == "open":
+            p.add_argument("branch", help="branch on the forge (publish it first)")
+            p.add_argument("--draft", action="store_true", help="open as a draft")
+        elif name == "show":
+            p.add_argument("number", type=int, nargs="?", help="default: list the open ones")
+        else:
+            p.add_argument("number", type=int)
+        if name in ("open", "edit"):
+            p.add_argument("--title", required=name == "open")
+            p.add_argument("--to", dest="target", metavar="TARGET", help="target branch")
+        if name in ("open", "edit", "comment", "approve"):
+            p.add_argument("--body", help="text, Markdown")
+            p.add_argument("--body-file", metavar="FILE", help="read it from FILE ('-': stdin)")
+        if name in ("automerge", "merge"):
+            p.add_argument("--method", choices=("merge", "squash", "rebase"))
+        if name != "show":
+            p.add_argument("--reason", help="why, shown to the user")
     p = add_repo("drop", "repos.manage: delete an agents/<slug>/<branch> ref", cmd_repo_drop)
     p.add_argument("repo", help="repo name")
     p.add_argument("branch", help="agents/<slug>/<branch>")

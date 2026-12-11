@@ -43,6 +43,7 @@ import { isShareDrag, openShareDrop, scopeTarget } from '../sharing/drop';
 import { useCanvas } from './canvasStore';
 import { besideOriginals, clearCut, copyNodes, cutNodes, cutSet, pasteClip, useClipboard } from './clipboard';
 import { edgeTypes } from './edges';
+import { heatColour, heatWidth, hottest, ramp } from './heat';
 import { toStored, type Size } from './layout';
 import {
   breadcrumbs,
@@ -208,7 +209,19 @@ function FlowCanvas() {
     () => subagentScene(layout, nodes, subagents, showFinished),
     [layout, nodes, subagents, showFinished],
   );
-  const allEdges = useMemo(() => [...flowEdges, ...subScene.edges], [flowEdges, subScene.edges]);
+  // Every message may change the scale, and with it the colour of every drawn edge.
+  const traffic = useDashboard((s) => s.traffic);
+  const maxMessages = useMemo(() => hottest(allGraphEdges, channels, traffic), [allGraphEdges, channels, traffic]);
+  const heatedEdges = useMemo(
+    () =>
+      flowEdges.map((e) => {
+        if (!e.data || e.data.channel?.kind === 'dynamic') return e;
+        const messages = traffic[e.id] ?? 0;
+        return { ...e, data: { ...e.data, messages, heat: heatColour(messages, maxMessages, theme), width: heatWidth(messages, maxMessages) } };
+      }),
+    [flowEdges, traffic, maxMessages, theme],
+  );
+  const allEdges = useMemo(() => [...heatedEdges, ...subScene.edges], [heatedEdges, subScene.edges]);
   // Cut nodes (PLAN 11.12) stay where they are, dimmed, until pasted.
   const clip = useClipboard((s) => s.clip);
   const projectId = useDashboard((s) => s.projectId);
@@ -600,7 +613,17 @@ function FlowCanvas() {
         <Panel position="top-left">
           <Breadcrumbs />
         </Panel>
-        <Panel position="top-right">
+        <Panel position="top-right" className="ad-canvas__tools">
+          {allGraphEdges.length > 0 && (
+            <div
+              className="ad-heat"
+              title="Messages sent over each edge: the stronger and thicker the line, the more. Thin grey: none yet. Dynamic channels keep their own colour. Click an edge for its number."
+            >
+              <span className="ad-heat__none" aria-hidden /> 0
+              <span className="ad-heat__bar" style={{ background: ramp(theme) }} aria-hidden />
+              <span data-testid="heat-range">1–{maxMessages} messages</span>
+            </div>
+          )}
           <button type="button" className="ad-canvas__tool" onClick={() => void rf.fitView(FIT)} title="Fit view">
             <LayoutGrid size={14} /> Fit
           </button>

@@ -11,8 +11,8 @@ Authority rules, enforced here and in the control service:
 * An agent never grants what it does not hold: ``agents.configure`` may only add capabilities
   the caller can use, and ``tasks.spawn`` refuses presets that carry more. An orchestrator (a
   manager at level 0) is exempt: it may hand out, and target agents holding, any capability
-  but the user-granted ones (``bridges.spawn``), which only the user switches on
-  (``may_hand_out``).
+  but the options and the user-granted ones (``bridges.spawn``), which only the user switches
+  on (``may_hand_out``).
   The same holds for the roles: only a coordinator or manager may switch the coordinator
   option on, and only a manager may make a manager, and then only below its own level (so
   never at level 0).
@@ -38,6 +38,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_dashboard.capabilities.registry import (
     CAPABILITIES,
+    OPTION_OF,
     USER_GRANTED,
     ControlDenied,
     ControlError,
@@ -52,6 +53,7 @@ from agent_dashboard.domain.graph import (
     GroupNode,
     Position,
 )
+from agent_dashboard.domain.ranks import RANKS, rank
 from agent_dashboard.graph.core import GraphState
 from agent_dashboard.runtime import RuntimeFailure
 from agent_dashboard.skills.store import SOFT_LIMIT_WORDS
@@ -252,7 +254,7 @@ def check_roles(
     ``level`` is the hierarchy level of the agent that would get the role.
     """
     caller = call.caller
-    if coordinator and not caller.options.reaches_scope:
+    if coordinator and caller.options.role == "plain":
         raise ControlDenied(
             f"{what} would make a coordinator, which you are not; only a coordinator, a manager "
             "or the user may do that"
@@ -418,7 +420,8 @@ def check_grant(caller: AgentNode, capabilities: set[str], what: str) -> None:
     refused = sorted(c for c in capabilities if not may_hand_out(caller, c))
     if not refused:
         return
-    user = [c for c in refused if c in USER_GRANTED]
+    orchestrator = is_orchestrator(caller)
+    user = [c for c in refused if c in USER_GRANTED or (orchestrator and c in OPTION_OF)]
     if user:
         raise ControlDenied(
             f"{what} would switch on {', '.join(user)}, which only the user does, in the "
@@ -443,12 +446,12 @@ async def tasks_spawn(call: Call, args: SpawnArgs) -> dict[str, Any]:
         ids = ", ".join(p.id for p in presets.all())
         raise ControlError(f"unknown preset {args.preset!r}; available: {ids}")
     check_grant(call.caller, set(preset.capabilities), f"preset {preset.id!r}")
-    own = presets.find(call.caller.preset) if call.caller.preset else None
-    if own is not None and own.spawns is not None and preset.id not in own.spawns:
-        allowed = ", ".join(own.spawns) or "none"
+    spawns = call.caller.options.spawns
+    if spawns is not None and preset.id not in spawns:
+        allowed = ", ".join(spawns) or "none"
         raise ControlDenied(
-            f"as a {own.name} agent you may create only these presets: {allowed}. Ask the "
-            "orchestrator or a manager for other agents."
+            f"you may create only these presets: {allowed}. Ask the orchestrator or a manager "
+            "for other agents."
         )
     skills_service = call.service("skills")
     for skill in args.skills:
@@ -469,14 +472,14 @@ async def tasks_spawn(call: Call, args: SpawnArgs) -> dict[str, Any]:
     check_roles(call, state, preset.coordinator, preset.manager, level, f"preset {preset.id!r}")
     board = call.services.extras.get("board")
     if board is not None:
-        board.check_spawn(parent)  # a task item's agent limit (PLAN.md 11.16)
+        board.check_spawn(parent)  # a task item's agent limit (PLAN.md 11.17)
     fanout = call.services.extras.get("fanout")
     fanout_note = (
         fanout.check(
             call.caller.id,
             f"tasks.spawn of a {preset.id} agent",
             spawn=True,
-            preset_spawns=own is not None and own.spawns is not None,
+            listed_spawns=spawns is not None,
         )
         if fanout is not None
         else None
@@ -617,7 +620,7 @@ class RestartArgs(Args):
 
 def restarts(agent: AgentNode) -> bool:
     """Managers and coordinators restart agents in their scope; so does a tasks.spawn holder."""
-    return agent.options.reaches_scope or "tasks.spawn" in effective_capabilities(agent)
+    return agent.options.role != "plain" or "tasks.spawn" in effective_capabilities(agent)
 
 
 @operation(
@@ -842,6 +845,13 @@ class OptionsPatch(Args):
     cross_project: bool | None = Field(
         None, description="level 0 only; you must have it yourself (PLAN.md 11.3)"
     )
+    rank: Literal["worker", "mid", "top"] | None = Field(
+        None, description="place in the chain of command, not above yours"
+    )
+    spawns: list[str] | None = Field(
+        None, max_length=64, description="the only presets it may create with tasks.spawn"
+    )
+    spawns_any: bool = Field(False, description="lift the spawns limit")
     autocompact_enabled: bool | None = None
     autocompact_threshold: float | None = Field(None, ge=0.3, le=0.95)
 
@@ -853,7 +863,7 @@ class ConfigureArgs(Args):
     skills: list[str] | None = Field(None, max_length=64, description="replaces the list")
     add_skills: list[str] | None = Field(None, max_length=64)
     remove_skills: list[str] | None = Field(None, max_length=64)
-    capabilities: list[str] | None = Field(None, max_length=16, description="replaces the set")
+    capabilities: list[str] | None = Field(None, max_length=64, description="replaces the set")
     options: OptionsPatch | None = None
     restart: bool = Field(False, description="restart a running agent so changes take effect")
 
@@ -936,6 +946,23 @@ async def agents_configure(call: Call, args: ConfigureArgs) -> dict[str, Any]:
                 raise ControlError("cross-project reach is for level 0 agents only")
         if patch.cross_project is not None:
             options.cross_project = patch.cross_project
+        if patch.rank is not None:
+            if RANKS[patch.rank] > rank(call.caller):
+                raise ControlDenied("you cannot rank an agent above yourself")
+            options.rank = patch.rank
+        if patch.spawns is not None or patch.spawns_any:
+            if patch.spawns is not None and patch.spawns_any:
+                raise ControlError("give either 'spawns' or 'spawns_any', not both")
+            own = call.caller.options.spawns
+            if own is not None and (patch.spawns is None or set(patch.spawns) - set(own)):
+                raise ControlDenied(
+                    f"you may create only {', '.join(own) or 'nothing'}, so you cannot let "
+                    "another agent create more"
+                )
+            unknown = [p for p in patch.spawns or [] if call.service("presets").find(p) is None]
+            if unknown:
+                raise ControlError(f"unknown presets {unknown}")
+            options.spawns = patch.spawns
         if patch.autocompact_enabled is not None or patch.autocompact_threshold is not None:
             options.autocompact = AutocompactOptions(
                 enabled=(

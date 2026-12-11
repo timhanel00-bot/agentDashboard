@@ -467,6 +467,11 @@
             ],
             "title": "Preset"
           },
+          "preset_applied": {
+            "default": false,
+            "title": "Preset Applied",
+            "type": "boolean"
+          },
           "project": {
             "default": "",
             "title": "Project",
@@ -556,6 +561,7 @@
           "parent",
           "position",
           "preset",
+          "preset_applied",
           "role_instructions",
           "runtime",
           "runtime_options",
@@ -596,6 +602,36 @@
             "title": "Manager",
             "type": "boolean"
           },
+          "rank": {
+            "anyOf": [
+              {
+                "enum": [
+                  "worker",
+                  "mid",
+                  "top"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "spawns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spawns"
+          },
           "wake_interval_s": {
             "default": 0,
             "title": "Wake Interval S",
@@ -630,6 +666,36 @@
             "title": "Manager",
             "type": "boolean"
           },
+          "rank": {
+            "anyOf": [
+              {
+                "enum": [
+                  "worker",
+                  "mid",
+                  "top"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "spawns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spawns"
+          },
           "wake_interval_s": {
             "default": 0,
             "title": "Wake Interval S",
@@ -647,7 +713,9 @@
           "autocompact",
           "coordinator",
           "manager",
-          "cross_project"
+          "cross_project",
+          "rank",
+          "spawns"
         ],
         "title": "AgentOptions",
         "type": "object"
@@ -962,6 +1030,8 @@
               "permission",
               "error",
               "publish",
+              "change",
+              "option",
               "fanout",
               "bridge"
             ],
@@ -2502,11 +2572,29 @@
             },
             "title": "Operations",
             "type": "array"
+          },
+          "option_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Of"
+          },
+          "user_granted": {
+            "default": false,
+            "title": "User Granted",
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "description",
+          "option_of",
+          "user_granted",
           "operations"
         ],
         "title": "CapabilityInfo",
@@ -2547,6 +2635,293 @@
           "source"
         ],
         "title": "CatalogueModel",
+        "type": "object"
+      },
+      "ChangeRequest": {
+        "description": "Something an agent asks to write on the forge; always decided by the user.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "open",
+              "edit",
+              "comment",
+              "approve",
+              "automerge",
+              "merge"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attention": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "draft": {
+            "default": false,
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "forge": {
+            "title": "Forge",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "merge",
+                  "squash",
+                  "rebase"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "repo_id": {
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "sha": {
+            "default": "",
+            "title": "Sha",
+            "type": "string"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
+          },
+          "source_project": {
+            "title": "Source Project",
+            "type": "string"
+          },
+          "status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "rejected",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "repo_id",
+          "requested_by",
+          "action",
+          "forge",
+          "account",
+          "project",
+          "source_project",
+          "number",
+          "source",
+          "target",
+          "title",
+          "body",
+          "draft",
+          "method",
+          "sha",
+          "before",
+          "reason",
+          "status",
+          "error",
+          "url",
+          "created_at",
+          "attention",
+          "decided_at"
+        ],
+        "title": "ChangeRequest",
+        "type": "object"
+      },
+      "ChangeState": {
+        "description": "A pull request (GitHub) or merge request (GitLab) as the forge shows it.",
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "body": {
+            "default": "",
+            "title": "Body",
+            "type": "string"
+          },
+          "draft": {
+            "default": false,
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "web_url": {
+            "default": "",
+            "title": "Web Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "title",
+          "body",
+          "state",
+          "draft",
+          "author",
+          "source",
+          "target",
+          "sha",
+          "web_url"
+        ],
+        "title": "ChangeState",
         "type": "object"
       },
       "Channel": {
@@ -5042,6 +5417,13 @@
             "default": "",
             "title": "Project",
             "type": "string"
+          },
+          "traffic": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Traffic",
+            "type": "object"
           }
         },
         "required": [
@@ -5051,7 +5433,8 @@
           "edges",
           "ports",
           "levels",
-          "foreign"
+          "foreign",
+          "traffic"
         ],
         "title": "Network",
         "type": "object"
@@ -5934,6 +6317,17 @@
             "title": "Instructions",
             "type": "string"
           },
+          "logo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
           "manager": {
             "title": "Manager",
             "type": "boolean"
@@ -5960,6 +6354,22 @@
           "overrides_builtin": {
             "title": "Overrides Builtin",
             "type": "boolean"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "enum": [
+                  "worker",
+                  "mid",
+                  "top"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
           },
           "role_capabilities": {
             "items": {
@@ -6048,15 +6458,186 @@
           "wake_prompt",
           "coordinator",
           "manager",
+          "rank",
           "spawns",
           "order",
           "source",
           "overrides_builtin",
           "instructions",
+          "logo",
           "role_capabilities",
           "role_skills"
         ],
         "title": "Preset",
+        "type": "object"
+      },
+      "PresetWrite": {
+        "additionalProperties": false,
+        "description": "A user preset as the dashboard saves it. Leave out ``agent_cli``, ``model`` and\n``effort`` to give new agents the project's.",
+        "properties": {
+          "agent_cli": {
+            "default": "claude",
+            "title": "Agent Cli",
+            "type": "string"
+          },
+          "bundles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Bundles",
+            "type": "array"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "colour": {
+            "default": "slate",
+            "title": "Colour",
+            "type": "string"
+          },
+          "coordinator": {
+            "default": false,
+            "title": "Coordinator",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effort"
+          },
+          "icon": {
+            "default": "bot",
+            "title": "Icon",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "title": "Instructions",
+            "type": "string"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "maxLength": 699054,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo"
+          },
+          "manager": {
+            "default": false,
+            "title": "Manager",
+            "type": "boolean"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "order": {
+            "default": 100,
+            "title": "Order",
+            "type": "integer"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "enum": [
+                  "worker",
+                  "mid",
+                  "top"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "runtime_options": {
+            "additionalProperties": true,
+            "title": "Runtime Options",
+            "type": "object"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skills",
+            "type": "array"
+          },
+          "spawns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spawns"
+          },
+          "wake_interval_s": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Wake Interval S",
+            "type": "integer"
+          },
+          "wake_prompt": {
+            "default": "",
+            "title": "Wake Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "PresetWrite",
         "type": "object"
       },
       "ProjectBridgeRequest": {
@@ -6660,6 +7241,17 @@
             ],
             "title": "Error"
           },
+          "forge_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Account"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -6712,15 +7304,6 @@
             "title": "Protected",
             "type": "array"
           },
-          "publish": {
-            "default": "ask",
-            "enum": [
-              "ask",
-              "auto"
-            ],
-            "title": "Publish",
-            "type": "string"
-          },
           "shares": {
             "items": {
               "$ref": "#/components/schemas/RepoShare"
@@ -6750,13 +7333,13 @@
           "url",
           "default_branch",
           "level",
-          "publish",
           "protected",
           "status",
           "error",
           "last_fetch_at",
           "local_path",
           "ci_project",
+          "forge_account",
           "shares"
         ],
         "title": "Repo",
@@ -6816,15 +7399,6 @@
             ],
             "title": "Protected"
           },
-          "publish": {
-            "default": "ask",
-            "enum": [
-              "ask",
-              "auto"
-            ],
-            "title": "Publish",
-            "type": "string"
-          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -6862,6 +7436,17 @@
             ],
             "title": "Default Branch"
           },
+          "forge_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Account"
+          },
           "level": {
             "anyOf": [
               {
@@ -6897,21 +7482,6 @@
               }
             ],
             "title": "Protected"
-          },
-          "publish": {
-            "anyOf": [
-              {
-                "enum": [
-                  "ask",
-                  "auto"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Publish"
           }
         },
         "title": "RepoPatch",
@@ -8616,7 +9186,6 @@
             "enum": [
               "agent",
               "group",
-              "preset",
               "role",
               "network",
               "project",
@@ -16249,6 +16818,46 @@
         "tags": [
           "presets"
         ]
+      },
+      "post": {
+        "description": "Save a user preset; its id is made from its name.",
+        "operationId": "create_preset_api_presets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Preset",
+        "tags": [
+          "presets"
+        ]
       }
     },
     "/api/presets/bootstrap": {
@@ -16302,6 +16911,39 @@
       }
     },
     "/api/presets/{preset_id}": {
+      "delete": {
+        "operationId": "delete_preset_api_presets__preset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Preset",
+        "tags": [
+          "presets"
+        ]
+      },
       "get": {
         "operationId": "get_preset_api_presets__preset_id__get",
         "parameters": [
@@ -16338,6 +16980,57 @@
           }
         },
         "summary": "Get Preset",
+        "tags": [
+          "presets"
+        ]
+      },
+      "put": {
+        "description": "Replace a user preset. Agents made from it before stay as they are.",
+        "operationId": "update_preset_api_presets__preset_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Preset",
         "tags": [
           "presets"
         ]
@@ -16390,6 +17083,41 @@
           }
         },
         "summary": "Instantiate Preset",
+        "tags": [
+          "presets"
+        ]
+      }
+    },
+    "/api/presets/{preset_id}/logo": {
+      "get": {
+        "operationId": "preset_logo_api_presets__preset_id__logo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preset Logo",
         "tags": [
           "presets"
         ]
@@ -16842,6 +17570,42 @@
         ]
       }
     },
+    "/api/projects/{project_id}/traffic": {
+      "delete": {
+        "description": "Set the message counts of the project's edges back to zero; no message is deleted.",
+        "operationId": "reset_traffic_api_projects__project_id__traffic_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Traffic",
+        "tags": [
+          "messages"
+        ]
+      }
+    },
     "/api/providers": {
       "get": {
         "operationId": "list_providers_api_providers_get",
@@ -16993,6 +17757,144 @@
           }
         },
         "summary": "Create Repo",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/repos/changes": {
+      "get": {
+        "description": "What agents asked to write on the forge beside pushes, newest first.",
+        "operationId": "list_change_requests_api_repos_changes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChangeRequest"
+                  },
+                  "title": "Response List Change Requests Api Repos Changes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Change Requests",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/repos/changes/{request_id}/approve": {
+      "post": {
+        "operationId": "approve_change_request_api_repos_changes__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Change Request",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/repos/changes/{request_id}/reject": {
+      "post": {
+        "operationId": "reject_change_request_api_repos_changes__request_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Change Request",
         "tags": [
           "repos"
         ]

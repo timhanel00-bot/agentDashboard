@@ -7,7 +7,7 @@ from agent_dashboard.repos.forges.github import GitHub
 
 def test_forge_by_host(monkeypatch):
     assert kind_of("github.com") == "github"
-    assert kind_of("codebase.helmholtz.cloud") == "gitlab"
+    assert kind_of("code.example.org") == "gitlab"
     monkeypatch.setenv("AGENT_DASHBOARD_GITHUB_HOSTS", "ghe.example.org")
     assert forge_for("ghe.example.org").change_mark == "#"
     assert forge_project("git@github.com:me/alpaka.git") == ("github.com", "me/alpaka")

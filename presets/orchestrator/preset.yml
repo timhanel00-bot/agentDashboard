@@ -3,6 +3,7 @@ description: Your main contact. Breaks requests into tasks, spawns or addresses 
 icon: network
 colour: violet
 order: 10
+rank: top
 # A manager at level 0 (PLAN.md 11.6): the role holds every capability.
 capabilities: [attention.manage]
 skills: [network-messaging]

@@ -307,6 +307,7 @@ capability set, and every control request is written to an audit table.
 | Capability | Allows |
 |---|---|
 | `network.read` | list nodes, groups, channels, agent states and attention items |
+| `messages.scope` | message every agent and group in its scope, channel or not (`send`, `open`, `broadcast`, 11.6); coordinators and managers hold it by their role |
 | `tasks.spawn` | create agents from presets and groups (`groups.create`, WP-M), start and stop agents, and delegate a prompt to them |
 | `channels.manage` | add and delete edges |
 | `agents.configure` | change another agent's options, instructions, skills and capabilities |
@@ -314,11 +315,11 @@ capability set, and every control request is written to an audit table.
 | `skills.write` | add and edit skills (each change is a recorded revision) |
 | `transcripts.read` | read other agents' transcripts and event logs |
 | `attention.manage` | list and resolve attention items |
-| `tasks.observe` | note task items and their progress on the Tasks board for the agents in its scope (`board.list`, `board.raise`, `board.describe`, `board.progress`, 11.16); works only together with `transcripts.read` |
+| `tasks.observe` | note task items and their progress on the Tasks board for the agents in its scope (`board.list`, `board.raise`, `board.describe`, `board.progress`, 11.17); works only together with `transcripts.read` |
 
 An agent can never grant a capability it does not hold, and `agents.configure` cannot be used on
 the caller itself. The exception is an orchestrator (a manager at level 0): it may grant any
-capability but the user-granted ones (below), and create any role except another
+capability but the options and the user-granted ones (below), and create any role except another
 manager at level 0 (changed by the user, 2026-12-06). It does not use the capabilities it lacks;
 the roles it creates do that work. It and agents holding `bridges.spawn` may also close bridges of
 agents in their scope (`bridges.close`). Offering bridges stays with the user, and so does opening:
@@ -341,8 +342,8 @@ requests are refused with a reason that names the role. `skills.write` is not am
 (changed by the user, 2026-12-05: an agent may be a coordinator and a skill manager); it edits
 the skill repository with history, so a coordinator granted it keeps it. Reading capabilities
 (`network.read`, `transcripts.read`, `skills.read`, `attention.manage`) still work. A manager
-holds `network.read`, `tasks.spawn`, `agents.configure`, `agents.delete` and `channels.manage`
-by its role, plus whatever its own list adds. `effective_capabilities` in
+holds `messages.scope`, `network.read`, `tasks.spawn`, `agents.configure`, `agents.delete` and
+`channels.manage` by its role, plus whatever its own list adds. `effective_capabilities` in
 `capabilities/registry.py` is this rule; the control check, `control.list`, `state.json`, the
 instructions and the "holds more than the caller" comparison all use it.
 
@@ -352,19 +353,32 @@ instructions and the "holds more than the caller" comparison all use it.
 
 | Capability added in WP-R | Allows |
 |---|---|
-| `repos.manage` | for the repos of the caller's level and below: fetch from the forge, ask the host to publish a branch, drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Not part of the manager role. |
+| `repos.manage` | for the repos of the caller's level and below: read from the forge (fetch, CI, pull and merge requests), drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Writes nothing on the forge. Not part of the manager role. |
+| `repos.publish`, `repos.pr`, `repos.comment`, `repos.approve`, `repos.automerge`, `repos.merge` | options of `repos.manage` (11.16) |
 
 | Capability added with agents' bridge requests (2026-12-11) | Allows |
 |---|---|
 | `bridges.spawn` | ask the host to open offered bridges for itself and agents in its scope, to add environments on machines whose bridges they are offered and to remove environments such requests made (`bridges.list`, `bridges.open`, `bridges.create`, `bridges.delete`); the user approves every request. Also `bridges.close`, without approval. User-granted; not part of any role. |
 
-**User-granted capabilities.** `bridges.spawn` is a capability that only the user switches on:
-`USER_GRANTED` in `capabilities/registry.py`. It is off by default, in the orchestrator preset
-too, and can be ticked on any agent in its settings. No agent hands it out, not even one that holds
-it or the orchestrator, and no agent spawns a preset that carries it. `may_hand_out` is that rule,
-used by `check_grant` (`agents.configure`, `tasks.spawn`). A preset may carry it, since the user
-writes presets and creates agents from them. An agent lacking it is told that only the user grants
-it.
+**Options.** An option (`OPTION_OF` in `capabilities/registry.py`) widens another capability,
+counts only together with it, and is off by default, in every preset too. Only the user switches
+one on: an agent passes on at most what it holds itself, the orchestrator included. The settings
+and the create dialog show capabilities in drop-downs (Network, Agents, Skills, Repositories;
+`attention.manage` stands alone), options indented below what they widen, for every agent; what a
+role grants or never uses is ticked or off there, and locked. When an agent uses an operation
+whose option is off, the host shows the user an attention item of kind `option` with a button
+that switches it on (`capabilities/options.py`), once: an item resolved without it is an answer.
+The agent gets a message when the option comes on.
+
+**User-granted capabilities.** `bridges.spawn` is a capability of its own (no base) that only the
+user switches on: `USER_GRANTED` in `capabilities/registry.py`. It is off by default, in the
+orchestrator preset too, and can be ticked on any agent (group "Compute" in the settings). No agent
+hands it out, not even one that holds it, and no agent spawns a preset that carries it.
+`may_hand_out` is the one rule for options and user-granted capabilities, used by `check_grant`
+(`agents.configure`, `tasks.spawn`). A preset may carry it, since the user writes presets; such a
+preset opens the create dialog instead of being created at once, as one with options does. An agent
+lacking it is told that only the user grants it; there is no attention item that offers it (the
+option flow asks only when the base is held, and here there is none).
 
 ### 6.2 Presets
 
@@ -372,6 +386,31 @@ A preset is a directory `presets/<id>/` with `preset.yml` (name, description, ic
 default runtime options, capabilities, skills, wake settings, `coordinator`, `manager`) and
 `instructions.md`. A user preset's `super_mode` is read as `coordinator`.
 User presets in `~/.config/agentDashboard/presets/` override built-ins by id.
+
+**User presets from the dashboard (2026-12-10).** "Add preset" in the palette opens the create
+dialog's fields (sections registered with `presets: true`), plus description, logo, role and
+skills, and saves them as a user preset for every project. "Copy description to role
+instructions" puts the description above what is written there. The pencil on a user preset, or
+"Edit" in the Roles view, changes or deletes it; built-ins are refused.
+- `POST /api/presets`, `PUT` and `DELETE /api/presets/{id}`, `GET /api/presets/{id}/logo`. The id
+  is made from the name once, avoiding every id in use, also those agents of a deleted preset
+  still carry. Unknown skills, capabilities and runtimes are refused. Files are written beside
+  their place and renamed.
+- It may hold options such as `repos.pr`, since the user writes it; `check_grant` still stops
+  agents from spawning it.
+- The logo (`logo.svg` or `logo.png`, at most 512 KiB, PNG at most 2048 pixels a side) replaces
+  the icon in the palette and on cards. It is untrusted: its content decides the type, SVGs with
+  entities are refused, the UI shows it only through `<img>`, and it is served with `nosniff` and
+  a sandboxing CSP, so a script in it never runs.
+
+**A preset is only a set of starting values (strict rule, user, 2026-12-10).** Tasks differ in
+nothing but their role description, skills and capabilities (with the options beside them), all
+of them editable on every agent, so any task can be turned into any other. Creating an agent
+copies the preset's values into it: instructions, skills, capabilities, role, `rank`, `spawns`
+and wake settings. No code looks at `AgentNode.preset` afterwards except for the look on the
+canvas. "Turn into" in an agent's settings fills the form with a preset's values. Agents stored
+before this rule get the values of their preset copied once (`PresetService.settle`,
+`AgentNode.preset_applied`), at startup and after restoring an older backup.
 
 | Preset | Capabilities | Notes |
 |---|---|---|
@@ -384,8 +423,8 @@ User presets in `~/.config/agentDashboard/presets/` override built-ins by id.
 | `reviewer` | none | Distilled from `terokReview.prompt.md`: reviews work of connected agents, sends concrete findings, never pushes without the user; sends passed work to a connected RepoController as a push request. |
 | `ci-fix` | none | Distilled from `gitlabFix.prompt.md`: reads failed CI jobs, fixes root causes, push gated. |
 | `benchmark` | none | Runs and compares benchmarks, reports revision, command, device and numbers. |
-| `reporter` | `network.read`, `attention.manage`, `transcripts.read`, `tasks.observe` | Wake timer on. Summarises blockers that need the user, and keeps the Tasks board current: notes milestones, raises work started without the board, describes items that lack a text (skill `task-board`, 11.16). |
-| `bridge-operator` | `network.read`, `bridges.spawn` | "Bridge operator": takes compute requests from the agents in its scope, checks the need, asks the host for the smallest bridge or environment, closes and removes what is no longer used. Only the user creates one (`bridges.spawn`). |
+| `reporter` | `network.read`, `attention.manage`, `transcripts.read`, `tasks.observe` | Wake timer on. Summarises blockers that need the user, and keeps the Tasks board current: notes milestones, raises work started without the board, describes items that lack a text (skill `task-board`, 11.17). |
+| `bridge-operator` | `network.read`, `bridges.spawn` | "Bridge operator": takes compute requests from the agents in its scope, checks the need, asks the host for the smallest bridge or environment, closes and removes what is no longer used. Rank mid. Only the user creates one (`bridges.spawn`). |
 | `worker` | none | Generic coding agent. |
 
 Preset instructions keep the hard rules of the originals: no merge, no push to protected
@@ -403,17 +442,16 @@ instructions, never print secrets.
 - The repository is seeded with the built-in skills in this project's `skills/` (at least
   `network-messaging`, which teaches `anet`). The UI can import skills from a host directory such
   as `~/skripts/skills`.
-- Effective skills of an agent: its own, plus those of every enclosing group, plus the preset's,
+- Effective skills of an agent: its own, plus those of every enclosing group,
   plus the role skill of a manager or coordinator (source "manager role" or "coordinator
   role", section 11.6), plus the base skills every agent gets (`network-messaging`, source
   "every agent").
 - One source per skill the user cannot change for one agent: a base skill shows only "every
-  agent", and a preset skill shows only its preset even if the agent's own list has it. The
-  inspector never offers a skill the node already has (it lists them as included, with their
-  source), never offers base skills, and has no per-agent removal of a base or preset skill
-  (decision: not offered; change the preset, or create the agent without it). Saving an
-  agent's skills drops base and preset skills from its own list, and the same clean-up runs at
-  startup for older data.
+  agent", a role skill only the role. The inspector never offers a skill the node already has
+  (it lists them as included, with their source), never offers base skills, and has no per-agent
+  removal of a base skill. Skills that came with a preset are the agent's own (6.2). Saving an
+  agent's skills drops base skills from its own list, and the same clean-up runs at startup for
+  older data.
 - Publishing (PLAN 7.1): the host publishes the repository into the shared folder's `skills/`
   (history excluded) whenever it changes, and keeps a per-agent view
   `<shared>/agents/<id>/skills/` of relative symlinks to the effective skills. The instructions
@@ -439,8 +477,8 @@ Decisions made in WP-D:
   runtime options; the caller cannot choose them. At most 64 agents via `tasks.spawn`.
 - Delegated prompts are enqueued with source `message` as
   `[delegated by <name> (<id>)] Reply on channel <C>.` followed by the prompt.
-- Instantiating a preset copies its `instructions.md` into `role_instructions` (editable per
-  agent). Preset skills stay on the preset and count as effective skills with source `preset`.
+- Instantiating a preset copies its `instructions.md` into `role_instructions` and its skills
+  into the agent's own list, both editable per agent (6.2).
   The control role section (capabilities and operations) and the skill index are instruction
   providers.
 - The orchestrator is created at startup when the network is empty, and by
@@ -697,7 +735,8 @@ as `{type, ts, data}`.
   `POST /api/agents/{id}/cancel`, `POST /api/agents/{id}/permission`,
   `POST /api/agents/{id}/compact`
 - Messages: `GET /api/messages` (filter by agent or channel), `POST /api/messages` (user sends)
-- Presets and skills: `GET /api/presets`, `GET/POST/PUT/DELETE /api/skills`,
+- Presets and skills: `GET/POST /api/presets`, `PUT/DELETE /api/presets/{id}`,
+  `GET/POST/PUT/DELETE /api/skills`,
   `GET /api/skills/{name}/history`, `POST /api/skills/{name}/revert`, `POST /api/skills/import`
 - Files: `GET /api/fs` (path picker), `GET/POST/DELETE /api/agents/{id}/embeds`,
   `POST /api/groups/{id}/embeds`
@@ -1247,7 +1286,9 @@ Added by the user after Phase 1. Two elevated kinds of node, both bounded by the
 - **Every control operation that targets a node is bounded by the caller's scope**, whatever
   capability allows it. The capabilities of section 6.1 say which kinds of operation an agent
   may request; the scope says where. `options.manager` implies `network.read`, `tasks.spawn`,
-  `agents.configure`, `agents.delete` and `channels.manage`.
+  `agents.configure`, `agents.delete` and `channels.manage`; both options imply `messages.scope`,
+  which any other agent can be given on its own: it brings the reach and the two skills about it,
+  not the rest of the role (restarting agents, making coordinators).
 - **Orchestrator** is a manager at level 0 with its own skills and instructions and
   `attention.manage`. **Manager** and **Coordinator** are new presets: a plain manager, meant
   to be placed inside a group to run it, and a plain coordinator. The plumber stays a
@@ -1278,7 +1319,7 @@ Decisions made in WP-M:
 
 - **Options.** `options.coordinator` and `options.manager` are two booleans; a manager is
   treated as a coordinator too (`AgentOptions.role` is `plain`, `coordinator` or `manager`,
-  `reaches_scope` is coordinator or manager). Stored `super_mode` values migrate to
+  `reaches_scope` in `capabilities/registry.py` asks for `messages.scope`). Stored `super_mode` values migrate to
   `coordinator` when read (a validator on `AgentOptions`, so nodes rewrite themselves at their
   next save). The API returns only `coordinator` and `manager` (both required in the generated
   TypeScript type); the read-only `super_mode` alias was removed once the canvas read the new
@@ -1590,8 +1631,8 @@ on the host as the user, with whatever access `git` on this machine already has 
 credential helpers). The dashboard stores no credential. Agents ask through `anet`.
 
 **Repo.** Fields: `id`, `project_id`, `name` (slug, unique in the project), `url`,
-`default_branch`, `level` (a group id, or null for the top level of the project), `publish`
-(`ask`, the default, or `auto`), `protected` (branch globs; default: the default branch),
+`default_branch`, `level` (a group id, or null for the top level of the project),
+`protected` (branch globs marked in a publish request; default: the default branch),
 `status` (`cloning`, `ready`, `error`), `error`, `last_fetch_at`. Only the user adds, removes
 and edits repos (HTTP API and UI); no `anet` command does.
 
@@ -1621,14 +1662,14 @@ the same agent overwrites it (a rebase is normal); another agent's ref is never 
 | `anet repo list` | nothing | repos visible to the caller: name, clone path, default branch, last fetch, agent branches |
 | `anet repo submit <repo> [<branch>]` | nothing | hands the branch in (above); prints the ref |
 | `anet repo fetch <repo>` | `repos.manage` | host fetches from the forge into the mirror |
-| `anet repo publish <repo> <branch> [--to <target>] [--force]` | `repos.manage` | asks the host to push a branch of the mirror to the forge; answers `published` or `waiting for the user` |
+| `anet repo publish <repo> <branch> [--to <target>] [--force]` | `repos.publish` | asks the host to push a branch of the mirror to the forge; answers `published` or `waiting for the user` |
 | `anet repo drop <repo> <branch>` | `repos.manage` | deletes an `agents/*` ref in the mirror |
 | `anet repo ci <repo> [--mr N \| --branch B] [--project P]` | `repos.manage` | host reads the failed jobs of the current CI runs with the user's token through the forge interface (`repos/forges/`: GitLab pipelines, GitHub Actions; `repos/ci.py` picks targets and writes the report) and puts `summary.json` and the logs into the caller's shared folder; without `--mr`/`--pr`/`--branch` the default branch and every open change (like `gitlabJobs`; on GitHub only the fork's own pull requests when reading an upstream); the project is `Repo.ci_project` (a fork's upstream, set by the user) or the URL's |
 
 **CI fix works through Workers (2026-12-07).** The `ci-fix` preset holds `repos.manage`,
-`tasks.spawn` and `channels.manage` and `spawns: [worker]`: a preset field (`PresetFile.spawns`,
-null means any) that limits which presets an agent made from it may create with `tasks.spawn`
-(checked against the caller's preset, `ControlDenied` otherwise). CI fix reads CI and finds the
+`tasks.spawn` and `channels.manage` and `spawns: [worker]`: the starting value of the agent's
+`options.spawns` (null means any), which limits the presets it may create with `tasks.spawn`
+(`ControlDenied` otherwise). CI fix reads CI and finds the
 causes, briefs one Worker per independent fix (logs folder, cause, rules, validation, hand-in),
 wires each Worker to the Reviewer with `channels.connect`, and hands the approved branches to the
 RepoController. It never publishes while it can reach one; a Reviewer connected to the
@@ -1641,11 +1682,11 @@ purpose. The `repo-controller` preset holds it.
 
 **Publishing rules (enforced on the host, not by instructions).**
 
-- `publish: ask` (default): every publish request from an agent becomes a pending request and
+- Every publish request from an agent becomes a pending request and
   an attention item. The user sees repo, source ref, target branch, the commit subjects (up to
-  20) and whether it is forced, and approves or rejects. `publish: auto`: a request is carried
-  out at once, unless the target matches `protected` or the request is forced: those always
-  ask.
+  20) whether it is forced and whether the target is protected, and approves or rejects. No setting
+  skips this (changed by the user, 2026-12-10: `publish: auto` let pushes out without asking,
+  which nobody saw from the capability).
 - A push goes only to the repo's own `url`. No tags, no deleting of remote branches.
 - `--force` means `--force-with-lease` against the commit the mirror last saw for the target.
   A plain push that is not a fast-forward fails with a message that says to fetch and rebase.
@@ -1664,8 +1705,8 @@ Hooks off (`core.hooksPath=/dev/null`), `protocol.ext.allow=never`, `protocol.fd
 | Method and path | Body | Answer |
 |---|---|---|
 | `GET /api/repos?project=<id>` | | `Repo[]` |
-| `POST /api/repos` | `{project_id, url, name?, default_branch?, level?, publish?, protected?}` | `Repo` with `status: cloning`; the clone runs in the background |
-| `PATCH /api/repos/{id}` | `{default_branch?, level?, publish?, protected?}` | `Repo` |
+| `POST /api/repos` | `{project_id, url, name?, default_branch?, level?, protected?}` | `Repo` with `status: cloning`; the clone runs in the background |
+| `PATCH /api/repos/{id}` | `{default_branch?, level?, protected?}` | `Repo` |
 | `DELETE /api/repos/{id}` | | 204; removes the mirror |
 | `GET /api/repos/{id}/branches` | | `{upstream: Branch[], agents: Branch[]}` |
 | `POST /api/repos/{id}/fetch` | | `Repo` |
@@ -1702,7 +1743,7 @@ above and the rules). The reviewer's instructions gain one line: when work passe
 RepoController is connected, send it the push request (repo, ref, target, verdict).
 
 **Dashboard.** A Repos view (repos of the project by level: add by URL, fetch, publish a
-branch, policy and protected branches, pending requests with Approve and Reject, last
+branch, protected branches, pending requests with Approve and Reject, last
 results), the same list as an inspector tab on agents that hold `repos.manage`, and Approve and
 Reject on the attention item of a publish request.
 
@@ -1796,8 +1837,7 @@ only at its own level" downwards, never upwards:
 - Control operations: `repos.list`, `repos.submit` (no capability), `repos.fetch`,
   `repos.publish`, `repos.drop`, `repos.share`, `repos.unshare`, `repos.bundle` (`repos.manage`).
 
-**Not in this package.** Opening pull or merge requests through a forge API (the push output
-carries the link), tags, submodules, more than one remote per repo, and using terok's own git
+**Not in this package.** Opening pull or merge requests (built later, 11.16), tags, submodules, more than one remote per repo, and using terok's own git
 gate (it holds exactly one repo per terok project; the mirror folder holds any number and is
 independent of the runtime).
 
@@ -1920,10 +1960,10 @@ channels should remain visible".
 Added by the user after measuring a day of dashboard use: most tokens are contexts re-read on
 every model call, so cost grows with context length × calls × agents. Four rules:
 
-- **Ranks** (`domain/ranks.py`): worker < mid-level < top-level < user, guessed from the role
-  options, the preset, the capabilities and, without a preset, the name. Top: managers, the
-  orchestrator, the plumber. Mid: coordinators, reviewer, RepoController, skill manager,
-  reporter. Everything else, CI fix included, is a worker.
+- **Ranks** (`domain/ranks.py`): worker < mid-level < top-level < user, the highest
+  tier given by `options.rank` (set in the settings or by the preset at creation), the role
+  options and the capabilities; without `options.rank` the name counts too. Managers are always
+  top, coordinators at least mid-level.
 - **Context cap**: every agent is compacted at a turn end once its reported context reaches
   the `autocompact_tokens` setting of its project (11.15; 200 000 by default), whatever its own auto-compaction settings say. The
   per-agent threshold still applies below that. Compaction stays at turn ends (section 5).
@@ -1934,7 +1974,7 @@ every model call, so cost grows with context length × calls × agents. Four rul
 - **Fan-out** (`sessions/fanout.py`), soft: subagents (Agent tool) and `tasks.spawn` need a
   request from the user or a higher rank, recognised by keywords (subagents, fan out, in
   parallel, spawn workers, split the work); a request holds for an hour. Top-level agents'
-  `tasks.spawn` and presets that list what they `spawns` (CI fix → Worker) are exempt. An
+  `tasks.spawn` and agents whose options list what they `spawns` (CI fix → Worker) are exempt. An
   unrequested fan-out raises an attention item of kind `fanout` (at most hourly per agent);
   `tasks.spawn` also returns a `fanout` note. Nothing is refused.
 - **Short messages**: every agent's instructions carry a "Token budget" section (dense
@@ -1968,7 +2008,49 @@ its provider. A preset that names any of the three keeps its own.
 - Containers are not part of a backup. An agent that still has one keeps it; otherwise its next
   start creates one and fills the workspace before the session opens.
 
-### 11.16 Tasks: the automatic mode (2026-12-11)
+**Edge colours by use (2026-12-10).** Each drawn edge is coloured by the messages that went over
+it: thin grey for none yet, then one orange that gets steadily stronger and a thicker line. One hue
+with lightness in one direction keeps its order with every colour blindness (tested with simulated
+colour vision), and the width says the same without colour. Clicking an edge shows its number;
+"Reset message counter" in the project settings (`DELETE /api/projects/{id}/traffic`) starts at 0
+again and deletes no message. The scale covers 1
+to 10 messages and grows with the busiest edge of the project. The host counts a message once on
+every edge of its shortest way from the sender to its recipients (`GraphState.edges_between`,
+`messaging/traffic.py`, table `edge_traffic`) and publishes `traffic` after each; the canvas then
+colours every edge of the project again (`canvas/heat.ts`). Dynamic channels, broadcasts without a
+channel and messages from or to the user do not count. Messages from before are counted once, at the
+first start. A deleted edge loses its count, and one drawn again starts grey.
+
+### 11.16 Pull and merge requests (2026-12-10)
+
+Agents with `repos.manage` and the matching option ask the host to write on the forge;
+`repos/changes.py` keeps the requests, `repos/forges/` sends them.
+
+| `anet` command | Needs | Does |
+|---|---|---|
+| `anet repo pr show <repo> [N]` | `repos.manage` | reads one, or lists the open ones |
+| `anet repo pr open <repo> <branch> --title T [--to B] [--body-file F] [--draft]` | `repos.pr` | opens one from a published branch |
+| `anet repo pr edit <repo> N [--title T] [--body-file F] [--to B]` | `repos.pr` | changes title, text or target |
+| `anet repo pr comment <repo> N --body-file F` | `repos.comment` | |
+| `anet repo pr approve <repo> N [--body T]` | `repos.approve` | |
+| `anet repo pr automerge <repo> N [--method M]` | `repos.automerge` | merges once checks pass, at once if they have |
+| `anet repo pr merge <repo> N [--method M]` | `repos.merge` | |
+
+- **Every write waits for the user**, like every push: an attention item
+  of kind `change` shows account, project, branches and the full text (for an edit, the old one
+  too). Nothing is sent before, and exactly that is sent after.
+- The request keeps the head commit, title, text and target it was made for. On approval the
+  host reads them again and refuses when the branch moved, the text was changed meanwhile (edit)
+  or the request is no longer open. Approving and merging also pass the commit to the forge.
+- A request is taken before it is sent, so two clicks send once; one that was being sent when
+  the dashboard stopped is marked failed, never repeated.
+- **Where**: the project of the repo's URL, or `Repo.ci_project` for a fork (its upstream).
+- **Who**: the login of the host's token (11.10). `Repo.forge_account` names the login to use:
+  on GitHub the CLI's token of that account is taken, and any other login is refused.
+- Tokens need write access to pull requests (GitHub) or `api` (GitLab). Agents hold none.
+- API: `GET /api/repos/changes?project=`, `POST /api/repos/changes/{id}/approve|reject`.
+
+### 11.17 Tasks: the automatic mode (2026-12-11)
 
 The canvas is the manual mode: the user places agents, draws channels and prompts them. The
 Tasks view (`board/`, `features/board/`) puts an automatic mode on top: the user writes a
@@ -1983,9 +2065,8 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
   to the right of the canvas's top-level nodes; assign to a free top-level group adopts it.
   Back to To do (from `staffing`) removes a group the board created while it is empty.
 - **The team** is every agent inside the group plus agents that joined from elsewhere in the
-  project (`agents`). A preset dropped on a card (or picked in its menu) creates the agent in the
-  group at once, as a drop on the canvas does; a blank agent opens the create dialog. The new
-  agent is reported with `/joined`.
+  project (`agents`). Adding one from the board opens the create dialog with the group as parent;
+  the new agent is reported with `/joined`.
 - **Start** starts every member and gives the brief to the lead only, once. The lead is the
   pinned agent while it is a member, else the highest rank (`domain/ranks`), then role, then name
   and id. The brief names the item, the team with tiers, the agent limit and the three

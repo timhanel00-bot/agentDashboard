@@ -1,4 +1,4 @@
-"""Task items of the Tasks board and what the board view shows of them (PLAN.md 11.16)."""
+"""Task items of the Tasks board and what the board view shows of them (PLAN.md 11.17)."""
 
 from __future__ import annotations
 

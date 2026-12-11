@@ -65,7 +65,7 @@ async def startup(services: Services) -> None:
     service = services.get("skills")
     service.seed_builtins()
     try:
-        service.drop_inherited_duplicates()  # older data: base or preset skills listed as own
+        service.drop_inherited_duplicates()  # older data: base skills listed as own
     except Exception:
         log.exception("cleaning duplicate skill assignments failed")
     service.publish()

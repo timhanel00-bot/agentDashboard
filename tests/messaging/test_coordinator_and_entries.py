@@ -67,7 +67,7 @@ async def test_coordinator_scope_refused(net):
     assert error["kind"] == "refused" and "outside your scope" in error["message"]
     write_raw(net, plain, "1.json", entry("open", "o2", to="outer"))
     await net.router.process_outbox(plain.id)
-    assert "for coordinators and managers" in net.replies(plain)["o2"]["error"]["message"]
+    assert "messages.scope" in net.replies(plain)["o2"]["error"]["message"]
     assert not net.s.graph.load().channels
     assert outer.id
 

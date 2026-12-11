@@ -4,6 +4,7 @@ protect the user's remote repos. No network: the forge is a bare repo in the tes
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -16,6 +17,8 @@ from agent_dashboard.repos.git import check_url
 from agent_dashboard.repos.models import RepoCreate
 from agent_dashboard.store import new_id
 from agent_dashboard.testing import add_agent, shared_root
+
+PR_ACTIONS = ("show", "open", "edit", "comment", "approve", "automerge", "merge")
 
 GIT_ENV = {
     "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -107,7 +110,7 @@ async def test_whole_flow(services, forge, tmp_path):
 
     # An agent clones the mirror, works on a branch and hands it in.
     worker = add_agent(services, "Worker One")
-    ctl = add_agent(services, "controller", capabilities=["repos.manage"])
+    ctl = add_agent(services, "controller", capabilities=["repos.manage", "repos.publish"])
     for agent in (worker, ctl):
         await services.sessions.start_agent(agent.id)
     clone = tmp_path / "clone"
@@ -156,6 +159,7 @@ async def test_agents_cannot_add_or_edit_repos(services):
         "repos.share",
         "repos.unshare",
         "repos.bundle",
+        *(f"repos.pr_{a}" for a in PR_ACTIONS),
     }
     agent = add_agent(services, "a", capabilities=["repos.manage"])
     with pytest.raises(ControlError, match="unknown operation"):
@@ -165,27 +169,28 @@ async def test_agents_cannot_add_or_edit_repos(services):
         await services.get("control").handle(plain.id, "repos.fetch", {"repo": "x"})
 
 
-@pytest.mark.parametrize("policy", ["ask", "auto"])
-async def test_ask_and_protected_always_wait(services, forge, policy):
+async def test_every_publish_of_an_agent_waits_for_the_user(services, forge):
     bare, _ = forge
     repos = services.get("repos")
-    repo = await add_repo(services, bare, publish=policy)
-    ctl = add_agent(services, "ctl", capabilities=["repos.manage"])
-    req = await repos.request_publish(ctl, repo, "main", "main", False, "")
-    assert req.status == "pending"  # main is protected
-    req = await repos.request_publish(ctl, repo, "main", "other", True, "why")
-    assert req.status == "pending"  # forced
-    req = await repos.request_publish(ctl, repo, "main", "other", False, "")
-    assert req.status == ("pending" if policy == "ask" else "published")
-    if policy == "auto":
-        assert git(bare, "rev-parse", "refs/heads/other") == git(bare, "rev-parse", "main")
+    repo = await add_repo(services, bare)
+    # A repo stored when there still was a setting to publish without asking.
+    data = json.loads(repo.model_dump_json()) | {"publish": "auto"}
+    services.store.execute("UPDATE repos SET data=? WHERE id=?", [json.dumps(data), repo.id])
+    repo = repos.get(repo.id)
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+    marks = {("main", False): " (protected branch);", ("other", True): " (forced);"}
+    for (target, force), mark in (marks | {("other", False): "forge:other; "}).items():
+        req = await repos.request_publish(ctl, repo, "main", target, force, "why")
+        assert req.status == "pending"
+        assert mark in services.get("attention").get(req.attention).summary
+    assert "other" not in git(bare, "for-each-ref")
 
 
 async def test_push_goes_only_to_the_repos_url(services, forge, tmp_path):
     bare, _ = forge
     repos = services.get("repos")
-    repo = await add_repo(services, bare, publish="auto")
-    ctl = add_agent(services, "ctl", capabilities=["repos.manage"])
+    repo = await add_repo(services, bare)
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
     other = tmp_path / "elsewhere.git"
     git(tmp_path, "init", "-q", "--bare", str(other))
     control = services.get("control")
@@ -196,7 +201,8 @@ async def test_push_goes_only_to_the_repos_url(services, forge, tmp_path):
     result = await control.handle(
         ctl.id, "repos.publish", {"repo": "forge", "branch": "main", "target": "copy"}
     )
-    assert result["result"] == "published"
+    assert result["result"] == "waiting for the user"
+    assert (await repos.approve(result["request"])).status == "published"
     assert git(other, "for-each-ref") == ""
     assert git(bare, "rev-parse", "refs/heads/copy")
     assert repos.get(repo.id).url == str(bare)
@@ -233,8 +239,8 @@ def test_good_urls_pass():
 
 async def test_bad_branch_names_are_refused(services, forge):
     bare, _ = forge
-    repo = await add_repo(services, bare, publish="auto")
-    ctl = add_agent(services, "ctl", capabilities=["repos.manage"])
+    repo = await add_repo(services, bare)
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
     control = services.get("control")
     for target in ("-f", "a..b", "x.lock", "a b", "HEAD", "agents/x/y", "refs/heads/x"):
         with pytest.raises(ControlError):

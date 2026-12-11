@@ -91,7 +91,6 @@ function respond(method: string, path: string, body: unknown): unknown {
   if (path === '/api/network') return { nodes: [{ id: 'g1', kind: 'group', name: 'Port the solver', parent: null, position: { x: 0, y: 0 }, project: 'beta', skills: [] }], edges: [], channels: [], ports: [], levels: {} };
   if (path.endsWith('/assign')) return { ...todo, project: (body as { project: string }).project, group: 'g9', state: 'staffing' };
   if (path === '/api/nodes' && method === 'POST') return { ...(body as object), id: 'new-agent', project: 'beta' };
-  if (path.endsWith('/instantiate')) return { ...(body as object), id: 'new-agent', name: 'Worker', kind: 'agent' };
   if (path.endsWith('/joined')) return { ...running, metrics: { ...running.metrics, agents: 3 } };
   if (path === '/api/presets') return [worker];
   if (path === '/api/runtimes') return [];
@@ -156,33 +155,22 @@ describe('Tasks view', () => {
     await waitFor(() => expect(calls.filter((c) => c.path === '/api/board').length).toBe(2));
   });
 
-  it('adds a preset agent to the task group at once, as a drop on the canvas does', async () => {
+  it('adds an agent through the create dialog with the task group and project', async () => {
     render(<Harness />);
     const card = await screen.findByRole('article', { name: 'Task Port the solver' });
     fireEvent.click(within(card).getByRole('button', { name: 'Actions for Port the solver' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add Worker' }));
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/joined'))).toBe(true));
-    const created = calls.find((c) => c.path === '/api/presets/worker/instantiate')!.body as Record<string, unknown>;
-    expect([created.parent, created.project]).toEqual(['g1', 'beta']);
-    // The project shown stays as it is.
-    expect(useDashboard.getState().projectId).toBe('alpha');
-    expect(calls.find((c) => c.path.endsWith('/joined'))!.body).toEqual({ agent: 'new-agent' });
-    await waitFor(() => expect(useBoard.getState().tasks['Port the solver'].metrics.agents).toBe(3));
-  });
-
-  it('adds a blank agent through the create dialog in the task group and project', async () => {
-    render(<Harness />);
-    const card = await screen.findByRole('article', { name: 'Task Port the solver' });
-    fireEvent.click(within(card).getByRole('button', { name: 'Actions for Port the solver' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Add blank agent…' }));
     const dialog = await screen.findByRole('dialog');
     const defaults = useDashboard.getState().createAgent.defaults;
-    expect([defaults.parent, defaults.project]).toEqual(['g1', 'beta']);
-    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'Scratch' } });
+    expect([defaults.parent, defaults.project, defaults.preset]).toEqual(['g1', 'beta', 'worker']);
+    // The project shown stays as it is: the dialog works for another one.
+    expect(useDashboard.getState().projectId).toBe('alpha');
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Create' })));
     await waitFor(() => expect(calls.some((c) => c.path.endsWith('/joined'))).toBe(true));
     const created = calls.find((c) => c.path === '/api/nodes')!.body as Record<string, unknown>;
-    expect([created.parent, created.project, created.name]).toEqual(['g1', 'beta', 'Scratch']);
+    expect([created.parent, created.project, created.name]).toEqual(['g1', 'beta', 'Worker']);
+    expect(calls.find((c) => c.path.endsWith('/joined'))!.body).toEqual({ agent: 'new-agent' });
+    await waitFor(() => expect(useBoard.getState().tasks['Port the solver'].metrics.agents).toBe(3));
   });
 
   it('opens the sheet of an item', async () => {

@@ -204,7 +204,7 @@ export function AgentsColumn({ presets }: { presets: Preset[] }) {
             title={p.name}
             description={p.description}
             colour={presetColour(p.colour)}
-            icon={<PresetIcon name={p.icon} preset={p.id} />}
+            icon={<PresetIcon name={p.icon} preset={p.id} logo={p.logo} />}
             hint={hint}
             onDragStart={(e) => startDrag(e, PRESET_MIME, p.id)}
             onActivate={() => add(p)}

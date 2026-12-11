@@ -10,9 +10,10 @@ const json = (body: unknown) =>
 
 const repo: Repo = {
   id: 'r1', project_id: 'p1', name: 'webapp', url: 'git@github.com:me/webapp.git', default_branch: 'main',
-  level: null, publish: 'ask', protected: ['main'], status: 'ready', error: null, last_fetch_at: '2026-12-04T10:00:00Z',
+  level: null, protected: ['main'], status: 'ready', error: null, last_fetch_at: '2026-12-04T10:00:00Z',
   local_path: null,
   ci_project: null,
+  forge_account: null,
   shares: [
     {
       id: 's1', repo_id: 'r1', level: { kind: 'project', id: 'p1' }, form: 'checkout', ref: 'main', name: 'webapp',
@@ -39,6 +40,7 @@ describe('repos view', () => {
         calls.push(`${req.method} ${url.pathname}`);
         if (url.pathname === '/api/repos') return json([repo]);
         if (url.pathname === '/api/repos/requests') return json([pending]);
+        if (url.pathname === '/api/repos/changes') return json([]);
         if (url.pathname === '/api/repos/shares/s1') return new Response(null, { status: 204 });
         if (url.pathname === '/api/repos/requests/q1/approve') return json({ ...pending, status: 'published' });
         return new Response('{}', { status: 404 });
@@ -53,6 +55,14 @@ describe('repos view', () => {
     expect(await screen.findByText('Fix the login form')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(calls).toContain('POST /api/repos/requests/q1/approve'));
+  });
+
+  it('shows the repositories above the requests and names the waiting ones on top', async () => {
+    render(<ReposView params={{}} close={() => {}} />);
+    const repoCard = await screen.findByTestId('repo-webapp');
+    const requests = screen.getByRole('heading', { name: 'Publish requests' });
+    expect(repoCard.compareDocumentPosition(requests) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await screen.findByText('1 publish request waits')).toBeTruthy();
   });
 
   it('lists a share and Remove calls the delete endpoint', async () => {

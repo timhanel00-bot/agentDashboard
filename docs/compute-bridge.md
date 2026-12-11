@@ -267,8 +267,8 @@ limits, and in Slurm jobs the job's request decides.
 
 ## Agents that ask for bridges
 
-An agent you give the capability `bridges.spawn` (agent settings, Capabilities; off everywhere
-until you tick it, also on the orchestrator) may ask you for compute access for
+An agent you give the capability `bridges.spawn` (agent settings, Capabilities, group **Compute**;
+off everywhere until you tick it, also on the orchestrator) may ask you for compute access for
 itself and the agents in its scope. The **Bridge operator** preset is made for this: it takes the
 requests of its scope, checks that the need is real and asks for the smallest thing. Only you
 create one or give an agent this capability; no agent hands it out.

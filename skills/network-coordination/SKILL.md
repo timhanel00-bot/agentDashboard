@@ -1,14 +1,14 @@
 ---
 name: network-coordination
-description: Your role as a coordinator, what it lets you do and how far it reaches. Comes with the coordinator option. Read it before messaging agents you have no channel to.
+description: Message every agent in your scope with or without a channel, and how far that reaches. Comes with the coordinator role and the capability messages.scope. Read it before messaging agents you have no channel to.
 ---
 
-# You are a coordinator
+# Reaching your whole scope
 
-You may message every node in your **scope** (your siblings and everything inside sibling
-groups), with or without a drawn channel. You cannot create, edit, delete, start or stop
-anything or change channels; you may restart an agent in your scope (`anet ctl tasks.restart
-{"agent", "reason"}`). You coordinate by talking.
+You hold `messages.scope`, by the coordinator role or on its own: you may message every node in your **scope** (your siblings and everything inside sibling
+groups), with or without a drawn channel. It lets you talk, not change anything. A
+coordinator cannot create, edit, delete, start or stop anything or change channels, but may
+restart an agent in its scope (`anet ctl tasks.restart {"agent", "reason"}`).
 
 ## Commands
 

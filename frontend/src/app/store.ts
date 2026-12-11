@@ -38,6 +38,8 @@ export interface DashboardState {
   edges: Record<string, Edge>;
   channels: Record<string, Channel>;
   ports: Port[];
+  /** Messages that went over each edge (edges without any are missing). */
+  traffic: Record<string, number>;
   levels: Record<string, number>;
   runtimes: RuntimeInfo[];
   /** Transcripts of agents whose transcript was loaded (loadTranscript), by agent id. */
@@ -122,6 +124,7 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
   edges: {},
   channels: {},
   ports: [],
+  traffic: {},
   levels: {},
   runtimes: [],
   transcripts: {},
@@ -138,6 +141,7 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
       edges: byId(network.edges),
       channels: byId(network.channels),
       ports: network.ports,
+      traffic: network.traffic ?? {},
       levels: network.levels,
       foreign: byId(network.foreign ?? []),
     });
@@ -161,6 +165,7 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
       edges: {},
       channels: {},
       ports: [],
+      traffic: {},
       levels: {},
       foreign: {},
       selectedId: null,
@@ -248,6 +253,11 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
         selectedId: kind === 'node' && action === 'deleted' && s.selectedId === data.id ? null : s.selectedId,
       }));
       if (action !== 'updated' || kind !== 'node') scheduleNetworkRefresh();
+      return;
+    }
+    if (event.type === 'traffic') {
+      const { project, edges } = event.data as { project: string; edges: Record<string, number> };
+      if (project === get().projectId) set((s) => ({ traffic: { ...s.traffic, ...edges } }));
       return;
     }
     if (event.type === 'session.event') {

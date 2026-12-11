@@ -20,25 +20,26 @@ def node(name, preset=None, capabilities=(), **options):
 # ---------------------------------------------------------------------- ranks
 
 
-def test_rank_from_role_preset_capabilities_and_name():
-    assert rank(node("Orchestrator", preset="orchestrator", manager=True)) == TOP
-    assert rank(node("Plumber", preset="plumber")) == TOP
-    assert rank(node("Team lead", manager=True)) == TOP
-    assert rank(node("Reviewer", preset="reviewer")) == MID
-    assert rank(node("RepoController", preset="repo-controller")) == MID
-    assert rank(node("Skill manager", preset="skill-manager")) == MID
+def test_rank_from_options_role_capabilities_and_name():
+    assert rank(node("Orchestrator", manager=True)) == TOP
+    assert rank(node("Settings", capabilities=["agents.configure"])) == TOP
+    assert rank(node("Second pair of eyes", rank="mid")) == MID
     assert rank(node("Watcher", coordinator=True)) == MID
     assert rank(node("Reader", capabilities=["network.read"])) == MID
-    assert rank(node("CI fix", preset="ci-fix", capabilities=["tasks.spawn"])) == WORKER
-    assert rank(node("UniformInt", preset="worker")) == WORKER
-    # Without a preset the name decides; "worker" in the name wins over a mid-level word.
+    assert rank(node("CI fix", rank="worker", capabilities=["tasks.spawn"])) == WORKER
+    # A rank set on the agent silences the name, never what the agent may do.
+    assert rank(node("Reviewer", rank="worker")) == WORKER
+    assert rank(node("Lead", rank="worker", manager=True)) == TOP
+    # Without one the name counts; "worker" in the name wins over a mid-level word.
     assert rank(node("Reviewer for rand PRs")) == MID
     assert rank(node("Skill fix worker")) == WORKER
     assert rank(node("Benchmark")) == WORKER
+    # The preset is only a look.
+    assert rank(node("X", preset="manager")) == rank(node("X")) == WORKER
 
 
 def test_sender_rank():
-    nodes = {"r": node("Reviewer", preset="reviewer")}
+    nodes = {"r": node("Reviewer")}
     nodes["r"].id = "r"
     assert sender_rank("user", nodes) == USER_RANK
     assert sender_rank("r", nodes) == MID
@@ -96,7 +97,7 @@ async def test_fanout_needs_a_request_from_above(services):
     policy = services.get("fanout")
     worker = add_agent(services, "w", preset="worker")
     peer = add_agent(services, "p", preset="worker")
-    reviewer = add_agent(services, "r", preset="reviewer")
+    reviewer = add_agent(services, "r", options=AgentOptions(rank="mid"))
     boss = add_agent(services, "o", preset="orchestrator", options=AgentOptions(manager=True))
     # Same rank asking does not count; a higher rank or the user does.
     assert not policy.note(worker.id, "use subagents", peer.id)
@@ -108,9 +109,9 @@ async def test_fanout_needs_a_request_from_above(services):
     assert policy.check(worker.id, "subagent x") is None
     assert policy.note(reviewer.id, "fan out please", "user")
     assert policy.check(reviewer.id, "subagent y") is None
-    # Top-level agents build their team; presets that list what they spawn are sanctioned.
+    # Top-level agents build their team; agents whose spawns are listed are sanctioned.
     assert policy.check(boss.id, "tasks.spawn", spawn=True) is None
-    assert policy.check(peer.id, "tasks.spawn", spawn=True, preset_spawns=True) is None
+    assert policy.check(peer.id, "tasks.spawn", spawn=True, listed_spawns=True) is None
     assert policy.check(boss.id, "subagent z") is not None
 
 

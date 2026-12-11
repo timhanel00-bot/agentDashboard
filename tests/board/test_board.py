@@ -1,4 +1,4 @@
-"""The Tasks board (PLAN.md 11.16): lifecycle, lead and handover, the agent limit, group
+"""The Tasks board (PLAN.md 11.17): lifecycle, lead and handover, the agent limit, group
 deletion, the token estimate, backups and the HTTP API, on the fake runtime."""
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ async def test_whole_flow_reaches_the_highest_ranking_member(services):
     assert group.name == "Make the build reproducible" and item.state == "staffing"
     assert item.warnings == ["no_agents"]
     worker = add_agent(services, "Worker", parent=group.id)
-    reviewer = add_agent(services, "Checker", parent=group.id, preset="reviewer")  # mid-level
+    reviewer = add_agent(services, "Checker", parent=group.id, options=AgentOptions(rank="mid"))
     item = board.joined(item.id, worker.id)
     assert item.state == "running" and item.lead == reviewer.id
     assert reviewer.id in LEADS
@@ -68,24 +68,19 @@ def test_group_names_are_short_and_unique(client):
     assert b["group"] not in {n["id"] for n in client.get("/api/network").json()["nodes"]}
 
 
-def _agent(name: str, preset: str | None = None, **options) -> AgentNode:
-    """The tier comes from the preset (``domain/ranks``): reviewer is mid-level, plumber top."""
-    return AgentNode(id=name, name=name, preset=preset, options=AgentOptions(**options))
+def _agent(name: str, **options) -> AgentNode:
+    return AgentNode(id=name, name=name, options=AgentOptions(**options))
 
 
 @pytest.mark.parametrize(
     "members,pin,lead",
     [
         ([_agent("w1"), _agent("w2")], None, "w1"),  # a tie goes to the name
-        ([_agent("w1"), _agent("mid", preset="reviewer")], None, "mid"),
-        (
-            [_agent("c", coordinator=True), _agent("m", preset="reviewer")],
-            None,
-            "c",
-        ),  # role breaks ties
-        ([_agent("m", manager=True), _agent("t", preset="plumber")], None, "m"),
-        ([_agent("w1"), _agent("top", preset="plumber")], "w1", "w1"),  # the user's pin
-        ([_agent("w1"), _agent("top", preset="plumber")], "gone", "top"),  # a pin that left
+        ([_agent("w1"), _agent("mid", rank="mid")], None, "mid"),
+        ([_agent("c", coordinator=True), _agent("m", rank="mid")], None, "c"),  # role breaks ties
+        ([_agent("m", manager=True), _agent("t", rank="top")], None, "m"),
+        ([_agent("w1"), _agent("top", rank="top")], "w1", "w1"),  # the user's pin
+        ([_agent("w1"), _agent("top", rank="top")], "gone", "top"),  # a pin that left
         ([], None, None),
     ],
 )
@@ -145,7 +140,9 @@ async def test_max_agents_refuses_tasks_spawn(services):
     board = services.get("board")
     item = board.create("Small", max_agents=2, autostart=False)
     item = board.assign(item.id, project=services.projects.default_id())
-    boss = add_agent(services, "Boss", parent=item.group, options=AgentOptions(manager=True))
+    boss = add_agent(
+        services, "Boss", parent=item.group, options=AgentOptions(manager=True, rank="top")
+    )
     control = services.get("control")
     await control.handle(boss.id, "tasks.spawn", {"preset": "worker", "start": False})
     with pytest.raises(ControlError, match="allows 2 agents and has 2"):

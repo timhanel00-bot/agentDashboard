@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { ViewParams } from '../../app/store';
 import { useDashboard, useServerEvent } from '../../app/store';
 import { Badge, Button, EmptyState, ErrorText, Row, Select, Spinner, Stack, Tabs } from '../../ui';
+import { PresetDialog } from './PresetDialog';
 import { presetsApi, useCapabilities, type AuditEntry, type PresetInfo } from './api';
 
 export function PresetsView({ params }: { params: ViewParams; close: () => void }) {
@@ -22,17 +23,24 @@ function PresetList() {
   const [presets, setPresets] = useState<PresetInfo[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    presetsApi.list().then(setPresets, setError);
-  }, []);
+  /** The preset in the dialog; null: a new one, undefined: closed. */
+  const [editing, setEditing] = useState<PresetInfo | null>();
+  const load = () => void presetsApi.list().then(setPresets, setError);
+  useEffect(load, []);
+  useServerEvent('preset', load);
   if (!presets) return error ? <ErrorText error={error} /> : <Spinner />;
   return (
     <Stack gap={2}>
       <p className="pr-muted">
-        Presets live in the project's <code>presets/</code>; a folder with the same id in{' '}
-        <code>~/.config/agentDashboard/presets/</code> overrides one. Drag a preset from the palette
-        onto the canvas to create an agent.
+        Drag a preset from the palette onto the canvas to create an agent. Your own presets live in{' '}
+        <code>~/.config/agentDashboard/presets/</code>; a folder there with the id of a built-in one
+        overrides it.
       </p>
+      <Row>
+        <Button size="sm" onClick={() => setEditing(null)}>
+          Add preset…
+        </Button>
+      </Row>
       <ul className="pr-list">
         {presets.map((p) => (
           <li key={p.id} className="pr-item">
@@ -52,6 +60,11 @@ function PresetList() {
               )}
               {p.wake_interval_s > 0 && <Badge>wakes every {Math.round(p.wake_interval_s / 60)} min</Badge>}
               <span className="pr-spacer" />
+              {p.source === 'user' && (
+                <Button size="sm" variant="ghost" aria-label={`Edit preset ${p.name}`} onClick={() => setEditing(p)}>
+                  Edit
+                </Button>
+              )}
               <Button size="sm" variant="ghost" onClick={() => setOpen(open === p.id ? null : p.id)}>
                 {open === p.id ? 'Hide instructions' : 'Instructions'}
               </Button>
@@ -62,6 +75,7 @@ function PresetList() {
           </li>
         ))}
       </ul>
+      {editing !== undefined && <PresetDialog preset={editing} onClose={() => setEditing(undefined)} />}
     </Stack>
   );
 }

@@ -7,6 +7,8 @@ import { create } from 'zustand';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode, Schemas } from '../../api/types';
 import { useDashboard } from '../../app/store';
+import type { PresetLook } from '../canvas/model';
+import { decidedByUser, draftFromPreset } from '../inspector/settings';
 
 export type Preset = Schemas['Preset'];
 export type InstantiateRequest = Schemas['InstantiateRequest'];
@@ -47,7 +49,28 @@ export function instantiatePreset(id: string, body: InstantiateRequest): Promise
   );
 }
 
-/** Preset look (icon and colour) by preset id, for node cards. */
-export function presetLooks(presets: Preset[]): Record<string, { icon?: string | null; colour?: string | null; name: string }> {
-  return Object.fromEntries(presets.map((p) => [p.id, { icon: p.icon, colour: p.colour, name: p.name }]));
+/** Whether a preset holds a capability with options, or one only the user grants: the user decides on it at creation. */
+export const asksAtCreation = (preset: Preset): boolean => (preset.capabilities ?? []).some(decidedByUser);
+
+/**
+ * Open the create dialog filled with the preset's values. `project` places it in another project
+ * than the one shown; `taken` are the names in use there (the canvas only knows its own).
+ */
+export function openCreateFromPreset(
+  preset: Preset,
+  at: { parent: string | null; position: { x: number; y: number }; project?: string },
+  more: { taken?: Iterable<string>; onCreated?: (node: GraphNode) => void } = {},
+) {
+  const { nodes, projectId, openCreateAgent } = useDashboard.getState();
+  const taken = new Set(
+    more.taken ?? Object.values(nodes).filter((n) => n.project === projectId).map((n) => n.name),
+  );
+  let name = preset.name;
+  for (let i = 2; taken.has(name); i++) name = `${preset.name} ${i}`;
+  openCreateAgent({ ...draftFromPreset(preset), name, ...at }, more.onCreated);
+}
+
+/** Preset look (icon, colour, logo) by preset id, for node cards. */
+export function presetLooks(presets: Preset[]): Record<string, PresetLook> {
+  return Object.fromEntries(presets.map((p) => [p.id, { icon: p.icon, colour: p.colour, logo: p.logo, name: p.name }]));
 }

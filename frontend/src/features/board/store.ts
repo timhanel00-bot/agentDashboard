@@ -1,5 +1,5 @@
 /**
- * The Tasks board's state (PLAN.md 11.16): `GET /api/board`, kept current by `board.updated`
+ * The Tasks board's state (PLAN.md 11.17): `GET /api/board`, kept current by `board.updated`
  * (a whole TaskView) and `board.deleted` events, and the API calls of the view. Loaded once the
  * event stream is open, also while the view is closed: the canvas shows task fold-outs.
  */

@@ -135,6 +135,29 @@ def test_orchestrator_created_in_empty_network(dashboard_home, monkeypatch):
         assert created["preset"] == "orchestrator"
 
 
+def test_preset_values_are_copied_and_older_agents_settle_once(services):
+    presets = services.get("presets")
+    made = presets.instantiate("repo-controller")
+    assert made.skills == ["repo-workflow", "repo-control"] and made.options.rank == "mid"
+    assert presets.settle() == []
+
+    # Stored before presets became starting values.
+    def age(state):
+        agent = state.nodes[made.id]
+        agent.preset_applied, agent.skills, agent.options.rank = False, ["extra"], None
+
+    services.graph.mutate(age)
+    assert presets.settle() == [made.id]
+    agent = services.graph.get_agent(made.id)
+    assert agent.skills == ["extra", "repo-workflow", "repo-control"]
+    assert agent.options.rank == "mid"
+    # From now on they are the agent's own, so they can go.
+    services.graph.update_agent(made.id, skills=[])
+    assert presets.settle() == [] and services.graph.get_agent(made.id).skills == []
+    names = [e.name for e in services.get("skills").effective(made.id)]
+    assert "repo-control" not in names
+
+
 @pytest.mark.parametrize("preset", sorted(BUILTIN))
 def test_preset_instructions_keep_the_hard_rules(preset):
     text = (BUILTIN_PRESETS / preset / "instructions.md").read_text().lower()
@@ -151,6 +174,6 @@ def test_presets_list_what_their_role_brings(client):
     assert manager["role_skills"] == sorted(ROLE_SKILLS["manager"][0])
     assert presets["orchestrator"]["role_capabilities"] == sorted(MANAGER_CAPABILITIES)
     coordinator = presets["coordinator"]
-    assert coordinator["role_capabilities"] == []
+    assert coordinator["role_capabilities"] == ["messages.scope"]
     assert coordinator["role_skills"] == sorted(ROLE_SKILLS["coordinator"][0])
     assert presets["worker"]["role_capabilities"] == presets["worker"]["role_skills"] == []

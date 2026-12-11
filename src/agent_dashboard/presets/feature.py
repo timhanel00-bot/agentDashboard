@@ -11,12 +11,14 @@ import logging
 import os
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
 from agent_dashboard.domain.graph import AgentNode, Position
 from agent_dashboard.presets.loader import Preset, PresetLibrary
+from agent_dashboard.presets.logo import HEADERS
 from agent_dashboard.presets.service import PresetService
+from agent_dashboard.presets.writer import PresetWrite
 from agent_dashboard.services import Services, ServicesDep
 
 log = logging.getLogger(__name__)
@@ -48,6 +50,10 @@ def auto_orchestrator_enabled() -> bool:
 
 
 async def startup(services: Services) -> None:
+    try:
+        services.get("presets").settle()
+    except Exception:
+        log.exception("could not copy preset values into older agents")
     if not auto_orchestrator_enabled():
         return
     try:
@@ -71,6 +77,34 @@ async def list_presets(services: ServicesDep) -> list[Preset]:
 @router.get("/api/presets/{preset_id}", response_model=Preset)
 async def get_preset(preset_id: str, services: ServicesDep) -> Preset:
     return _presets(services).get(preset_id)
+
+
+@router.post("/api/presets", response_model=Preset, status_code=201)
+async def create_preset(body: PresetWrite, services: ServicesDep) -> Preset:
+    """Save a user preset; its id is made from its name."""
+    return _presets(services).create(body)
+
+
+@router.put("/api/presets/{preset_id}", response_model=Preset)
+async def update_preset(preset_id: str, body: PresetWrite, services: ServicesDep) -> Preset:
+    """Replace a user preset. Agents made from it before stay as they are."""
+    return _presets(services).update(preset_id, body)
+
+
+@router.delete("/api/presets/{preset_id}", status_code=204)
+async def delete_preset(preset_id: str, services: ServicesDep) -> None:
+    _presets(services).delete(preset_id)
+
+
+@router.get("/api/presets/{preset_id}/logo", response_class=Response)
+async def preset_logo(preset_id: str, services: ServicesDep) -> Response:
+    content, media_type = _presets(services).logo(preset_id)
+    return Response(
+        content,
+        media_type=media_type,
+        # ``Preset.logo`` names another URL once the file changes.
+        headers={**HEADERS, "Cache-Control": "private, max-age=86400"},
+    )
 
 
 @router.post("/api/presets/{preset_id}/instantiate", response_model=AgentNode, status_code=201)

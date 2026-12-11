@@ -30,12 +30,23 @@ MIGRATIONS = [
         data TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE repo_change_requests (
+        id TEXT PRIMARY KEY,
+        repo TEXT NOT NULL,
+        project TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE INDEX repo_change_requests_project ON repo_change_requests(project, created_at);
+    """,
 ]
 
 _REPOS = "repo IN (SELECT id FROM repos WHERE project = :project)"
 BACKUP = {
     "repos": ("graph", "project = :project"),
     "repo_requests": ("graph", "project = :project"),
+    "repo_change_requests": ("graph", "project = :project"),
     "repo_agents": ("graph", _REPOS),
     "repo_shares": ("graph", _REPOS),
 }

@@ -1,12 +1,17 @@
-"""The ``presets`` service: list presets and create agents from them."""
+"""The ``presets`` service: list and save presets and create agents from them."""
 
 from __future__ import annotations
 
+import base64
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_dashboard.domain.graph import AgentNode, AgentOptions, Position
 from agent_dashboard.graph.core import GraphError, GraphState, NotFound
+from agent_dashboard.presets import writer
 from agent_dashboard.presets.loader import Preset, PresetLibrary
+from agent_dashboard.presets.logo import BadLogo, LogoKind, logo_file, logo_kind, read_logo
+from agent_dashboard.presets.writer import PresetWrite
 from agent_dashboard.store import new_id
 
 if TYPE_CHECKING:
@@ -25,7 +30,18 @@ def unique_name(state: GraphState, base: str, project: str | None = None) -> str
     return f"{base} {n}"
 
 
+def starting_skills(preset: Preset) -> list[str]:
+    """What the preset puts into the agent's own list; base skills every agent has anyway."""
+    from agent_dashboard.skills.service import BASE_SKILLS  # noqa: PLC0415
+
+    return [name for name in preset.skills if name not in BASE_SKILLS]
+
+
 class PresetService:
+    """A preset holds starting values. They are copied into the new agent, and nothing looks
+    the preset up for that agent again, so any agent can be changed into any other (PLAN.md
+    6.2)."""
+
     def __init__(self, services: Services, library: PresetLibrary) -> None:
         self.services = services
         self.library = library
@@ -41,6 +57,67 @@ class PresetService:
 
     def find(self, preset_id: str | None) -> Preset | None:
         return self.library.get(preset_id) if preset_id else None
+
+    # ------------------------------------------------------------------ user presets
+
+    def create(self, body: PresetWrite) -> Preset:
+        logo = self._check(body)
+        # An id that agents of a deleted preset still carry would give them the new look.
+        nodes = self.services.graph.load().nodes.values()
+        used = {node.preset for node in nodes if isinstance(node, AgentNode) and node.preset}
+        preset_id = writer.free_id(body.name, self.library.ids() | used)
+        writer.create(self.library.user_dir, preset_id, body, logo)
+        return self._changed(preset_id)
+
+    def update(self, preset_id: str, body: PresetWrite) -> Preset:
+        directory = self._user_directory(preset_id)
+        writer.update(directory, body, self._check(body))
+        return self._changed(preset_id)
+
+    def delete(self, preset_id: str) -> None:
+        """Agents made from it keep everything: they hold their own copy of its values."""
+        writer.delete(self._user_directory(preset_id))
+        self.services.bus.publish("preset.deleted", {"id": preset_id})
+
+    def logo(self, preset_id: str) -> tuple[bytes, str]:
+        """``(content, media type)`` of the preset's logo."""
+        path = logo_file(self.library.directory(self.get(preset_id)))
+        if path is None:
+            raise NotFound(f"preset {preset_id!r} has no logo")
+        try:
+            return read_logo(path)
+        except (BadLogo, OSError) as exc:
+            raise NotFound(f"preset {preset_id!r} has no usable logo: {exc}") from None
+
+    def _user_directory(self, preset_id: str) -> Path:
+        preset = self.get(preset_id)
+        if preset.source != "user":
+            raise GraphError(f"{preset.name} is a built-in preset and cannot be changed")
+        return self.library.directory(preset)
+
+    def _check(self, body: PresetWrite) -> tuple[LogoKind, bytes] | None:
+        """Refuse what the dashboard does not know; returns the decoded logo."""
+        unknown = sorted(set(body.skills) - set(self.services.get("skills").store.names()))
+        if unknown:
+            raise GraphError(f"unknown skills: {', '.join(unknown)}")
+        if body.runtime is not None:
+            self.services.runtimes.get(body.runtime)  # unknown runtime -> 400
+        if body.logo is None:
+            return None
+        try:
+            data = base64.b64decode(body.logo, validate=True)
+            return logo_kind(data), data
+        except BadLogo as exc:
+            raise GraphError(str(exc)) from None
+        except ValueError:
+            raise GraphError("the logo is not valid base64") from None
+
+    def _changed(self, preset_id: str) -> Preset:
+        preset = self.get(preset_id)
+        self.services.bus.publish("preset.saved", {"id": preset_id})
+        return preset
+
+    # ------------------------------------------------------------------ agents
 
     def build_agent(
         self,
@@ -81,12 +158,42 @@ class PresetService:
                 wake_prompt=preset.wake_prompt,
                 coordinator=preset.coordinator,
                 manager=preset.manager,
+                rank=preset.rank,
+                spawns=preset.spawns,
             ),
             capabilities=list(preset.capabilities),
-            # Preset skills stay on the preset (effective skills include them); the agent's own
-            # list starts empty so the inspector can show where each skill comes from.
-            skills=[],
+            skills=starting_skills(preset),
         )
+
+    def settle(self, project: str | None = None) -> list[str]:
+        """Copy skills, rank and spawn limit of the preset into agents stored while these were
+        still read from the preset; returns their ids. Once per agent (``preset_applied``), at
+        startup and after a backup was restored."""
+
+        def pending(state: GraphState) -> list[AgentNode]:
+            return [
+                node
+                for node in state.nodes.values()
+                if isinstance(node, AgentNode)
+                and not node.preset_applied
+                and project in (None, node.project)
+            ]
+
+        if not pending(self.services.graph.load()):
+            return []
+
+        def apply(state: GraphState) -> list[str]:
+            nodes = pending(state)
+            for node in nodes:
+                preset = self.find(node.preset)
+                if preset is not None:
+                    node.skills = list(dict.fromkeys([*node.skills, *starting_skills(preset)]))
+                    node.options.rank = preset.rank
+                    node.options.spawns = preset.spawns
+                node.preset_applied = True
+            return [node.id for node in nodes]
+
+        return self.services.graph.mutate(apply)
 
     def instantiate(
         self,

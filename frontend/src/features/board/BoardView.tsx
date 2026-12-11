@@ -1,5 +1,5 @@
 /**
- * The Tasks view (PLAN.md 11.16), the automatic mode: to-dos on the left, one lane per project
+ * The Tasks view (PLAN.md 11.17), the automatic mode: to-dos on the left, one lane per project
  * with its task cards, and a sheet for the item that is open. Everything here also exists on the
  * canvas (a task is a group there), which stays the place for manual steering.
  */

@@ -4,7 +4,7 @@ import type { Endpoint, GraphNode } from '../../api/types';
 import { confirmed } from '../../app/confirmed';
 import { useDashboard } from '../../app/store';
 import { confirmAction } from '../../ui';
-import { instantiatePreset } from '../palette/presets';
+import { asksAtCreation, instantiatePreset, openCreateFromPreset, usePresets } from '../palette/presets';
 import { withChannel, type ConnectionPlan, type PaletteDropAction, type PortMerge, type Scope, type XY } from './model';
 
 const round = (p: XY): XY => ({ x: Math.round(p.x), y: Math.round(p.y) });
@@ -141,15 +141,21 @@ export async function deleteNodeConfirmed(node: GraphNode): Promise<boolean> {
   return true;
 }
 
-/** Carry out a palette drop: a preset id, or null for the blank agent (create dialog). */
+/**
+ * Carry out a palette drop: a preset id, or null for the blank agent. The blank agent, and a
+ * preset with options to decide on (`asksAtCreation`), open the create dialog first.
+ */
 export async function applyPaletteDrop(presetId: string | null, action: PaletteDropAction): Promise<void> {
   const parent = action.parent;
-  if (presetId === null) {
-    // Blank agent: the create dialog fills in the rest. A drop on an agent stacks the new agent
+  const preset = usePresets.getState().presets.find((p) => p.id === presetId);
+  if (presetId === null || (preset && asksAtCreation(preset))) {
+    // The create dialog fills in the rest. A drop on an agent stacks the new agent
     // once the dialog has created it (the dialog selects the new node, then closes).
     const store = useDashboard;
     const before = new Set(Object.keys(store.getState().nodes));
-    store.getState().openCreateAgent({ parent, position: round(action.position) });
+    const at = { parent, position: round(action.position) };
+    if (preset) openCreateFromPreset(preset, at);
+    else store.getState().openCreateAgent(at);
     if (action.type !== 'create-stack') return;
     const unsubscribe = store.subscribe((s) => {
       if (s.createAgent.open) return;

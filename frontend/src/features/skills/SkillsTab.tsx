@@ -36,7 +36,7 @@ export function SkillsTab({ node }: { node: GraphNode }) {
   }, [node.id, nodes, version]);
 
   const own = node.skills;
-  // Skills the node gets through another source (a group, its preset, every agent): shown as
+  // Skills the node gets through another source (a group, its role, every agent): shown as
   // included and never offered again.
   const inherited = useMemo(
     () => (effective ?? []).filter((e) => e.sources.some((src) => src.id !== node.id)),
@@ -123,8 +123,7 @@ export function SkillsTab({ node }: { node: GraphNode }) {
             {inherited
               .map((e) => `${e.name} (${e.sources.filter((src) => src.id !== node.id).map(sourceLabel).join(', ')})`)
               .join('; ')}
-            . Base skills apply to every agent and preset skills to every agent of that preset; neither
-            can be removed for one agent. A role skill comes with the coordinator or manager option and
+            . Base skills apply to every agent and cannot be removed for one. A role skill comes with the coordinator or manager option and
             goes away when the option is switched off.
           </div>
         )}

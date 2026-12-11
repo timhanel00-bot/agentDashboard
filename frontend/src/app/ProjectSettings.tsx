@@ -188,6 +188,41 @@ function Overriding({ project }: { project: Project }) {
   );
 }
 
+function MessageCounter({ project }: { project: Project }) {
+  const [error, setError] = useState<unknown>(null);
+  const [done, setDone] = useState(false);
+  const reset = async () => {
+    const ok = await confirmAction({
+      title: `Reset the message counter of ${project.name}?`,
+      body: 'Every edge of this project starts at 0 again. The messages themselves stay. This cannot be undone.',
+      confirmLabel: 'Reset',
+      danger: true,
+    });
+    if (!ok) return;
+    setError(null);
+    try {
+      await unwrap(api.DELETE('/api/projects/{project_id}/traffic', path(project.id)));
+      setDone(true);
+    } catch (err) {
+      setError(err);
+    }
+  };
+  return (
+    <Topic title="Message counter">
+      <Stack gap={2}>
+        <span className="ad-muted">Counts the messages sent over each edge, for its colour and thickness on the canvas.</span>
+        <div className="ad-row">
+          <Button size="sm" onClick={() => void reset()}>
+            Reset message counter
+          </Button>
+          {done && <span className="ad-muted">Reset</span>}
+        </div>
+        <ErrorText error={error} />
+      </Stack>
+    </Topic>
+  );
+}
+
 export function ProjectSettings({ params, close }: { params: ViewParams; close: () => void }) {
   const project = useDashboard((s) => s.projects.find((p) => p.id === (params.project ?? s.projectId)));
   const runtimes = useDashboard((s) => s.runtimes);
@@ -269,6 +304,7 @@ export function ProjectSettings({ params, close }: { params: ViewParams; close: 
       {project.effective_runtime === 'terok' && <TerokBinding project={project} />}
       {project.effective_runtime === 'terok' && <ProjectBridges project={project} />}
       <Overriding key={`settings-${project.id}`} project={project} />
+      <MessageCounter key={`counter-${project.id}`} project={project} />
       <BackupSection key={project.id} projectId={project.id} />
       <Topic title="Delete">
         <Stack gap={2}>

@@ -10,7 +10,7 @@
 import { BaseEdge, EdgeLabelRenderer, useInternalNode, useNodesStore, type EdgeProps, type InternalNode } from '@xyflow/react';
 import { useShallow } from 'zustand/react/shallow';
 import { ArrowRight, Check, FileX, Pause, Pencil, Trash2, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import { useCanvas } from './canvasStore';
 import { deleteEdge, renameChannel } from './actions';
 import { ChannelOptionsPanel, describeOptions } from './channelOptions';
@@ -192,6 +192,8 @@ export function ChannelEdge({ id, source, target, data, selected }: EdgeProps<Ch
   const oneWay = channel?.options?.direction === 'one_way';
   const noFiles = channel?.options && !channel.options.files;
   const name = channel?.name ?? '?';
+  const heat = data?.heat ? ({ '--edge-heat': data.heat, '--edge-width': `${data.width}px` } as CSSProperties) : undefined;
+  const used = data?.messages === undefined ? null : `${data.messages} message${data.messages === 1 ? '' : 's'} sent over this edge`;
 
   const finishRename = async (value: string | null) => {
     setRenaming(null);
@@ -209,6 +211,7 @@ export function ChannelEdge({ id, source, target, data, selected }: EdgeProps<Ch
       <BaseEdge
         id={id}
         path={path}
+        style={heat}
         interactionWidth={18}
         className={`ad-edge${dynamic ? ' ad-edge--dynamic' : ''}${selected ? ' ad-edge--selected' : ''}${closed ? ' ad-edge--closed' : ''}`}
       />
@@ -216,6 +219,7 @@ export function ChannelEdge({ id, source, target, data, selected }: EdgeProps<Ch
         <path
           className={`ad-edge-arrow${selected ? ' ad-edge-arrow--selected' : ''}${closed ? ' ad-edge-arrow--closed' : ''}`}
           data-testid="edge-arrow"
+          style={heat}
           d="M 0,0 L -11,-5.5 L -8,0 L -11,5.5 Z"
           transform={`translate(${end.x},${end.y}) rotate(${angle})`}
         />
@@ -243,7 +247,7 @@ export function ChannelEdge({ id, source, target, data, selected }: EdgeProps<Ch
               setRenaming(id);
             }}
             data-paused={closed || undefined}
-            title={`${dynamic ? `Dynamic channel ${name}${data?.openedBy ? `, opened by ${data.openedBy}` : ''}` : `Channel ${name}`}: ${describeOptions(channel?.options)}`}
+            title={`${dynamic ? `Dynamic channel ${name}${data?.openedBy ? `, opened by ${data.openedBy}` : ''}` : `Channel ${name}`}: ${describeOptions(channel?.options)}${used ? `, ${used}` : ''}`}
           >
             {renaming ? (
               <RenameInput initial={name} onDone={finishRename} />
@@ -299,6 +303,7 @@ export function ChannelEdge({ id, source, target, data, selected }: EdgeProps<Ch
                 channel={channel}
                 from={data?.fromName ?? '?'}
                 to={data?.toName ?? '?'}
+                used={used}
                 onError={setError}
               />
             )}
