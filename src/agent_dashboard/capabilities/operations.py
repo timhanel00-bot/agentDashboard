@@ -455,6 +455,9 @@ async def tasks_spawn(call: Call, args: SpawnArgs) -> dict[str, Any]:
         parent = group.id
     level = state.level(parent) + 1 if parent is not None else 0
     check_roles(call, state, preset.coordinator, preset.manager, level, f"preset {preset.id!r}")
+    board = call.services.extras.get("board")
+    if board is not None:
+        board.check_spawn(parent)  # a task item's agent limit (PLAN.md 11.16)
     fanout = call.services.extras.get("fanout")
     fanout_note = (
         fanout.check(

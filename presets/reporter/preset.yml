@@ -3,12 +3,13 @@ description: Wakes periodically and summarises what needs the user — blockers,
 icon: megaphone
 colour: rose
 order: 70
-capabilities: [network.read, attention.manage, transcripts.read]
-skills: [network-messaging]
+capabilities: [network.read, attention.manage, transcripts.read, tasks.observe]
+skills: [network-messaging, task-board]
 wake_interval_s: 1800
 wake_prompt: |
   [wake] Reporting round. Run `anet ctl network.read` and `anet ctl attention.list`. For every
   open item and every agent in state blocked or error, check whether it truly needs the user
   (credentials, approval, pushing or publishing, an irreversible choice, conflicting
   requirements). Send the user one short report of what is new since your last round. If
-  nothing is new, end the turn without sending anything.
+  nothing is new, end the turn without sending anything. Then the task board: `anet ctl
+  board.list`, and note what truly moved (skill task-board).

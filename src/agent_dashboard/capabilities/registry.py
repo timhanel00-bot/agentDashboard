@@ -6,6 +6,8 @@ How capabilities and roles combine (PLAN.md 6.1):
 * A coordinator (that is not a manager) never uses ``CHANGE_CAPABILITIES``, even when its own
   list names them: it messages across its scope and changes nothing.
 * Everyone else uses exactly the capabilities it holds.
+* A capability in ``REQUIRES`` counts only together with its base: agents hand it on like any
+  other capability, but it does nothing without the base.
 
 An orchestrator (a manager at level 0, ``is_orchestrator``) may hand out, and manage agents
 holding, any capability, so it can create every role but another level-0 manager. It does not
@@ -38,12 +40,20 @@ CAPABILITIES: dict[str, str] = {
     "skills.write": "Add and edit skills; every change is a recorded revision.",
     "transcripts.read": "Read other agents' transcripts, event logs and messages.",
     "attention.manage": "List and resolve attention items (blockers, questions, permissions).",
+    "tasks.observe": (
+        "Note task items and their progress on the Tasks board for the agents in your scope."
+    ),
     "repos.manage": (
         "Fetch the repos of your level and below from their forge, ask the host to publish a "
         "branch (the user approves unless the repo allows it), drop handed-in branches, and "
         "hand those repos (and bundles made by repo commands) over to your level and below."
     ),
 }
+
+# Capabilities that work only together with another one. Any agent may hand one on that holds
+# it (an orchestrator spawns a reporter that observes tasks), but it counts only while its base
+# is held: ``tasks.observe`` judges progress from transcripts.
+REQUIRES: dict[str, str] = {"tasks.observe": "transcripts.read"}
 
 
 # What options.manager implies (PLAN.md 11.6).
@@ -61,6 +71,7 @@ CHANGE_CAPABILITIES: frozenset[str] = frozenset(
 def effective_capabilities(agent: AgentNode) -> set[str]:
     """The capabilities an agent can use: its own, adjusted by its role (module docstring)."""
     held = set(agent.capabilities)
+    held -= {cap for cap, base in REQUIRES.items() if base not in held}
     if agent.options.manager:
         return held | MANAGER_CAPABILITIES
     if agent.options.coordinator:

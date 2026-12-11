@@ -1,0 +1,163 @@
+"""Task items of the Tasks board and what the board view shows of them (PLAN.md 11.16)."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from agent_dashboard.domain.base import DomainModel
+from agent_dashboard.domain.graph import AgentState, Role
+
+TaskOrigin = Literal["user", "observed"]
+TaskState = Literal["todo", "staffing", "running", "review", "done"]
+OPEN_STATES: frozenset[str] = frozenset({"todo", "staffing", "running", "review"})
+WarningCode = Literal["no_agents", "no_lead", "over_limit", "lead_stopped"]
+
+USER = "user"
+
+
+class Milestone(DomainModel):
+    id: str
+    text: str
+    # ``user`` or the agent that noted it.
+    by: str
+    at: str
+    percent: int | None = None
+
+
+class TaskItem(DomainModel):
+    id: str
+    title: str
+    description: str = ""
+    # ``observed``: put on the board by an agent with ``tasks.observe`` for work in manual mode.
+    origin: TaskOrigin = "user"
+    # ``user`` or the agent id that raised it.
+    created_by: str = USER
+    # Null while the item is in To do.
+    project: str | None = None
+    # The group node of its team, null in To do (and for observed items).
+    group: str | None = None
+    # Members outside the group: a shared repo controller, or every member of an observed item.
+    agents: list[str] = Field(default_factory=list)
+    state: TaskState = "todo"
+    difficulty: int | None = Field(None, ge=1, le=5)
+    difficulty_by: str | None = None
+    # Who wrote the title and the description: what the user wrote no agent overwrites.
+    title_by: str = USER
+    description_by: str | None = None
+    # Null: no limit. Agents spawning into the group are refused beyond it; the user is warned.
+    max_agents: int | None = Field(None, ge=1, le=64)
+    autostart: bool = True
+    # The agent leading it now (null before the start) and the user's choice (null: automatic).
+    lead: str | None = None
+    lead_pin: str | None = None
+    progress: int | None = Field(None, ge=0, le=100)
+    milestones: list[Milestone] = Field(default_factory=list)
+    order: float = 0
+    # Whether the board created the group (an empty one goes again when the item returns to To
+    # do); an adopted group always stays.
+    created_group: bool = False
+    created_at: str
+    started_at: str | None = None
+    done_at: str | None = None
+
+
+class TaskMember(DomainModel):
+    id: str
+    name: str
+    preset: str | None
+    state: AgentState
+    # ``worker``, ``mid-level`` or ``top-level`` (``domain/ranks.py``).
+    tier: str
+    role: Role
+    lead: bool
+    # Other open items this agent is a member of.
+    other_tasks: list[str] = Field(default_factory=list)
+
+
+class TaskMetrics(DomainModel):
+    agents: int
+    messages: int
+    # An estimate of the tokens the members' models read (``board/tokens.py``), not a bill.
+    tokens: int
+
+
+class TaskView(TaskItem):
+    members: list[TaskMember]
+    metrics: TaskMetrics
+    # Open attention items of members.
+    attention: int
+    warnings: list[WarningCode]
+    group_name: str | None = None
+    # Name of the agent that raised an observed item (null for the user's own).
+    created_by_name: str | None = None
+
+
+class BoardGroup(DomainModel):
+    id: str
+    name: str
+    agents: int
+
+
+class BoardProject(DomainModel):
+    id: str
+    name: str
+    # Top-level groups without an open item: what a to-do can adopt.
+    groups: list[BoardGroup]
+
+
+class Board(DomainModel):
+    tasks: list[TaskView]
+    projects: list[BoardProject]
+
+
+# ---------------------------------------------------------------------- requests
+
+
+class TaskCreate(DomainModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field("", max_length=20_000)
+    difficulty: int | None = Field(None, ge=1, le=5)
+    max_agents: int | None = Field(None, ge=1, le=64)
+    autostart: bool = True
+    # Straight onto a project's lane (a new group is created) instead of To do.
+    project: str | None = None
+
+
+class TaskPatch(DomainModel):
+    title: str | None = Field(None, min_length=1, max_length=200)
+    description: str | None = Field(None, max_length=20_000)
+    difficulty: int | None = Field(None, ge=1, le=5)
+    max_agents: int | None = Field(None, ge=1, le=64)
+    autostart: bool | None = None
+    lead_pin: str | None = None
+    order: float | None = None
+    agents: list[str] | None = Field(None, max_length=64)
+
+
+class AssignRequest(DomainModel):
+    project: str | None = None
+    group: str | None = None
+
+
+class JoinedRequest(DomainModel):
+    agent: str
+
+
+class TellRequest(DomainModel):
+    text: str = Field(min_length=1, max_length=20_000)
+
+
+class CloseRequest(DomainModel):
+    stop_agents: bool = False
+
+
+class TrackRequest(DomainModel):
+    group: str
+
+
+class TaskRemoved(DomainModel):
+    id: str
+    # Nodes deleted with the item's group.
+    removed: list[str] = Field(default_factory=list)

@@ -81,6 +81,8 @@ def test_every_operation_has_a_case():
     repos = {op for op in OPERATIONS if op.startswith(("repos.", "bundles."))}
     # tasks.restart and bridges.close are role-gated (no capability); test_roles covers them.
     repos |= {"tasks.restart", "bridges.close"}
+    # The board.* operations need task items; tests/board covers them.
+    repos |= {op for op in OPERATIONS if op.startswith("board.")}
     assert set(VALID_CALLS) == set(OPERATIONS) - {"control.list"} - repos
 
 
