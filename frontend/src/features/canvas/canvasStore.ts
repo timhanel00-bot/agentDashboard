@@ -1,6 +1,6 @@
 /**
  * Canvas UI state: which groups are expanded (kept in localStorage), the focused group, drag
- * feedback and open fold-outs.
+ * feedback, open fold-outs and the nodes selected together.
  */
 import { create } from 'zustand';
 import type { GraphNode } from '../../api/types';
@@ -57,6 +57,9 @@ interface CanvasState {
   /** Open fold-out per node id. */
   foldouts: Record<string, string | null>;
   selectedEdge: string | null;
+  /** Nodes selected together by a box (Shift+drag) or Shift+click (PLAN 11.12); the inspector
+   * shows the dashboard's `selectedId`, which may be one of them. */
+  picked: string[];
   /** Edge whose channel name is being edited inline. */
   renamingEdge: string | null;
   /** Latest runtime progress line per agent (`runtime.progress`, e.g. a terok start). */
@@ -71,6 +74,7 @@ interface CanvasState {
   setDrop(target: { id: string; mode: DropMode } | null, leaving?: string | null): void;
   toggleFoldout(nodeId: string, foldout: string): void;
   selectEdge(id: string | null): void;
+  setPicked(ids: string[]): void;
   renameEdge(id: string | null): void;
   setProgress(agent: string, text: string): void;
 }
@@ -85,6 +89,7 @@ export const useCanvas = create<CanvasState>()((set, get) => ({
   leaving: null,
   foldouts: {},
   selectedEdge: null,
+  picked: [],
   renamingEdge: null,
   progress: {},
 
@@ -141,6 +146,10 @@ export const useCanvas = create<CanvasState>()((set, get) => ({
   selectEdge(id) {
     set({ selectedEdge: id, renamingEdge: null });
   },
+  setPicked(ids) {
+    const same = ids.length === get().picked.length && ids.every((id, i) => id === get().picked[i]);
+    if (!same) set({ picked: ids });
+  },
   renameEdge(id) {
     set({ renamingEdge: id });
   },
@@ -162,6 +171,7 @@ useDashboard.subscribe((state) => {
     leaving: null,
     foldouts: {},
     selectedEdge: null,
+    picked: [],
     renamingEdge: null,
   });
 });

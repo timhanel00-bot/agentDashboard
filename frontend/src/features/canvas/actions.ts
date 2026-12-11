@@ -5,6 +5,7 @@ import { confirmed } from '../../app/confirmed';
 import { useDashboard } from '../../app/store';
 import { confirmAction } from '../../ui';
 import { asksAtCreation, instantiatePreset, openCreateFromPreset, usePresets } from '../palette/presets';
+import { deletionRoots, describeDeletion } from './selection';
 import { withChannel, type ConnectionPlan, type PaletteDropAction, type PortMerge, type Scope, type XY } from './model';
 
 const round = (p: XY): XY => ({ x: Math.round(p.x), y: Math.round(p.y) });
@@ -138,6 +139,24 @@ export async function deleteNodeConfirmed(node: GraphNode): Promise<boolean> {
   );
   const { selectedId, select } = useDashboard.getState();
   if (selectedId === node.id) select(null);
+  return true;
+}
+
+/**
+ * Delete several selected nodes after one confirmation that names what goes; a node inside another
+ * selected group goes with that group. One node: the single delete. Returns whether it ran.
+ */
+export async function deleteNodesConfirmed(ids: string[]): Promise<boolean> {
+  const nodes = useDashboard.getState().nodes as Record<string, GraphNode>;
+  const roots = deletionRoots(ids, nodes);
+  if (roots.length <= 1) return roots.length === 1 && deleteNodeConfirmed(nodes[roots[0]]);
+  const ok = await confirmAction({ ...describeDeletion(roots, nodes), confirmLabel: 'Delete', danger: true });
+  if (!ok) return false;
+  for (const id of roots) {
+    await unwrap(api.DELETE('/api/nodes/{node_id}', { params: { path: { node_id: id } } }));
+  }
+  const { selectedId, select } = useDashboard.getState();
+  if (selectedId && roots.includes(selectedId)) select(null);
   return true;
 }
 
