@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateAgentDialog } from '../../app/CreateAgentDialog';
 import { useDashboard } from '../../app/store';
+import { useAttention } from '../attention/store';
 import { usePresets, type Preset } from '../palette/presets';
 import { BoardView } from './BoardView';
 import { useBoard, type TaskView } from './store';
@@ -51,8 +52,9 @@ function task(id: string, fields: Partial<TaskView>): TaskView {
     created_at: '2026-12-11T10:00:00Z',
     started_at: null,
     done_at: null,
+    cleanup: null,
     members: [],
-    metrics: { agents: 0, messages: 0, tokens: 0 },
+    metrics: { agents: 0, messages: 0, tokens: 0, calls: 0, tokens_new: 0 },
     attention: 0,
     warnings: [],
     group_name: null,
@@ -72,7 +74,7 @@ const running = task('Port the solver', {
     { id: 'a1', name: 'Lead', preset: 'worker', state: 'working', tier: 'mid-level', role: 'plain', lead: true, other_tasks: [] },
     { id: 'a2', name: 'Helper', preset: 'worker', state: 'idle', tier: 'worker', role: 'plain', lead: false, other_tasks: [] },
   ],
-  metrics: { agents: 2, messages: 12, tokens: 1_500_000 },
+  metrics: { agents: 2, messages: 12, tokens: 1_500_000, calls: 19, tokens_new: 86_000 },
   warnings: ['no_lead'],
 });
 const todo = task('Write docs', { order: 1 });
@@ -136,7 +138,9 @@ describe('Tasks view', () => {
     expect(within(card).getByText('Running')).toBeTruthy();
     expect(within(card).getByText('Builds on GPUs')).toBeTruthy();
     expect(within(card).getByText(/Nobody can lead/)).toBeTruthy();
-    expect(within(card).getByText('~1.5M tok')).toBeTruthy();
+    expect(within(card).getByText('~1.5M read').getAttribute('title')).toBe(
+      '19 model calls · ~86k new · ~1.5M read (each call reads the whole context again; an estimate, not a bill)',
+    );
     expect(card.dataset.size).toBe('l');
     expect(within(screen.getByRole('region', { name: 'To do' })).getByText('Write docs')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Project Alpha' })).getByText(/Drag a to-do here/)).toBeTruthy();
@@ -179,6 +183,29 @@ describe('Tasks view', () => {
     const sheet = await screen.findByRole('complementary', { name: 'task details' });
     expect((within(sheet).getByLabelText('Title') as HTMLInputElement).value).toBe('Port the solver');
     expect(within(sheet).getByText('Helper')).toBeTruthy();
+    expect(within(sheet).getByText(/^19 model calls · ~86k new · ~1\.5M read \(each call/)).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Close task' })).toBeTruthy();
+  });
+
+  it('shows the question whether to remove the team on the card and in the sheet', async () => {
+    const plan = { group: 'g1', group_agents: ['a1', 'a2'], group_groups: 0, agents: [], kept: [] };
+    const review = { ...running, state: 'review' as const, attention: 1, cleanup: { attention: 'q1', agent: 'rep', plan } };
+    useAttention.setState({
+      loaded: true,
+      available: true,
+      items: {
+        q1: { id: 'q1', agent: 'rep', kind: 'cleanup', summary: 'Remove its team?', created_at: '2026-12-11T10:00:00Z', resolved_at: null, project: 'beta' },
+      },
+    });
+    render(<Harness />);
+    await screen.findByRole('article', { name: 'Task Port the solver' });
+    act(() => useBoard.setState((s) => ({ tasks: { ...s.tasks, [review.id]: review } })));
+    const card = screen.getByRole('article', { name: 'Task Port the solver' });
+    fireEvent.click(within(card).getByRole('button', { name: /Remove team\?/ }));
+    const sheet = await screen.findByRole('complementary', { name: 'task details' });
+    expect(within(sheet).getByText('Remove its team?')).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Remove team' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Keep' })).toBeTruthy();
+    expect(within(sheet).getByLabelText(/Remove its team: agents, group and channels/)).toBeTruthy();
   });
 });

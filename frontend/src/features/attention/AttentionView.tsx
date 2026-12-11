@@ -1,10 +1,11 @@
 /** Attention list (drawer) and its header count badge. */
-import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { isVaultError, UnlockVaultButton } from '../../app/vault';
 import { Button, EmptyState, ErrorText } from '../../ui';
+import { CleanupActions } from '../board/Cleanup';
 import { BridgeRequestActions } from '../bridge/BridgeRequests';
 import { useCanvas } from '../canvas/canvasStore';
 import { ChangeRequestActions } from '../repos/Changes';
@@ -23,6 +24,7 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   option: { icon: ToggleLeft, label: 'Option' },
   fanout: { icon: Network, label: 'Fan-out' },
   bridge: { icon: Server, label: 'Compute request' },
+  cleanup: { icon: Trash2, label: 'Task done' },
 };
 
 export function relativeTime(iso: string, now = Date.now()): string {
@@ -104,25 +106,29 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
         {item.kind === 'change' && <ChangeRequestActions itemId={item.id} />}
         {item.kind === 'option' && <OptionActions agentId={item.agent} summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
+        {item.kind === 'cleanup' && <CleanupActions itemId={item.id} />}
         <ErrorText error={error} />
       </div>
-      <Button
-        size="sm"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          setError(null);
-          try {
-            await resolve(item.id);
-          } catch (err) {
-            setError(err);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        Resolve
-      </Button>
+      {/* Keep answers a cleanup question: no second button for the same. */}
+      {item.kind !== 'cleanup' && (
+        <Button
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setError(null);
+            try {
+              await resolve(item.id);
+            } catch (err) {
+              setError(err);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Resolve
+        </Button>
+      )}
     </li>
   );
 }

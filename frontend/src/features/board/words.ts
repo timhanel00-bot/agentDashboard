@@ -5,6 +5,7 @@ import { useDashboard } from '../../app/store';
 import { useCanvas } from '../canvas/canvasStore';
 import { freeSlot } from '../canvas/model';
 import { openCreateFromPreset, type Preset } from '../palette/presets';
+import { compact } from './size';
 import { joinedTask, useBoard, type TaskState, type TaskView } from './store';
 
 export const STATE_LABEL: Record<TaskState, string> = {
@@ -30,9 +31,16 @@ export const WARNING_TEXT: Record<TaskView['warnings'][number], string> = {
   lead_stopped: 'Its lead is not running',
 };
 
-export const TOKENS_TITLE =
-  'Estimate of the tokens the members’ models read (each model call re-reads its context). ' +
-  'Not a bill: output, caching and identical calls are not told apart.';
+/**
+ * The token estimates in words (`board/tokens.py`): the read number alone, "~1.2M read", reads as
+ * consumption; this says what it is.
+ */
+export function tokensText({ calls, tokens_new, tokens }: TaskView['metrics']): string {
+  return (
+    `${calls} model ${calls === 1 ? 'call' : 'calls'} · ~${compact(tokens_new)} new · ~${compact(tokens)} read ` +
+    '(each call reads the whole context again; an estimate, not a bill)'
+  );
+}
 
 export const DIFFICULTY_TITLE = ['', 'Small', 'Modest', 'Medium', 'Large', 'Very large'];
 

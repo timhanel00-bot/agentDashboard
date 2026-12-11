@@ -137,6 +137,17 @@ export async function closeTask(id: string, stopAgents: boolean): Promise<TaskVi
   );
 }
 
+/**
+ * Close the item and remove its team (agents, group, channels). The server asks first (409
+ * `needs_confirm`) when nobody asked the user yet or the team changed since. Null: declined.
+ */
+export async function cleanupTask(id: string): Promise<TaskView | null> {
+  const done = await confirmed('Remove the team?', 'Remove team', (confirm) =>
+    unwrap(api.POST('/api/board/tasks/{task_id}/cleanup', { ...path(id), body: { confirm } })),
+  );
+  return done && put(done.task);
+}
+
 export async function reopenTask(id: string): Promise<TaskView> {
   return put(await unwrap(api.POST('/api/board/tasks/{task_id}/reopen', path(id))));
 }

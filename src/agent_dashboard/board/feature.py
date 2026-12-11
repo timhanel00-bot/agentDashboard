@@ -13,8 +13,10 @@ from agent_dashboard.board import operations  # noqa: F401 - registers the contr
 from agent_dashboard.board.models import (
     AssignRequest,
     Board,
+    CleanupRequest,
     CloseRequest,
     JoinedRequest,
+    TaskCleaned,
     TaskCreate,
     TaskPatch,
     TaskRemoved,
@@ -120,6 +122,15 @@ async def tell_task(task_id: str, body: TellRequest, services: ServicesDep) -> T
 @router.post("/api/board/tasks/{task_id}/close", response_model=TaskView)
 async def close_task(task_id: str, body: CloseRequest, services: ServicesDep) -> TaskView:
     return board(services).close(task_id, body.stop_agents)
+
+
+@router.post("/api/board/tasks/{task_id}/cleanup", response_model=TaskCleaned)
+async def cleanup_task(task_id: str, body: CleanupRequest, services: ServicesDep) -> TaskCleaned:
+    """Close the item and remove its team: the group with everything inside, the members outside
+    it that are in no other open item, and groups left empty. When the team differs from what the
+    user was asked about (or nobody asked), 409 with ``needs_confirm`` names what goes."""
+    view, removed = await board(services).cleanup(task_id, body.confirm)
+    return TaskCleaned(task=view, removed=removed)
 
 
 @router.post("/api/board/tasks/{task_id}/reopen", response_model=TaskView)

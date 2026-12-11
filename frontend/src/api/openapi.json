@@ -1033,7 +1033,8 @@
               "change",
               "option",
               "fanout",
-              "bridge"
+              "bridge",
+              "cleanup"
             ],
             "title": "Kind",
             "type": "string"
@@ -3190,6 +3191,91 @@
           "api_key"
         ],
         "title": "ClaudeApiUpdate",
+        "type": "object"
+      },
+      "CleanupAsk": {
+        "description": "The open question to the user whether to remove a finished item's team.",
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "attention": {
+            "title": "Attention",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/CleanupPlan"
+          }
+        },
+        "required": [
+          "attention",
+          "agent",
+          "plan"
+        ],
+        "title": "CleanupAsk",
+        "type": "object"
+      },
+      "CleanupPlan": {
+        "description": "What removing a finished item's team deletes (PLAN.md 11.17), computed from the graph.",
+        "properties": {
+          "agents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
+          },
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "group_agents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Group Agents",
+            "type": "array"
+          },
+          "group_groups": {
+            "default": 0,
+            "title": "Group Groups",
+            "type": "integer"
+          },
+          "kept": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kept",
+            "type": "array"
+          }
+        },
+        "required": [
+          "group",
+          "group_agents",
+          "group_groups",
+          "agents",
+          "kept"
+        ],
+        "title": "CleanupPlan",
+        "type": "object"
+      },
+      "CleanupRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "CleanupRequest",
         "type": "object"
       },
       "CloseRequest": {
@@ -10561,6 +10647,26 @@
         "title": "TargetState",
         "type": "object"
       },
+      "TaskCleaned": {
+        "properties": {
+          "removed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed",
+            "type": "array"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskView"
+          }
+        },
+        "required": [
+          "task",
+          "removed"
+        ],
+        "title": "TaskCleaned",
+        "type": "object"
+      },
       "TaskCreate": {
         "properties": {
           "autostart": {
@@ -10703,6 +10809,10 @@
             "title": "Agents",
             "type": "integer"
           },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
           "messages": {
             "title": "Messages",
             "type": "integer"
@@ -10710,12 +10820,18 @@
           "tokens": {
             "title": "Tokens",
             "type": "integer"
+          },
+          "tokens_new": {
+            "title": "Tokens New",
+            "type": "integer"
           }
         },
         "required": [
           "agents",
           "messages",
-          "tokens"
+          "tokens",
+          "calls",
+          "tokens_new"
         ],
         "title": "TaskMetrics",
         "type": "object"
@@ -10863,6 +10979,16 @@
             "default": true,
             "title": "Autostart",
             "type": "boolean"
+          },
+          "cleanup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CleanupAsk"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "title": "Created At",
@@ -11127,6 +11253,7 @@
           "created_at",
           "started_at",
           "done_at",
+          "cleanup",
           "members",
           "metrics",
           "attention",
@@ -13315,6 +13442,59 @@
           }
         },
         "summary": "Assign Task",
+        "tags": [
+          "board"
+        ]
+      }
+    },
+    "/api/board/tasks/{task_id}/cleanup": {
+      "post": {
+        "description": "Close the item and remove its team: the group with everything inside, the members outside\nit that are in no other open item, and groups left empty. When the team differs from what the\nuser was asked about (or nobody asked), 409 with ``needs_confirm`` names what goes.",
+        "operationId": "cleanup_task_api_board_tasks__task_id__cleanup_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CleanupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskCleaned"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cleanup Task",
         "tags": [
           "board"
         ]

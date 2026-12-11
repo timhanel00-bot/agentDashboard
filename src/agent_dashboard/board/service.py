@@ -30,6 +30,8 @@ from agent_dashboard.board.models import (
     Board,
     BoardGroup,
     BoardProject,
+    CleanupAsk,
+    CleanupPlan,
     Milestone,
     TaskItem,
     TaskMember,
@@ -217,6 +219,7 @@ class BoardService:
         ctx = ctx or self._context([*self._open(), item])
         state = ctx.state
         members = self.members(item, state)
+        tallies = [self.tokens.tally(m.id) for m in members]
         lead = state.nodes.get(item.lead) if item.lead else None
         group = state.nodes.get(item.group) if item.group else None
         creator = state.nodes.get(item.created_by) if item.created_by != USER else None
@@ -238,9 +241,12 @@ class BoardService:
             metrics=TaskMetrics(
                 agents=len(members),
                 messages=sum(ctx.messages.get(m.id, 0) for m in members),
-                tokens=sum(self.tokens.total(m.id) for m in members),
+                tokens=sum(t.read for t in tallies),
+                calls=sum(t.calls for t in tallies),
+                tokens_new=sum(t.new for t in tallies),
             ),
-            attention=sum(ctx.attention.get(m.id, 0) for m in members),
+            attention=sum(ctx.attention.get(m.id, 0) for m in members)
+            + (item.cleanup is not None and item.cleanup.agent not in {m.id for m in members}),
             warnings=self.warnings(item, members, lead if isinstance(lead, AgentNode) else None),
             group_name=group.name if group is not None else None,
             created_by_name=creator.name if creator is not None else None,
@@ -506,6 +512,7 @@ class BoardService:
         state = self.services.graph.load()
         members = self.members(item, state)
         item.state, item.done_at = "done", now_iso()
+        self._drop_ask(item)  # the user decided about the team by hand
         view = self._save(item)
         if stop_agents:
             elsewhere = {m.id for other in self._open() for m in self.members(other, state)}
@@ -525,6 +532,7 @@ class BoardService:
             if carrier is not None and carrier.id != item.id:
                 raise BoardConflict(f"its group now carries {carrier.title!r}")
         item.state, item.done_at = "running", None
+        self._drop_ask(item)
         return self._save(item)
 
     async def delete(
@@ -547,7 +555,148 @@ class BoardService:
             from agent_dashboard.graph.feature import delete_node  # noqa: PLC0415
 
             removed = (await delete_node(group, self.services)).removed
+        self._drop_ask(item)
         self._remove(item.id)
+        return removed
+
+    # ------------------------------------------------------------------ removing a finished team
+
+    def cleanup_plan(self, item: TaskItem, state: GraphState) -> CleanupPlan:
+        """What removing the item's team deletes now: the group with everything inside and the
+        members outside it. Members also in another open item stay; a group holding one of them
+        stays too, and its other agents go one by one."""
+        members = self.members(item, state)
+        elsewhere = {
+            m.id
+            for other in self._open()
+            if other.id != item.id
+            for m in self.members(other, state)
+        }
+        plan = CleanupPlan(kept=[m.id for m in members if m.id in elsewhere])
+        inside: set[str] = set()
+        group = state.nodes.get(item.group) if item.group else None
+        if isinstance(group, GroupNode):
+            inside = set(state.descendant_agents(group.id))
+            if inside.isdisjoint(plan.kept):
+                plan.group = group.id
+                plan.group_agents = [m.id for m in members if m.id in inside]
+                plan.group_groups = sum(
+                    isinstance(state.nodes[n], GroupNode) for n in state.descendants(group.id)
+                )
+        plan.agents = [
+            m.id
+            for m in members
+            if m.id not in elsewhere and not (plan.group is not None and m.id in inside)
+        ]
+        return plan
+
+    def describe_cleanup(self, item: TaskItem, plan: CleanupPlan, state: GraphState) -> str:
+        """What the removal deletes and keeps, in words for the user."""
+
+        def names(ids: list[str]) -> str:
+            found = [state.nodes[i].name for i in ids if i in state.nodes]
+            return ", ".join(found[:-1]) + (" and " if len(found) > 1 else "") + found[-1]
+
+        def count(n: int, word: str) -> str:
+            return f"{n} {word}{'' if n == 1 else 's'}"
+
+        parts: list[str] = []
+        if plan.group is not None:
+            inside = [count(len(plan.group_agents), "agent")]
+            if plan.group_groups:
+                inside.append(count(plan.group_groups, "nested group"))
+            name = state.nodes[plan.group].name
+            parts.append(f"the group {name} with the {' and '.join(inside)} inside it")
+        if plan.agents:
+            where = " outside it" if plan.group is not None else ""
+            word = "agents" if len(plan.agents) > 1 else "agent"
+            parts.append(f"the {word} {names(plan.agents)}{where}")
+        text = (
+            f"This deletes {' and '.join(parts)}, with their channels."
+            if parts
+            else "Nothing is left to delete."
+        )
+        if plan.kept:
+            text += f" Kept, because they also work on another open task: {names(plan.kept)}."
+        return text
+
+    def ask_cleanup(self, item: TaskItem, agent_id: str) -> bool:
+        """Ask the user, in the name of ``agent_id``, whether to remove the finished item's team
+        (an attention item of kind ``cleanup``). False when nothing would go."""
+        attention = self.services.extras.get("attention")
+        if attention is None:
+            return False
+        state = self.services.graph.load()
+        plan = self.cleanup_plan(item, state)
+        if item.cleanup is not None and item.cleanup.plan.key() == plan.key():
+            return True
+        self._drop_ask(item)
+        if plan.empty():
+            return False
+        summary = f"{item.title!r} is finished. Remove its team? " + self.describe_cleanup(
+            item, plan, state
+        )
+        entry = attention.raise_item(agent_id, "cleanup", summary)
+        item.cleanup = CleanupAsk(attention=entry.id, agent=agent_id, plan=plan)
+        return True
+
+    def _drop_ask(self, item: TaskItem) -> None:
+        """Resolve the item's question about its team: it no longer applies."""
+        ask, item.cleanup = item.cleanup, None
+        if ask is None:
+            return
+        self._write(item)
+        attention = self.services.extras.get("attention")
+        if attention is not None:
+            try:
+                attention.resolve(ask.attention)
+            except NotFound:
+                pass
+
+    async def cleanup(self, item_id: str, confirm: bool = False) -> tuple[TaskView, list[str]]:
+        """Close the item and delete its team: the group with everything inside, and the members
+        outside it that are in no other open item, through the path of ``DELETE /api/nodes``.
+        A team that differs from what the user was asked about needs a confirmation (409)."""
+        item = self.get(item_id)
+        if item.state == "todo":
+            raise BoardConflict(f"{item.title!r} is in To do; it has no team")
+        state = self.services.graph.load()
+        plan = self.cleanup_plan(item, state)
+        asked = item.cleanup.plan if item.cleanup is not None else None
+        if not confirm and not plan.empty() and (asked is None or plan.key() != asked.key()):
+            changed = "Its team changed since you were asked. " if asked is not None else ""
+            raise NeedsConfirm(changed + self.describe_cleanup(item, plan, state))
+        self._drop_ask(item)
+        if item.state != "done":
+            # Done first: the deleted group then leaves a done item, not one sent back to To do.
+            item.state, item.done_at = "done", now_iso()
+        self._save(item)
+        removed = await self._remove_team(plan)
+        return self.view(self.get(item_id)), removed
+
+    async def _remove_team(self, plan: CleanupPlan) -> list[str]:
+        from agent_dashboard.graph.feature import delete_node  # noqa: PLC0415
+
+        removed: list[str] = []
+        parents: set[str] = set()
+        state = self.services.graph.load()
+        for node_id in [*([plan.group] if plan.group else []), *plan.agents]:
+            node = state.nodes.get(node_id)
+            if node is None or node_id in removed:
+                continue
+            if node.parent is not None:
+                parents.add(node.parent)
+            removed += (await delete_node(node_id, self.services)).removed
+        # A group the removal left empty goes too, and so on upwards.
+        for parent in parents:
+            current: str | None = parent
+            while current is not None:
+                state = self.services.graph.load()
+                if current not in state.nodes or state.children(current):
+                    break
+                above = state.nodes[current].parent
+                removed += (await delete_node(current, self.services)).removed
+                current = above
         return removed
 
     def track(self, group_id: str) -> TaskView:
@@ -692,10 +841,20 @@ class BoardService:
         bus = self.services.bus
         bus.subscribe("node", self._on_node)
         bus.subscribe("agent.state", lambda _e: self.schedule())
-        bus.subscribe("attention", lambda _e: self.schedule())
+        bus.subscribe("attention", self._on_attention)
         bus.subscribe("message", self._on_message)
         bus.subscribe("session.event", self._on_session_event)
         bus.subscribe("project.deleted", self._on_project_deleted)
+
+    def _on_attention(self, event: Event) -> None:
+        data = event.data if isinstance(event.data, dict) else {}
+        if event.type == "attention.resolved" and data.get("id"):
+            # Keep, or the item resolved by hand: the question is answered.
+            for item in self.items():
+                if item.cleanup is not None and item.cleanup.attention == data["id"]:
+                    item.cleanup = None
+                    self._write(item)
+        self.schedule()
 
     def _on_message(self, event: Event) -> None:
         if event.type == "message":
@@ -704,7 +863,7 @@ class BoardService:
     def _on_session_event(self, event: Event) -> None:
         data = event.data if isinstance(event.data, dict) else {}
         if data.get("kind") == "usage" and self.tokens.note(
-            data.get("agent", ""), data.get("data") or {}
+            data.get("agent", ""), data.get("data") or {}, data.get("session_id")
         ):
             self.schedule()
 
@@ -723,6 +882,7 @@ class BoardService:
                 item.group, item.created_group = None, False
                 if item.state in OPEN_STATES:
                     item.state, item.lead = "todo", None
+                self._drop_ask(item)
                 changed = True
             if node_id in item.agents:
                 item.agents.remove(node_id)
@@ -730,6 +890,11 @@ class BoardService:
             if item.lead_pin == node_id:
                 item.lead_pin = None
                 changed = True
+            if (
+                item.cleanup is not None
+                and self.cleanup_plan(item, self.services.graph.load()).empty()
+            ):
+                self._drop_ask(item)  # removed some other way: nothing left to ask about
             if changed:
                 self._write(item)
         self.tokens.forget(node_id)

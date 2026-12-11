@@ -26,6 +26,42 @@ class Milestone(DomainModel):
     percent: int | None = None
 
 
+class CleanupPlan(DomainModel):
+    """What removing a finished item's team deletes (PLAN.md 11.17), computed from the graph."""
+
+    # The item's group, deleted with everything inside it; null when there is none or when a
+    # member inside is also in another open item (then its other agents go one by one).
+    group: str | None = None
+    group_agents: list[str] = Field(default_factory=list)
+    group_groups: int = 0
+    # Members deleted one by one: outside the group, or inside a group that stays.
+    agents: list[str] = Field(default_factory=list)
+    # Members that are also in another open item: they stay.
+    kept: list[str] = Field(default_factory=list)
+
+    def empty(self) -> bool:
+        return self.group is None and not self.agents
+
+    def key(self) -> tuple:
+        """What the user agreed to, independent of order."""
+        return (
+            self.group,
+            sorted(self.group_agents),
+            self.group_groups,
+            sorted(self.agents),
+            sorted(self.kept),
+        )
+
+
+class CleanupAsk(DomainModel):
+    """The open question to the user whether to remove a finished item's team."""
+
+    # The attention item of kind ``cleanup`` and the agent in whose name it was raised.
+    attention: str
+    agent: str
+    plan: CleanupPlan
+
+
 class TaskItem(DomainModel):
     id: str
     title: str
@@ -61,6 +97,8 @@ class TaskItem(DomainModel):
     created_at: str
     started_at: str | None = None
     done_at: str | None = None
+    # Asked when the lead (or an observer) reported the item done; null when nothing is asked.
+    cleanup: CleanupAsk | None = None
 
 
 class TaskMember(DomainModel):
@@ -79,8 +117,12 @@ class TaskMember(DomainModel):
 class TaskMetrics(DomainModel):
     agents: int
     messages: int
-    # An estimate of the tokens the members' models read (``board/tokens.py``), not a bill.
+    # Estimates from the members' context readings (``board/tokens.py``), not a bill: the tokens
+    # their models read (each call reads the whole context again), the model calls, and the
+    # tokens that entered a context for the first time.
     tokens: int
+    calls: int
+    tokens_new: int
 
 
 class TaskView(TaskItem):
@@ -153,8 +195,19 @@ class CloseRequest(DomainModel):
     stop_agents: bool = False
 
 
+class CleanupRequest(DomainModel):
+    # Agreed to the 409 ``needs_confirm`` question (the team differs from what was asked).
+    confirm: bool = False
+
+
 class TrackRequest(DomainModel):
     group: str
+
+
+class TaskCleaned(DomainModel):
+    task: TaskView
+    # Nodes deleted with the team.
+    removed: list[str] = Field(default_factory=list)
 
 
 class TaskRemoved(DomainModel):
