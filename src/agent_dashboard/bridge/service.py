@@ -16,9 +16,10 @@ Readings per target, shown on the checkbox's badge:
   badge); until then ``Open`` is shown with its age.
 * ``Unknown``: the route is connecting, or the gateway did not answer.
 
-An opened bridge stays open: every refresh activates a missing client and reconnects a dropped
-route (at most every ``RECONNECT_S``). Targets with a second factor never reconnect on their
-own; they raise an attention item and the panel asks for the factor.
+The dashboard connects only when the user clicks, and then once: a failed attempt, and a route that
+drops later, closes the bridge with the reason, and the next attempt is the next click. (A server
+that refuses us may block us for trying on.) A target with a second factor stays open without its
+route, raises an attention item, and the panel asks for the factor.
 """
 
 from __future__ import annotations
@@ -79,7 +80,12 @@ POLL_S = 30.0
 UNAVAILABLE_HOLD = 3
 INFO_TTL_S = 30.0
 START_WAIT_S = 20.0  # a freshly started gateway answers within this time
-RECONNECT_S = 60.0  # a dropped route of an open bridge is reconnected at most this often
+# Whether the container behind a connected route answers is asked again after this long.
+ANSWERED_S = 120.0
+RECHECK_S = 15.0
+ANSWER_TIMEOUT_S = 8.0
+TRY_AGAIN = "Nothing is tried again by itself. Tick the bridge to try once more."
+LOST = "The connection was lost, so the bridge was closed. Tick it to connect again."
 # Private Slurm jobs an agent's client may hold on a multi-job target.
 JOB_LIMIT = 1
 
@@ -95,6 +101,7 @@ class Track:
     login: bool = False
     prompt: str = ""
     error: str = ""
+    lost: bool = False  # closed because its route dropped; until it is opened again
 
     def apply(self, reading: str, now: float) -> None:
         self.observed = reading
@@ -129,13 +136,14 @@ class BridgeService:
         self._info: tuple[float, BridgeTargets, dict[str, TargetConfig]] | None = None
         self._tracks: dict[str, AgentTrack] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        # target -> (connected since, valid until, its container does not answer)
+        self._answers: dict[str, tuple[str, float, bool]] = {}
         # Bridges each running agent's session has an MCP server for.
         self._sessions: dict[str, set[str]] = {}
         # One change of the gateway's configuration at a time.
         self._config_lock = asyncio.Lock()
         self._routes: dict[str, dict[str, Any]] = {}
         self._routes_at = 0.0
-        self._reconnect_at: dict[str, float] = {}
         self._target_locks: dict[str, asyncio.Lock] = {}
 
     # ------------------------------------------------------------------ targets
@@ -536,13 +544,14 @@ class BridgeService:
         return self._with_ages(track.status)
 
     async def refresh(self, agent_id: str, keep_open: bool = True) -> AgentBridge:
-        """Read the agent's state; with ``keep_open`` also activate and reconnect its opened
-        targets (an opened bridge stays open, PLAN.md 7.2)."""
+        """Read the agent's state; with ``keep_open`` also add missing clients of its opened
+        targets and close those whose route dropped (PLAN.md 7.2)."""
         async with self._lock(agent_id):
             agent = self.services.graph.get_agent(agent_id)
             track = self._track(agent_id)
             status = await self._probe(agent, track)
-            if keep_open and status.status == "ok" and await self._keep_open(agent, status):
+            if keep_open and status.status == "ok" and await self._look_after(agent, status):
+                agent = self.services.graph.get_agent(agent_id)
                 status = await self._probe(agent, track)
             track.refreshed = time.monotonic()
             changed = track.status is None or _comparable(track.status) != _comparable(status)
@@ -596,6 +605,10 @@ class BridgeService:
             routes = {name: await self._route(name) for name in names}
         except GatewayError as exc:
             return finish("error", f"The computeMCP gateway does not answer: {exc.message}")
+        for name, route in routes.items():
+            cfg = configs.get(name, TargetConfig(name))
+            if self._active(agent.id, name) and await self._container_silent(name, route, cfg):
+                routes[name] = {**route, "silent": True}
         self._read_targets(agent, track, names, configs, routes)
         provisioned = await self.container_has_kit(result.container) if result.container else None
         if provisioned is False:
@@ -628,6 +641,22 @@ class BridgeService:
             )
         return finish("ok", "")
 
+    async def _container_silent(self, name: str, route: dict[str, Any], cfg: TargetConfig) -> bool:
+        """Whether the route is up but the container behind it is not: the gateway reports only
+        the route. An SSH server says its name first, so reading that is enough."""
+        port = route.get("local_port")
+        # Private Slurm jobs have containers of their own, which run only with a job.
+        if route.get("state") != "connected" or not port or cfg.multijob:
+            return False
+        since = str(route.get("connected_since"))
+        known = self._answers.get(name)
+        if known and known[0] == since and time.time() < known[1]:
+            return known[2]
+        silent = not await ssh_answers(int(port))
+        until = time.time() + (RECHECK_S if silent else ANSWERED_S)
+        self._answers[name] = (since, until, silent)
+        return silent
+
     def _read_targets(
         self,
         agent: AgentNode,
@@ -647,7 +676,7 @@ class BridgeService:
             if not enrolled:
                 reading = "Closed"
             elif state == "connected":
-                reading = "Open"
+                reading = "Unavailable" if route.get("silent") else "Open"
             elif state == "connecting" and not route.get("awaiting_factor"):
                 reading = "Unknown"
             elif state == "failed" or needs_factor:
@@ -657,8 +686,15 @@ class BridgeService:
             t.apply(reading, now)
             if state == "failed":
                 t.error = str(route.get("last_error") or "the route failed")
+            elif route.get("silent"):
+                t.error = (
+                    f"The gateway is connected to {cfg.host or name}, but the bridge's container "
+                    "there does not answer. `docker ps -a` and `docker logs` on that host tell why."
+                )
             elif state == "connected":
-                t.error = ""
+                t.error, t.lost = "", False
+            if t.lost:
+                t.error = LOST + (f"\n{route['last_error']}" if route.get("last_error") else "")
             wanted_login = name in agent.bridge_targets and needs_factor
             if wanted_login and not t.login:
                 self._raise_login(agent, name)
@@ -725,9 +761,10 @@ class BridgeService:
 
     # ------------------------------------------------------------------ keep opened bridges open
 
-    async def _keep_open(self, agent: AgentNode, status: AgentBridge) -> bool:
-        """Activate missing clients and reconnect dropped routes of opened bridges. Returns
-        whether anything was done (the caller reads the state again)."""
+    async def _look_after(self, agent: AgentNode, status: AgentBridge) -> bool:
+        """Activate missing clients of opened bridges, and close a bridge whose route dropped:
+        only the user's click connects. Returns whether anything was done (the caller reads the
+        state again)."""
         _, configs = await self._target_info()
         acted = False
         for item in status.targets:
@@ -736,20 +773,18 @@ class BridgeService:
             cfg = configs[item.name]
             track = self._track(agent.id).targets.setdefault(item.name, Track())
             try:
-                if await self._ensure_client(agent, item.name, cfg):
+                if item.route in ("disconnected", "failed") and not cfg.interactive_auth:
+                    acted = track.lost = True
+                    self._set_wanted(agent.id, item.name, False)
+                    record = self.store.get(agent.id, item.name)
+                    if record is not None:
+                        await self._deactivate(record)
+                elif await self._ensure_client(agent, item.name, cfg):
                     acted = True
-                if item.route in ("connected", "connecting") or cfg.interactive_auth:
-                    continue
-                if time.monotonic() < self._reconnect_at.get(item.name, 0.0):
-                    continue
-                self._reconnect_at[item.name] = time.monotonic() + RECONNECT_S
-                await self._connect(item.name)
-                track.error = ""
-                acted = True
             except GatewayError as exc:
                 track.error = exc.message
                 acted = True
-                log.warning("keeping %s open for %s failed: %s", item.name, agent.id, exc)
+                log.warning("looking after %s for %s failed: %s", item.name, agent.id, exc)
         return acted
 
     def _active(self, agent_id: str, target: str) -> bool:
@@ -807,8 +842,9 @@ class BridgeService:
     # ------------------------------------------------------------------ open and close
 
     async def open(self, agent_id: str, target: str, setup: bool = False) -> AgentBridge:
-        """Open a bridge for one agent: store it, and activate its client and connect the route
-        now when the task runs (else when it runs). Refused when the bridge is not offered to it.
+        """Open a bridge for one agent: connect the route, once, and activate the agent's client
+        (when its task runs). A failed attempt leaves the bridge closed. Refused when the bridge is
+        not offered to the agent.
 
         When the agent's project was made by the dashboard but lacks the client kit (or this
         agent's container predates it), this answers 409 with ``needs_setup`` and the text to
@@ -836,11 +872,12 @@ class BridgeService:
                         "project_bridge": status.project_bridge,
                     },
                 )
+            await self._connect_once(target)
             self._set_wanted(agent_id, target, True)
             await self.set_project_bridge(str(status.project_id), True, agent_id)
             return await self.refresh(agent_id)
+        await self._connect_once(target)
         self._set_wanted(agent_id, target, True)
-        self._reconnect_at.pop(target, None)  # the click asks for a connect now
         status = await self.refresh(agent_id)
         current = next((t for t in status.targets if t.name == target), None)
         if (
@@ -850,8 +887,24 @@ class BridgeService:
             and current.state != "Open"
             and not current.login
         ):
-            raise HTTPException(409, f"Could not open {target}: {current.error}")
+            await self.close(agent_id, target)
+            raise HTTPException(409, f"Could not open {target}: {current.error}\n{TRY_AGAIN}")
         return status
+
+    async def _connect_once(self, target: str) -> None:
+        """The one attempt of a click; a target with a second factor waits for the factor."""
+        _, configs = await self._target_info()
+        if configs.get(target, TargetConfig(target)).interactive_auth:
+            return
+        try:
+            route = await self._route(target, max_age_s=0)
+            if route.get("state") != "connected":
+                await self._connect(target)
+        except GatewayError as exc:
+            name = self.registry.names().get(target, target)
+            raise HTTPException(
+                409, f"Could not connect to {name}: {exc.message}\n{TRY_AGAIN}"
+            ) from exc
 
     async def submit_factor(self, agent_id: str, target: str, factor: str) -> AgentBridge:
         """Log ``target``'s route in with a second factor typed into the panel. The factor goes
@@ -1180,6 +1233,20 @@ class BridgeService:
                 await self.refresh(agent.id)
             except Exception:
                 log.exception("bridge refresh of %s failed", agent.id)
+
+
+async def ssh_answers(port: int) -> bool:
+    """Whether an SSH server answers at a local port."""
+    writer = None
+    try:
+        async with asyncio.timeout(ANSWER_TIMEOUT_S):
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            return (await reader.read(4)).startswith(b"SSH-")
+    except (OSError, TimeoutError):
+        return False
+    finally:
+        if writer is not None:
+            writer.close()
 
 
 async def container_has_kit(container: str) -> bool | None:

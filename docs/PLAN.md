@@ -532,13 +532,15 @@ example gateway configs: `docs/compute-bridge.md`.
   gateway refuses the token. Closing removes the block, ends the client's sessions, cancels its own
   non-terminal jobs and reloads; the route stays. computeMCP has no API for this, so both are file
   edits; they only touch ids with the `agentdash-` prefix.
-- Readings per target: `Open` (client and route connected), `Closed` (no client, or route
+- Readings per target: `Open` (client and route connected, and the container's SSH server answers:
+  the gateway itself only reports the route), `Closed` (no client, or route
   down), `Unavailable` (route failed, or waits for a second factor), `Unknown` (connecting, or
   no answer). `Unavailable` replaces `Open` only after 3 readings in a row; the panel shows the
   last state with its age meanwhile.
-- An open bridge stays open: each refresh (and the 30 s poll) adds a client the gateway
-  lost and reconnects a dropped route, at most once per `RECONNECT_S` (60 s). This fixes the
-  old "ticked but not open" checkbox, which only opened once per task start.
+- One click is one attempt. `open` connects the route once; when that fails the bridge stays
+  closed and the answer carries the reason. Each refresh (and the 30 s poll) adds a client the
+  gateway lost and closes a bridge whose route dropped, so ticked always means connected. The
+  dashboard never reconnects by itself, and targets it adds tell the gateway not to either.
 - Targets with `interactive_auth` never connect on their own. The panel shows a password-type
   field ("Log in"); `POST /api/agents/{id}/bridge/{t}/factor` `{factor}` passes it to the
   gateway's connect once and stores it nowhere. A `blocker` attention item points to it until

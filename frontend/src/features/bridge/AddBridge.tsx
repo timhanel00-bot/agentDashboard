@@ -81,7 +81,7 @@ export function AddBridge({ info, scope, onClose }: { info: BridgeTargets; scope
           title: 'Restart the computeMCP gateway?',
           body:
             'The gateway learns about hosts entered by hand only when it starts. This is needed once. The restart closes every connection ' +
-            'and stops the containers it runs on your Docker and Apptainer hosts, so commands running there end. Open bridges reconnect on their own, ' +
+            'and stops the containers it runs on your Docker and Apptainer hosts, so commands running there end. Open bridges close and need a click to open again, ' +
             'except those that ask for a one-time code.',
           confirmLabel: 'Restart and add',
         });
