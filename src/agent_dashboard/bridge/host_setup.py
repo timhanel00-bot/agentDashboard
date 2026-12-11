@@ -22,7 +22,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from agent_dashboard.bridge import mounts, slurm, ssh_config
+from agent_dashboard.bridge import config_files, mounts, slurm, ssh_config
 from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, parse_targets
 
 UNIT = "agentdash-compute-gateway.service"
@@ -41,6 +41,29 @@ answers = iter(["127.0.0.1", str(a["port"]), "n", "n"])
 wizard = Wizard(input_fn=lambda _: next(answers), print_fn=lambda *_: None, terminal=True)
 sys.exit(run_bootstrap(a["config"], wizard=wizard))
 """
+
+# The gateway's own loader and the check it makes at every start and reload, on a copy of the
+# configuration (``config_files.staged``).
+CHECK_SCRIPT = """
+import json, sys
+a = json.load(sys.stdin)
+try:
+    from compute_mcp.config import load_config
+    from compute_mcp.gateway import validate_config_allocations
+    validate_config_allocations(load_config(a["config"]))
+    error = ""
+except Exception as exc:
+    error = str(exc) or type(exc).__name__
+print(json.dumps({"error": error}))
+"""
+# Whether an installed computeMCP knows limits of a container: asked when the gateway has no
+# target yet whose ``container_limits`` would say it.
+LIMITS_SCRIPT = """
+from compute_mcp.config import ContainerConfig
+print("cpus" in ContainerConfig.__dataclass_fields__)
+"""
+# Sessions per client in a configuration the dashboard creates (computeMCP's default: 16).
+MAX_SESSIONS = 64
 
 # The account computeMCP makes in a Docker container for the gateway, with the user's id on that
 # host. computeMCP's default is ``ubuntu``, which Ubuntu images already have with id 1000: for
@@ -106,6 +129,7 @@ class HostSetup:
         self.venv = state_dir / "compute-gateway" / "venv"
         base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         self.unit = Path(base) / "systemd" / "user" / UNIT
+        self._limits: tuple[str, bool] | None = None
 
     def install(self, files: GatewayFiles, port: int) -> None:
         """Install, configure and start the gateway. Every step may be repeated."""
@@ -119,6 +143,10 @@ class HostSetup:
             self._script(BOOTSTRAP_SCRIPT, {"config": str(files.config), "port": port})
             # A new gateway knows its own SSH hosts file from the start: no restart later.
             self._use_own_ssh_config(files)
+            text = config_files.set_sessions(
+                files.config.read_text(), {"max_per_client": MAX_SESSIONS}
+            )
+            ssh_config._write(files.config, text, files.config.stat().st_mode & 0o777)
         self.unit.parent.mkdir(parents=True, exist_ok=True)
         self.unit.write_text(self._unit_text(files.config))
         self._run(["systemctl", "--user", "daemon-reload"])
@@ -278,6 +306,74 @@ class HostSetup:
         self._install_package(force=True)
         self._run(["systemctl", "--user", "restart", UNIT])
 
+    # ------------------------------------------------------------------ the gateway's computeMCP
+
+    def gateway_python(self) -> str | None:
+        """The Python the gateway runs with: of the user's own service when that is the one
+        that runs, else of the dashboard's installation."""
+        show = ["systemctl", "--user", "show", "-p", "ExecStart", "--value", USER_UNIT]
+        active = ["systemctl", "--user", "is-active", "--quiet", USER_UNIT]
+        if self._run(active, check=False).returncode == 0:
+            found = re.search(r"path=(\S+)", self._run(show, check=False).stdout)
+            try:
+                first = Path(found[1]).read_bytes().split(b"\n", 1)[0] if found else b""
+            except OSError:
+                return None
+            words = first.removeprefix(b"#!").decode(errors="replace").split()
+            return words[0] if first.startswith(b"#!") and len(words) == 1 else None
+        return self._python if (self.venv / "bin" / "python").exists() else None
+
+    def check_config(self, files: GatewayFiles, changed: dict[Path, str]) -> str:
+        """What the gateway's own loader says about the configuration with ``changed`` in it
+        ("" when it loads). Nothing is written but a temporary copy."""
+        python = self.gateway_python()
+        if python is None:
+            raise SetupError(
+                "The configuration cannot be checked: the dashboard does not find the computeMCP "
+                "the gateway runs with. Edit the file by hand and reload the gateway."
+            )
+        with config_files.staged(files, changed) as config:
+            done = self._run(
+                [python, "-c", CHECK_SCRIPT], stdin=json.dumps({"config": str(config)})
+            )
+            copy, place = str(config.parent), str(files.directory)
+        try:
+            error = str(json.loads(done.stdout.strip().splitlines()[-1])["error"])
+        except (ValueError, IndexError, KeyError) as exc:
+            raise SetupError("computeMCP gave no answer to the check.") from exc
+        return error.replace(copy, place)
+
+    def knows_limits(self) -> bool:
+        """Whether the gateway's computeMCP takes ``cpus`` and ``memory`` of a container."""
+        try:
+            stamp = (self.venv / ".agentdash-source").stat().st_mtime_ns
+        except OSError:
+            stamp = 0
+        if self._limits is None or self._limits[0] != str(stamp):
+            python = self.gateway_python()
+            done = self._run([python, "-c", LIMITS_SCRIPT], check=False) if python else None
+            self._limits = (str(stamp), bool(done and done.stdout.strip() == "True"))
+        return self._limits[1]
+
+    def can_restart(self) -> bool:
+        try:
+            self._active_unit()
+        except SetupError:
+            return self.unit.exists()
+        return True
+
+    def restart(self) -> None:
+        """Restart the service the gateway runs as (or start the dashboard's, when it is down)."""
+        try:
+            unit = self._active_unit()
+        except SetupError:
+            if not self.unit.exists():
+                raise SetupError(
+                    "The gateway does not run as a service. Restart it where you started it."
+                ) from None
+            unit = UNIT
+        self._run(["systemctl", "--user", "restart", unit])
+
     # ------------------------------------------------------------------ environments
 
     def environment_file(self, files: GatewayFiles, machine: str) -> Path:
@@ -316,12 +412,14 @@ class HostSetup:
     def update_environment(
         self, files: GatewayFiles, machine: str, slug: str, values: dict[str, Any]
     ) -> str:
-        """Set ``values`` (``image``, ``gpus``, ``idle_stop``) in an environment's block; every
-        other key of it, also one written by hand, stays as it is."""
+        """Set ``values`` (keys of ``ENVIRONMENT_KEYS``; None removes the key, the machine's
+        value counts then) in an environment's block; every other key of it, also one written by
+        hand, stays as it is."""
+        gone = {k for k, v in values.items() if v is None}
 
         def change(tables: dict[str, Any], lines: list[str]) -> list[str]:
             start, end = _block(lines, machine, slug, tables)
-            tables[slug] = {**tables[slug], **values}
+            tables[slug] = {k: v for k, v in {**tables[slug], **values}.items() if k not in gone}
             kept = [
                 line
                 for line in lines[start + 1 : end]
@@ -330,7 +428,8 @@ class HostSetup:
             tail = len(kept)
             while tail and not kept[tail - 1].strip():
                 tail -= 1
-            body = [*kept[:tail], *_value_lines(values), *kept[tail:]]
+            set_ = {k: v for k, v in values.items() if k not in gone}
+            body = [*kept[:tail], *_value_lines(set_), *kept[tail:]]
             return [*lines[: start + 1], *body, *lines[end:]]
 
         return self._edit_environments(files, machine, change)
@@ -353,6 +452,35 @@ class HostSetup:
         """Put back the text an environment edit returned (the gateway refused the change)."""
         path = self.environment_file(files, machine)
         ssh_config._write(path, text, path.stat().st_mode & 0o777)
+
+    def set_container(self, files: GatewayFiles, machine: str, values: dict[str, Any]) -> str:
+        """Set keys of the machine's own ``[container]`` (None removes one). Returns the old
+        text for ``restore_environments``; the caller reloads the gateway."""
+        path = self.environment_file(files, machine)
+        try:
+            text = path.read_text()
+            before = tomllib.loads(text)
+        except (OSError, ValueError) as exc:
+            raise SetupError(f"{path} cannot be read: {exc}") from exc
+        expected = copy.deepcopy(before)
+        container = expected["targets"][machine].get("container")
+        if not isinstance(container, dict):
+            raise SetupError(f"'{machine}' has no [container] in {path}.")
+        wanted = {k: v for k, v in values.items() if v is not None}
+        for key in values:
+            container.pop(key, None)
+        container.update(wanted)
+        lines = text.split("\n")
+        slurm._put(lines, slurm.header(machine, ("container",)), wanted, set(values))
+        new = "\n".join(lines).rstrip("\n") + "\n"
+        try:
+            safe = tomllib.loads(new) == expected
+        except ValueError:
+            safe = False
+        if not safe:
+            raise SetupError(f"{path} could not be edited safely; change [container] there.")
+        ssh_config._write(path, new, path.stat().st_mode & 0o777)
+        return text
 
     def _edit_environments(self, files: GatewayFiles, machine: str, change: Any) -> str:
         """Change the machine's environment tables through ``change(tables, lines) -> lines``,
@@ -561,19 +689,26 @@ def _environment_header(machine: str, slug: str) -> str:
     return f"[targets.{_key(machine)}.environments.{_key(slug)}]"
 
 
+# What the dashboard sets in an environment's table; computeMCP refuses any other key but
+# ``host_key_sha256`` and ``node_info``, which are left to the file.
+ENVIRONMENT_KEYS = (
+    "image",
+    "gpus",
+    "idle_stop",
+    "cpus",
+    "memory",
+    "host-home",
+    "auto_connect",
+    "sandbox",
+    "build-location",
+)
+
+
 def _value_lines(values: dict[str, Any]) -> list[str]:
-    """``image``, ``gpus`` and ``idle_stop`` as TOML lines; strings through ``json.dumps``."""
-    lines = []
-    for key, value in values.items():
-        if key not in ("image", "gpus", "idle_stop"):
+    for key in values:
+        if key not in ENVIRONMENT_KEYS:
             raise SetupError(f"An environment cannot set '{key}' from the dashboard.")
-        if key == "image":
-            lines.append(f"image = {json.dumps(str(value))}")
-        elif key == "gpus":
-            lines.append(f"gpus = [{', '.join(json.dumps(str(g)) for g in value)}]")
-        else:
-            lines.append(f"idle_stop = {int(value)}")
-    return lines
+    return [f"{key} = {slurm.value_text(value)}" for key, value in values.items()]
 
 
 def _block(lines: list[str], machine: str, slug: str, tables: dict[str, Any]) -> tuple[int, int]:

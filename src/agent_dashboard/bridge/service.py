@@ -25,6 +25,7 @@ route, raises an attention item, and the panel asks for the factor.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 import logging
@@ -38,8 +39,9 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from agent_dashboard.bridge import mounts, slurm, ssh_config
+from agent_dashboard.bridge import config_files, mounts, slurm, ssh_config
 from agent_dashboard.bridge.clients import (
+    PREFIX,
     ClientRecord,
     ClientStore,
     activate,
@@ -61,8 +63,16 @@ from agent_dashboard.bridge.models import (
     Bridge,
     BridgeTargets,
     ComputeTopology,
+    ConfigProblem,
+    ContainerLimits,
     EnvironmentChange,
     EnvironmentChanged,
+    EnvironmentOptions,
+    GatewayConfig,
+    GatewayFile,
+    GatewayFileEdit,
+    GatewayFileResult,
+    GatewayFileText,
     NewEnvironment,
     NewTarget,
     OfferEntry,
@@ -71,6 +81,7 @@ from agent_dashboard.bridge.models import (
     ScopeBridge,
     ScopeBridges,
     ScopeLine,
+    SessionLimits,
     SharedJobRequest,
     SharedJobResult,
     SlurmCheck,
@@ -175,6 +186,45 @@ def env_slug(name: str) -> str:
     return slug or "env"
 
 
+def _own_options(cfg: TargetConfig) -> EnvironmentOptions:
+    """What the unit's own table sets. Not validated: the file may hold what the dashboard would
+    not write."""
+    own = cfg.own
+    flags = {
+        k: own[k] if isinstance(own.get(k), bool) else None for k in ("auto_connect", "sandbox")
+    }
+    place = own.get("build-location")
+    return EnvironmentOptions.model_construct(
+        cpus=cfg.cpus if "cpus" in own else None,
+        memory=cfg.memory if "memory" in own else None,
+        host_home=str(own["host-home"]) if own.get("host-home") else None,
+        build_location="compute" if place in ("compute", "compute-node") else place and "login",
+        **flags,
+    )
+
+
+def _file_text(entry: config_files.ConfigFile, view: config_files.View) -> GatewayFileText:
+    return GatewayFileText(
+        name=entry.name,
+        path=str(entry.path),
+        text=view.text,
+        hash=view.hash,
+        clients=len(view.blocks),
+        hidden=len(view.hidden),
+    )
+
+
+def _problem(text: str, message: str) -> ConfigProblem:
+    """A message of the gateway or its loader, at the line it is about where it says one."""
+    own = re.search(rf"\[clients\.[\"']?{PREFIX}", message)
+    if own and "unknown target" in message:
+        message += (
+            ". That is a task that was given this bridge: take it away from the task, or remove "
+            "the machine in the Map, first"
+        )
+    return ConfigProblem(message=message, line=None if own else config_files.locate(text, message))
+
+
 def machine_of(cfg: TargetConfig) -> str:
     return cfg.environment_of or cfg.name
 
@@ -236,6 +286,9 @@ class BridgeService:
         self._target_locks: dict[str, asyncio.Lock] = {}
         # Requests of agents holding bridges.spawn (set by the feature).
         self.requests: BridgeRequests
+        # What the running gateway started with, once it was changed here: the settings that
+        # differ from it wait for a restart.
+        self._started_with: dict[str, Any] | None = None
 
     # ------------------------------------------------------------------ targets
 
@@ -278,10 +331,14 @@ class BridgeService:
                 info.environments = bool(routes) and all(
                     "environment_of" in route for route in routes.values()
                 )
+                info.limits = all("container_limits" in route for route in routes.values())
+                if info.limits and not routes:
+                    info.limits = await asyncio.to_thread(self.host.knows_limits)
                 if not info.targets:
                     info.detail = f"No targets are configured in {files.config}."
         info.source = mounts.source_spec()
-        if info.available and ((routes and not info.environments) or self.host.outdated()):
+        old = routes and not (info.environments and info.limits)
+        if info.available and (old or self.host.outdated()):
             info.can_update = await asyncio.to_thread(self.host.own_gateway)
         self._info = (time.monotonic(), info, configs)
         return info, configs
@@ -339,6 +396,11 @@ class BridgeService:
         if target.scope is not None:
             self._check_scope(target.scope)
         async with self._host_lock, self._config_lock:
+            limits = {}
+            if target.limits is not None and target.runtime == "docker":
+                limits = self._limit_values(target.limits)
+            if limits:
+                self._check_limits(await self.targets(refresh=True))
             try:
                 files, values = self.gateway.files, target.model_dump()
                 bridge = self.host.free_id(files, values)
@@ -346,11 +408,14 @@ class BridgeService:
                     self.host.add_target, files, {**values, "name": bridge}
                 )
                 self.registry.rename(bridge, target.name)
+                if limits:
+                    await asyncio.to_thread(self.host.set_container, files, bridge, limits)
                 if target.slurm is not None:
                     await asyncio.to_thread(
                         self.host.set_slurm, files, bridge, slurm.start(target.slurm)
                     )
                 if restarted:
+                    self._started_with = None
                     await self._wait_ready()
                 await self.gateway.reload()
             except RestartNeeded:
@@ -459,14 +524,60 @@ class BridgeService:
             return False
         return True
 
-    def _environment_values(self, cfg: TargetConfig, body: Any) -> dict[str, Any]:
+    def _check_limits(self, info: BridgeTargets) -> None:
+        """Every write of ``cpus`` or ``memory`` needs a gateway that loads them: an older one
+        would refuse the whole configuration."""
+        if not info.available:
+            raise HTTPException(409, {"message": info.detail, "status": "not_installed"})
+        if not info.limits:
+            raise HTTPException(
+                409,
+                {
+                    "message": "The computeMCP gateway on this computer cannot set the CPUs and "
+                    "memory of a container yet. Update it first.",
+                    "needs_update": True,
+                },
+            )
+
+    @staticmethod
+    def _limit_values(body: ContainerLimits, unset: bool = False) -> dict[str, Any]:
+        """The limits as the file has them; with ``unset`` a null that was sent removes one."""
+        values = {"cpus": body.cpus, "memory": body.memory}
+        return {
+            k: v
+            for k, v in values.items()
+            if v is not None or (unset and k in body.model_fields_set)
+        }
+
+    def _environment_values(
+        self, info: BridgeTargets, cfg: TargetConfig, body: Any, change: bool = False
+    ) -> dict[str, Any]:
         values: dict[str, Any] = {}
         if body.image is not None:
             values["image"] = ("docker://" if cfg.runtime == "apptainer" else "") + body.image
         if body.gpus is not None:
             values["gpus"] = list(body.gpus)
-        if body.idle_stop:
+        if body.idle_stop or (change and body.idle_stop is not None):
             values["idle_stop"] = body.idle_stop
+        limits = self._limit_values(body, unset=change)
+        if any(v is not None for v in limits.values()):
+            self._check_limits(info)
+            if cfg.runtime != "docker":
+                raise HTTPException(
+                    409,
+                    f"CPUs and memory can be limited for Docker containers only, and {cfg.name} "
+                    f"runs {cfg.runtime or 'no container'}.",
+                )
+        values |= limits
+        more = {
+            "host-home": body.host_home or None,
+            "auto_connect": body.auto_connect,
+            "sandbox": body.sandbox,
+            "build-location": body.build_location,
+        }
+        for key, value in more.items():
+            if value is not None or (change and key.replace("-", "_") in body.model_fields_set):
+                values[key] = value
         return values
 
     async def add_environment(self, machine: str, body: NewEnvironment) -> Bridge:
@@ -504,7 +615,7 @@ class BridgeService:
                 )
             if not TARGET_NAME.fullmatch(unit):
                 raise HTTPException(409, f"'{unit}' is too long for a computeMCP target name.")
-            values = self._environment_values(cfg, body)
+            values = self._environment_values(info, cfg, body)
             try:
                 old = await asyncio.to_thread(
                     self.host.add_environment, files, machine, slug, values
@@ -542,9 +653,7 @@ class BridgeService:
             machine = cfg.environment_of
             if machine is None or not self._own_file(machine):
                 raise HTTPException(409, f"{unit} is not an environment the dashboard can change.")
-            values = self._environment_values(cfg, body)
-            if body.idle_stop is not None:
-                values["idle_stop"] = body.idle_stop
+            values = self._environment_values(info, cfg, body, change=True)
             if values:
                 slug = unit[len(machine) + 1 :]
                 try:
@@ -555,14 +664,63 @@ class BridgeService:
                     raise HTTPException(409, f"Changing '{unit}': {exc}") from exc
                 await self._reload_or_restore(machine, old, f"Changing '{unit}'")
             _, configs = await self._target_info(refresh=True)
-        note = ""
-        if unit in configs and configs[unit].image != cfg.image:
-            note = (
+        notes = []
+        new = configs.get(unit)
+        if new is not None and new.image != cfg.image:
+            notes.append(
                 "The new image takes effect after the old container was removed on the host "
                 f"({cfg.host or machine})."
             )
+        if new is not None:
+            notes.append(self._limits_note({unit: cfg}, configs))
         self._changed()
-        return EnvironmentChanged(unit=await self._unit(unit), note=note)
+        return EnvironmentChanged(unit=await self._unit(unit), note=" ".join(n for n in notes if n))
+
+    async def set_limits(self, machine: str, body: ContainerLimits) -> EnvironmentChanged:
+        """CPUs and memory of a machine's default container. Its environments without limits of
+        their own get the same."""
+        files = self.gateway.files
+        async with self._host_lock, self._config_lock:
+            info, before = await self._target_info(refresh=True)
+            self._check_limits(info)
+            cfg = before.get(machine)
+            if cfg is None or cfg.environment_of:
+                raise HTTPException(404, f"there is no machine {machine}")
+            if cfg.runtime != "docker":
+                raise HTTPException(
+                    409, "CPUs and memory can be limited for Docker containers only."
+                )
+            what = f"Changing '{machine}'"
+            try:
+                old = await asyncio.to_thread(
+                    self.host.set_container, files, machine, self._limit_values(body, unset=True)
+                )
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"{what}: {exc}") from exc
+            await self._reload_or_restore(machine, old, what)
+            _, after = await self._target_info(refresh=True)
+        units = {n: c for n, c in before.items() if machine_of(c) == machine}
+        note = self._limits_note(units, after)
+        self._changed()
+        return EnvironmentChanged(unit=await self._unit(machine), note=note)
+
+    def _limits_note(self, before: dict[str, TargetConfig], after: dict[str, TargetConfig]) -> str:
+        """Which running containers keep their old limits for now."""
+        names = self.registry.names()
+        waiting = [
+            names.get(n, n)
+            for n, old in before.items()
+            if n in after
+            and (after[n].cpus, after[n].memory) != (old.cpus, old.memory)
+            and self._connected(n)
+        ]
+        if not waiting:
+            return ""
+        return (
+            f"{', '.join(sorted(waiting))} {'keeps' if len(waiting) == 1 else 'keep'} the old "
+            "limits until the next start: stop it and connect again. Its files and installed "
+            "software stay."
+        )
 
     async def _reload_or_restore(self, machine: str, old: str, what: str) -> None:
         """Reload the gateway after an edit of the machine's file; when the gateway refuses the
@@ -758,7 +916,7 @@ class BridgeService:
                 id="runtime",
                 label="The compute nodes have the container runtime",
                 state="unknown" if cfg.runtime == "apptainer" else "info",
-                detail="Apptainer: cannot be checked from here; a provision line can put it on "
+                detail="Apptainer: cannot be checked from here; a setup line can put it on "
                 "the PATH or load its module."
                 if cfg.runtime == "apptainer"
                 else f"{cfg.runtime or 'No runtime'}: clusters usually offer Apptainer, rarely "
@@ -1033,6 +1191,7 @@ class BridgeService:
                 await asyncio.to_thread(self.host.update)
             except (SetupError, OSError) as exc:
                 raise HTTPException(409, f"Updating computeMCP: {exc}") from exc
+            self._started_with = None
             info = await self._wait_ready()
         self._changed()
         await self._refresh_shown()
@@ -1070,6 +1229,172 @@ class BridgeService:
             if state in states or (state == "waiting" and waiting):
                 return state
         return ""
+
+    # ------------------------------------------------------------------ the gateway's files
+
+    async def gateway_config(self) -> GatewayConfig:
+        """The files of the gateway's configuration and the settings of its own."""
+        files = self.gateway.files
+        found = await asyncio.to_thread(config_files.listing, files)
+        now = await asyncio.to_thread(config_files.merged, files)
+        sessions = now.get("sessions") if isinstance(now.get("sessions"), dict) else {}
+        values = {}
+        for key, info in SessionLimits.model_fields.items():
+            value = sessions.get(key, info.default)
+            is_number = isinstance(value, int | float) and not isinstance(value, bool)
+            values[key] = int(value) if is_number else info.default
+        started = self._started_with
+        return GatewayConfig(
+            directory=str(files.directory),
+            files=[
+                GatewayFile(name=f.name, path=str(f.path), reason=f.reason, targets=list(f.targets))
+                for f in found
+            ],
+            sessions=SessionLimits.model_construct(**values),
+            sessions_file=await asyncio.to_thread(self._sessions_file, found),
+            restart=config_files.restart_keys(started, now) if started is not None else [],
+            can_restart=await asyncio.to_thread(self.host.can_restart),
+        )
+
+    @staticmethod
+    def _sessions_file(found: list[config_files.ConfigFile]) -> str:
+        """The included file that has ``[sessions]`` ("" for ``config.toml`` or none)."""
+        for entry in found[1:]:
+            try:
+                if "sessions" in config_files.parse(entry.path.read_text()):
+                    return entry.name
+            except (OSError, ValueError):
+                continue
+        return ""
+
+    def _open_file(self, name: str) -> tuple[config_files.ConfigFile, str, config_files.View]:
+        try:
+            entry = config_files.find(self.gateway.files, name)
+            raw = config_files.read(entry)
+            return entry, raw, config_files.view(raw)
+        except config_files.NotEditable as exc:
+            raise HTTPException(403, f"{name} cannot be opened here. {exc}") from exc
+        except OSError as exc:
+            raise HTTPException(409, f"{name} cannot be read: {exc.strerror or exc}") from exc
+
+    async def gateway_file(self, name: str) -> GatewayFileText:
+        entry, _, view = await asyncio.to_thread(self._open_file, name)
+        return _file_text(entry, view)
+
+    async def edit_gateway_file(self, body: GatewayFileEdit, save: bool) -> GatewayFileResult:
+        """Check the edited text with the gateway's own loader, and with ``save`` write it and
+        reload the gateway. Refused (409 with ``changed``) when the file is not the one that was
+        opened; a text the loader or the gateway refuses comes back with the problems."""
+        async with self._host_lock, self._config_lock:
+            entry, raw, view = await asyncio.to_thread(self._open_file, body.name)
+            if view.hash != body.hash:
+                raise HTTPException(
+                    409,
+                    {
+                        "message": f"{body.name} was changed since you opened it.",
+                        "changed": True,
+                    },
+                )
+            try:
+                new = config_files.restore(body.text, view)
+            except config_files.EditError as exc:
+                return GatewayFileResult(problems=[ConfigProblem(message=str(exc), line=exc.line)])
+            result = await self._write_config(entry, raw, new, save)
+            if result.saved:
+                result.file = await self.gateway_file(body.name)
+        if result.saved:
+            self._changed()
+            await self._refresh_shown()
+        return result
+
+    async def _write_config(
+        self, entry: config_files.ConfigFile, raw: str, new: str, save: bool
+    ) -> GatewayFileResult:
+        """Check ``new`` in place of ``raw`` and, when it is to be saved and loads, write it,
+        reload the gateway and put ``raw`` back if the gateway refuses. The caller holds the
+        locks."""
+        files, path = self.gateway.files, entry.path
+        before = await asyncio.to_thread(config_files.merged, files)
+        after = await asyncio.to_thread(config_files.merged, files, {path: new})
+        changed = config_files.changed_units(before, after)
+        result = GatewayFileResult(
+            restart=config_files.restart_keys(before, after),
+            reconnect=sorted(n for n in changed if self._connected(n)),
+            commands=config_files.new_commands(before, after),
+        )
+        try:
+            error = await asyncio.to_thread(self.host.check_config, files, {path: new})
+        except (SetupError, OSError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        if error:
+            result.problems = [_problem(new, error)]
+        if error or not save:
+            return result
+        mode = path.stat().st_mode & 0o777
+        if config_files.read(entry) != raw:
+            raise HTTPException(
+                409, {"message": f"{entry.name} was changed just now.", "changed": True}
+            )
+        await asyncio.to_thread(ssh_config._write, path, new, mode)
+        try:
+            await self.gateway.reload()
+        except GatewayError as exc:
+            if exc.status:
+                await asyncio.to_thread(ssh_config._write, path, raw, mode)
+                with contextlib.suppress(GatewayError):
+                    await self.gateway.reload()
+                result.problems = [_problem(new, exc.message)]
+                result.note = "The gateway did not take it, so the file has its old text again."
+                return result
+            result.note = (
+                f"Saved. The gateway did not answer ({exc.message}), so it uses the file when it "
+                "starts next."
+            )
+        result.saved = True
+        if self._started_with is None:
+            self._started_with = before
+        await self.targets(refresh=True)
+        return result
+
+    async def set_sessions(self, limits: SessionLimits) -> GatewayConfig:
+        """``[sessions]`` in ``config.toml``. The gateway reads it only when it starts."""
+        async with self._host_lock, self._config_lock:
+            files = self.gateway.files
+            found = await asyncio.to_thread(config_files.listing, files)
+            if other := await asyncio.to_thread(self._sessions_file, found):
+                raise HTTPException(409, f"[sessions] stands in {other}. Change it there.")
+            entry, raw, _ = await asyncio.to_thread(self._open_file, found[0].name)
+            try:
+                new = config_files.set_sessions(raw, limits.model_dump())
+            except ValueError as exc:
+                raise HTTPException(409, f"{files.config}: {exc}") from exc
+            result = await self._write_config(entry, raw, new, save=True)
+            if not result.saved:
+                raise HTTPException(409, " ".join(p.message for p in result.problems))
+        return await self.gateway_config()
+
+    async def restart_gateway(self, confirm: bool) -> GatewayConfig:
+        """Restart the gateway's service, for settings it reads only when it starts."""
+        async with self._host_lock:
+            if not confirm:
+                users = sorted(a.name for a in self.services.graph.agents() if a.bridge_targets)
+                text = (
+                    "Every open bridge closes, commands that run through one end, and containers "
+                    "on Docker and Apptainer hosts stop; their files stay. Slurm jobs go on. "
+                    "Logins with a one-time code need it again."
+                )
+                if users:
+                    text += f" Open now for {', '.join(users)}."
+                raise HTTPException(409, {"message": text, "needs_confirm": True})
+            try:
+                await asyncio.to_thread(self.host.restart)
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"Restarting the gateway: {exc}") from exc
+            self._started_with = None
+            await self._wait_ready()
+        self._changed()
+        await self._refresh_shown()
+        return await self.gateway_config()
 
     async def topology(self) -> ComputeTopology:
         """What the Compute view draws."""
@@ -1179,6 +1504,9 @@ class BridgeService:
                     home=cfg.home if cfg else "",
                     own_file=bool(cfg and not parent and own_file(bridge)),
                     jobs=bool(cfg and cfg.multijob),
+                    cpus=cfg.cpus if cfg else None,
+                    memory=cfg.memory if cfg else None,
+                    own=_own_options(cfg) if cfg else EnvironmentOptions(),
                     offers=offers.offers_of(bridge),
                     open=open_tasks.get(bridge, []),
                 )

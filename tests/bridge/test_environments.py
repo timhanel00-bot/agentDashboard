@@ -179,3 +179,58 @@ def test_an_old_gateway_gets_no_environments(client, tmp_path):
     assert r.status_code == 409 and "needs_update" in r.text
     assert path.read_text() == before
     assert client.get("/api/bridge/targets").json()["environments"] is False
+
+
+def test_limits_and_the_rarer_settings(client, tmp_path):
+    _services, gateway, _bridge = make_env(client, tmp_path)
+    path = gateway.files.directory / "systems" / "hal.toml"
+
+    def table(*names):
+        at = tomllib.loads(path.read_text())["targets"]["hal"]
+        for name in names:
+            at = at[name]
+        return at
+
+    def unit(name):
+        return next(b for b in client.get("/api/bridges").json() if b["id"] == name)
+
+    assert unit("hal")["cpus"] is None
+    body = {"name": "big", "cpus": 0, "memory": "0", "host_home": "/srv/big", "auto_connect": True}
+    r = client.post("/api/bridges/hal/environments", json=body)
+    assert r.status_code == 201 and (r.json()["cpus"], r.json()["memory"]) == (0, "0")
+    assert table("environments", "big") == {
+        "cpus": 0,
+        "memory": "0",
+        "host-home": "/srv/big",
+        "auto_connect": True,
+    }
+    # A running container keeps its limits for now, and the answer says so.
+    assert client.post("/api/bridges/hal.big/connect", json={}).status_code == 200
+    r = client.patch("/api/bridges/hal.big/environment", json={"cpus": 16, "host_home": None})
+    assert "big keeps the old limits until the next start" in r.json()["note"]
+    assert table("environments", "big") == {"cpus": 16, "memory": "0", "auto_connect": True}
+    # The machine's own container: the environment inherits what it does not set.
+    r = client.patch("/api/bridges/hal/limits", json={"cpus": 8, "memory": "64G"})
+    assert r.status_code == 200, r.text
+    assert table("container")["memory"] == "64G" and table("container")["runtime"] == "docker"
+    r = client.patch("/api/bridges/hal.big/environment", json={"cpus": None, "memory": None})
+    assert (r.json()["unit"]["cpus"], r.json()["unit"]["own"]["cpus"]) == (8, None)
+    assert r.json()["unit"]["memory"] == "64G"
+    assert client.patch("/api/bridges/hal/limits", json={"memory": "10M"}).status_code == 422
+
+
+def test_an_old_gateway_gets_no_limits(client, tmp_path):
+    """It would refuse the whole file at its next start."""
+    _services, gateway, _bridge = make_env(client, tmp_path)
+    gateway.limits = False
+    for route in gateway.routes.values():
+        del route["container_limits"]
+    path = gateway.files.directory / "systems" / "hal.toml"
+    before = path.read_text()
+    for r in (
+        client.post("/api/bridges/hal/environments", json={"name": "big", "cpus": 0}),
+        client.patch("/api/bridges/hal/limits", json={"cpus": 0}),
+    ):
+        assert r.status_code == 409 and "needs_update" in r.text
+    assert path.read_text() == before
+    assert client.post("/api/bridges/hal/environments", json={"name": "plain"}).status_code == 201

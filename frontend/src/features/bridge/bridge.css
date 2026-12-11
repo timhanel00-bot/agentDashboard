@@ -208,3 +208,153 @@
   flex-direction: column;
   gap: var(--space-1);
 }
+
+/* CPUs and memory of a container: two ladders, the last step is "no limit". */
+.ad-limits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ad-limits__note,
+.ad-ladder__unset {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.ad-limits__locked {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-warning-soft);
+  font-size: var(--font-size-xs);
+}
+
+.ad-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ad-ladder__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+}
+
+.ad-ladder__label {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.ad-ladder__reset {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-faint);
+  cursor: pointer;
+}
+
+.ad-ladder__reset:hover {
+  background: var(--color-surface-3);
+  color: var(--color-text);
+}
+
+.ad-ladder__exact {
+  width: 76px;
+  margin-left: auto;
+  padding: 1px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  cursor: text;
+}
+
+.ad-ladder__exact:hover:not(:disabled),
+.ad-ladder__exact:focus {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface);
+}
+
+.ad-ladder__exact:focus {
+  outline: 2px solid var(--color-focus-ring);
+}
+
+.ad-ladder__exact--bad,
+.ad-ladder__exact--bad:focus {
+  border-color: var(--color-danger);
+}
+
+.ad-ladder__hint {
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  text-align: right;
+}
+
+.ad-ladder__steps {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr) 58px;
+  gap: 2px;
+}
+
+.ad-ladder__step {
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: var(--color-surface-3);
+  color: var(--color-text-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+
+.ad-ladder__step:first-child {
+  border-radius: 6px 3px 3px 6px;
+}
+
+.ad-ladder__step--all {
+  border-radius: 3px 6px 6px 3px;
+}
+
+.ad-ladder__step:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1.5px var(--color-accent);
+}
+
+.ad-ladder__step:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.ad-ladder__step--on {
+  background: color-mix(in srgb, var(--color-accent) 26%, var(--color-surface));
+  color: var(--color-text);
+}
+
+.ad-ladder--unset .ad-ladder__step--on {
+  background: color-mix(in srgb, var(--color-text-faint) 30%, var(--color-surface));
+}
+
+.ad-ladder__step--at {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  font-weight: 600;
+}
+
+.ad-ladder__step:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

@@ -77,6 +77,7 @@ def test_install_bootstraps_and_starts_the_service(tmp_path):
     assert setup.ran("restart", UNIT) and not setup.ran("ssh-keygen")
     # A new gateway starts with its own SSH hosts file, so a manual host needs no restart.
     assert ssh_config.configured(files) == str(ssh_config.managed_path(files))
+    assert "[sessions]\nmax_per_client = 64\n" in files.config.read_text()
     assert setup.add_target(files, MANUAL) is False
     assert str(files.config) in setup.unit.read_text()
     setup.calls.clear()

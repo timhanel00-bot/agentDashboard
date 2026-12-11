@@ -93,7 +93,8 @@ class FakeComputeGateway:
     ``own_files``: each target gets a file of its own under ``systems/`` (as the dashboard adds
     them), with ``[container]`` and ``[bundle]``, so it can have environments. ``environments``
     false acts as a gateway without them (0.2.0): no ``environment_of`` in the routes, and a
-    reload refuses a configuration that has any.
+    reload refuses a configuration that has any. ``limits`` false: the same for ``cpus`` and
+    ``memory`` of a container (no ``container_limits`` in the routes).
     """
 
     def __init__(
@@ -103,11 +104,13 @@ class FakeComputeGateway:
         *,
         own_files: bool = False,
         environments: bool = True,
+        limits: bool = True,
     ) -> None:
         from pathlib import Path
 
         from agent_dashboard.bridge.gateway import GatewayFiles
 
+        self.limits = limits
         self.files = GatewayFiles(Path(directory))
         self.url = "http://127.0.0.1:2222"
         self.environments = environments
@@ -165,6 +168,8 @@ class FakeComputeGateway:
                 route["environment_of"] = cfg.environment_of
             else:
                 route.pop("environment_of", None)
+            if self.limits:
+                route["container_limits"] = {"cpus": cfg.cpus, "memory": cfg.memory}
 
     def _check(self) -> None:
         from agent_dashboard.bridge.gateway import GatewayError
@@ -337,8 +342,10 @@ class FakeComputeGateway:
         units = self._units()
         if not self.environments and any(c.environment_of for c in units.values()):
             raise GatewayError(400, "unknown key 'environments'")
+        if not self.limits and any(c.cpus is not None or c.memory for c in units.values()):
+            raise GatewayError(400, "[targets.hal.container] has unknown key(s): cpus, memory")
         for name, client in config.get("clients", {}).items():
-            if unknown := set(client["targets"]) - set(units):
+            if unknown := set(client["targets"]) - {*units, "*"}:
                 raise GatewayError(400, f"[clients.{name}] references unknown target {unknown}")
         self.clients_ = config.get("clients", {})
         self._sync_routes()
