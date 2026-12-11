@@ -54,8 +54,11 @@ one restart of the agent; the Bridge menu says so and offers it.
 - **Close**: the dashboard removes the client's `[clients.*]` block, ends its sessions, cancels its
   own private jobs and reloads the gateway. The same token is refused from then on. The route stays
   up for other agents.
-- **Kept open**: a dropped route is reconnected (at most once a minute) and a client the gateway
-  lost is added again. A target with `interactive_auth` is never connected without you: the agent
+- **One click, one attempt**: only your click connects. When the attempt fails you get the reason
+  and the bridge stays closed; when the connection drops later, the bridge closes and says so. Tick
+  it to try again: nothing is retried by itself, since a server that refuses you may block you for
+  trying on. (For a bridge added before, put `connect_backoff_initial = 31536000` into its file: the
+  gateway otherwise reconnects a dropped route on its own.) A target with `interactive_auth` is never connected without you: the agent
   gets an attention item and the Bridge menu asks for the second factor. The factor goes to the
   gateway for this one login and is not stored.
 - **Deleting** an agent removes all its clients.
@@ -96,7 +99,11 @@ dashboard mounts the client into them.
 (`compute-<id>`), is made from the first name and stays. The image is what the container starts
 from: plain Ubuntu, or one with the CUDA, ROCm or oneAPI compilers, or any other image with `apt`.
 **GPU access** is a separate setting: which of the host's GPUs the container may use. One host can
-have several bridges with different images; each has its own container.
+have several bridges with different images; each has its own container. In a Docker container the
+gateway works as the user `computemcp`, who has your user id on that host. (computeMCP's default is
+`ubuntu`, which Ubuntu images already have with id 1000; with any other id the container then stops
+at once with "Existing container account has a different UID". For a bridge added before, set
+`container_user = "computemcp"` in its file, remove the container on the host and reload the gateway.)
 
 **Host key.** computeMCP 0.2.0 does not check `~/.ssh/known_hosts`. Without a fingerprint it logs
 in to whatever answers under the host's name, which lets somebody between you and the host pose

@@ -135,7 +135,10 @@ def test_the_image_reaches_the_gateway_configuration(tmp_path):
     setup, files = RecordingSetup(tmp_path), files_with(tmp_path, CONFIG)
     new = NewTarget(name="gpu", ssh_host="gpu", image="docker://rocm/dev-ubuntu-24.04:7.2.4")
     setup.add_target(files, new.model_dump())
-    assert json.loads(setup.calls[-1][1])["image"] == "rocm/dev-ubuntu-24.04:7.2.4"
+    sent = json.loads(setup.calls[-1][1])
+    assert sent["image"] == "rocm/dev-ubuntu-24.04:7.2.4"
+    # Not ``ubuntu``: the images have that account already, with an id of their own.
+    assert sent["container_user"] == "computemcp"
     for bad in ("-x", "a b", "a;b", "$(id)", ""):
         with pytest.raises(ValueError):
             NewTarget(name="gpu", ssh_host="gpu", image=bad)

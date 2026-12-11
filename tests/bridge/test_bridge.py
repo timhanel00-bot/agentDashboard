@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import asyncio
 import re
+import socket
+import threading
 import tomllib
 
 import pytest
@@ -19,7 +21,7 @@ from agent_dashboard.bridge.clients import (
     revoke,
 )
 from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, gateway_port
-from agent_dashboard.bridge.service import RECONNECT_S, Track
+from agent_dashboard.bridge.service import Track
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.runtime.base import RuntimeStatus
 from agent_dashboard.runtime.fake import FakeRuntime
@@ -313,22 +315,21 @@ def test_closing_removes_the_client_but_keeps_the_route(client, env):
     assert target(get(client, other.id), "hal")["state"] == "Open"
 
 
-def test_an_open_bridge_reconnects_after_the_route_drops(client, env):
+def test_a_dropped_route_closes_the_bridge_until_the_next_click(client, env):
     services, terok, gateway = env
     node = terok_agent(services, terok)
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
     before = connects(gateway)
-    bridge = services.get("bridge")
-    bridge._reconnect_at.clear()
-    gateway.routes["hal"]["state"] = "disconnected"
-    bridge._routes_at = 0.0  # the drop is seen at the next gateway read
-    assert target(refresh(services, node.id), "hal")["state"] == "Open"
-    assert connects(gateway) == before + 1
-    # A route that keeps dropping is retried at most every RECONNECT_S, not at every poll.
-    gateway.routes["hal"]["state"] = "disconnected"
-    bridge._routes_at = 0.0
-    assert target(refresh(services, node.id), "hal")["state"] == "Closed"
-    assert connects(gateway) == before + 1 and RECONNECT_S >= 30
+    gateway.routes["hal"].update(state="failed", last_error="broken pipe")
+    for _ in range(3):
+        services.get("bridge")._routes_at = 0.0  # the drop is seen at the next gateway read
+        hal = target(refresh(services, node.id), "hal")
+        assert hal["state"] == "Closed" and not hal["wanted"] and not hal["enrolled"]
+        assert "connection was lost" in hal["error"] and "broken pipe" in hal["error"]
+    assert connects(gateway) == before and gateway.enrolled() == []
+    r = client.post(f"/api/agents/{node.id}/bridge/hal/open")
+    hal = target(r.json(), "hal")
+    assert hal["state"] == "Open" and not hal["error"] and connects(gateway) == before + 1
 
 
 def test_a_client_removed_behind_our_back_is_added_again(client, env):
@@ -358,16 +359,22 @@ def test_a_close_the_gateway_missed_is_made_up_for(client, env):
     assert gateway.enrolled() == [] and ("close_sessions", cid) in gateway.calls
 
 
-def test_failed_connect_is_reported(client, env):
+def test_one_click_is_one_attempt(client, env):
     services, terok, gateway = env
     gateway.connect_error = "Permission denied (publickey)"
     node = terok_agent(services, terok)
-    r = client.post(f"/api/agents/{node.id}/bridge/hal/open")
-    assert r.status_code == 409 and "Permission denied" in r.text
-    # Stored anyway: it opens once the cause is fixed.
-    assert services.graph.get_agent(node.id).bridge_targets == ["hal"]
+    for clicks in (1, 2):
+        r = client.post(f"/api/agents/{node.id}/bridge/hal/open")
+        assert r.status_code == 409 and "Permission denied" in r.text and "once more" in r.text
+        assert services.graph.get_agent(node.id).bridge_targets == []
+        for _ in range(3):
+            asyncio.run(services.get("bridge").poll_once())
+        assert connects(gateway) == clicks and gateway.enrolled() == []
     hal = target(get(client, node.id), "hal")
-    assert hal["state"] == "Unavailable" and "Permission denied" in hal["error"]
+    assert hal["state"] == "Closed" and "Permission denied" in hal["error"]
+    gateway.connect_error = None
+    r = client.post(f"/api/agents/{node.id}/bridge/hal/open")
+    assert target(r.json(), "hal")["state"] == "Open"
 
 
 def test_second_factor_target_asks_the_panel(client, tmp_path):
@@ -393,6 +400,33 @@ def test_second_factor_target_asks_the_panel(client, tmp_path):
     assert not services.get("attention").list(open_only=True, agent=node.id)
     # The factor is passed on once and never stored.
     assert "123456" not in (services.config.state_dir / "compute-clients.json").read_text()
+
+
+@pytest.mark.parametrize("banner", [b"SSH-2.0-OpenSSH_9.6\r\n", b""])
+def test_open_means_that_the_container_answers(client, env, banner):
+    """A connected route says nothing about the container behind it."""
+    services, terok, gateway = env
+    node = terok_agent(services, terok)
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def answer():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                conn.sendall(banner)
+
+    threading.Thread(target=answer, daemon=True).start()
+    gateway.routes["hal"]["local_port"] = server.getsockname()[1]
+    r = client.post(f"/api/agents/{node.id}/bridge/hal/open")
+    assert r.status_code == (200 if banner else 409)
+    assert ("container there does not answer" in r.text) is (not banner)
+    hal = target(refresh(services, node.id), "hal")
+    server.close()
+    assert hal["route"] == "connected" and hal["wanted"] is bool(banner)
+    assert hal["state"] == ("Open" if banner else "Closed")
 
 
 def test_factor_needs_an_open_bridge(client, tmp_path):
