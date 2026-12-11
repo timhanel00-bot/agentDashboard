@@ -682,6 +682,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridge/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update Gateway
+         * @description Install the computeMCP the dashboard is tested with into the gateway it set up, and
+         *     restart it. Answers 409 with ``needs_confirm`` first (open bridges close, containers stop);
+         *     a gateway the user runs by hand gets a 409 with the pip command.
+         */
+        post: operations["update_gateway_api_bridge_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridges": {
         parameters: {
             query?: never;
@@ -720,7 +742,8 @@ export interface paths {
         post?: never;
         /**
          * Remove Bridge
-         * @description Close a bridge for every task and take it out of the gateway's configuration.
+         * @description Close a unit for every task and take it out of the gateway's configuration. A machine
+         *     takes its environments with it.
          */
         delete: operations["remove_bridge_api_bridges__bridge_id__delete"];
         options?: never;
@@ -730,6 +753,47 @@ export interface paths {
          * @description Change the display name. The gateway's name for it and its container stay.
          */
         patch: operations["rename_bridge_api_bridges__bridge_id__patch"];
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect Unit
+         * @description One connection attempt of a unit. The factor goes to the gateway for this one login and
+         *     is never stored.
+         */
+        post: operations["connect_unit_api_bridges__bridge_id__connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}/environment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Environment
+         * @description Change the image, GPUs or idle stop of an environment the dashboard may edit.
+         */
+        patch: operations["change_environment_api_bridges__bridge_id__environment_patch"];
         trace?: never;
     };
     "/api/bridges/{bridge_id}/offer": {
@@ -788,6 +852,48 @@ export interface paths {
         get: operations["bridge_scopes_api_bridges__bridge_id__scopes_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop Unit
+         * @description Stop a unit's container (files stay). Answers 409 with ``needs_confirm`` first, naming
+         *     the tasks that have it open.
+         */
+        post: operations["stop_unit_api_bridges__bridge_id__stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{machine}/environments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Environment
+         * @description A further container on a machine, behind its login (``<machine>.<env>``). Refused (409)
+         *     unless the gateway knows environments and the machine has a file of its own.
+         */
+        post: operations["add_environment_api_bridges__machine__environments_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -920,6 +1026,27 @@ export interface paths {
          *     and message history), so one channel and one port remain.
          */
         post: operations["merge_channel_api_channels__channel_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/topology": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compute Topology
+         * @description The gateway, every unit (machines and their environments), the scope tree and the stored
+         *     offer rules: what the Compute view draws.
+         */
+        get: operations["compute_topology_api_compute_topology_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3001,14 +3128,32 @@ export interface components {
         };
         /**
          * Bridge
-         * @description One bridge of the registry.
+         * @description One unit of the registry: a machine (its default environment, ``parent`` null) or one of
+         *     its environments. Each is a target of the gateway and is offered and opened on its own.
          */
         Bridge: {
+            /**
+             * Can Have Environments
+             * @default false
+             */
+            can_have_environments: boolean;
             /**
              * Configured
              * @default true
              */
             configured: boolean;
+            /** Connected Since */
+            connected_since: string | null;
+            /**
+             * Editable
+             * @default false
+             */
+            editable: boolean;
+            /**
+             * Env
+             * @default
+             */
+            env: string;
             /**
              * Error
              * @default
@@ -3017,6 +3162,11 @@ export interface components {
             /** Gpus */
             gpus: string[];
             /**
+             * Home
+             * @default
+             */
+            home: string;
+            /**
              * Host
              * @default
              */
@@ -3024,16 +3174,38 @@ export interface components {
             /** Id */
             id: string;
             /**
+             * Idle Stop
+             * @default 0
+             */
+            idle_stop: number;
+            /**
              * Image
              * @default
              */
             image: string;
+            /**
+             * Jobs
+             * @default false
+             */
+            jobs: boolean;
+            /**
+             * Login
+             * @default
+             */
+            login: string;
             /** Name */
             name: string;
             /** Offers */
             offers: components["schemas"]["ScopeOffer"][];
             /** Open */
             open: components["schemas"]["OpenTask"][];
+            /**
+             * Own File
+             * @default false
+             */
+            own_file: boolean;
+            /** Parent */
+            parent: string | null;
             /**
              * Route
              * @default
@@ -3044,6 +3216,26 @@ export interface components {
              * @default
              */
             runtime: string;
+            /**
+             * Second Factor
+             * @default false
+             */
+            second_factor: boolean;
+            /**
+             * Server
+             * @default
+             */
+            server: string;
+            /**
+             * Sessions
+             * @default 0
+             */
+            sessions: number;
+            /**
+             * Storage
+             * @default
+             */
+            storage: string;
         };
         /** BridgeName */
         BridgeName: {
@@ -3054,6 +3246,11 @@ export interface components {
         BridgeTargets: {
             /** Available */
             available: boolean;
+            /**
+             * Can Update
+             * @default false
+             */
+            can_update: boolean;
             /**
              * Config
              * @default
@@ -3070,6 +3267,11 @@ export interface components {
              */
             detail: string;
             /**
+             * Environments
+             * @default false
+             */
+            environments: boolean;
+            /**
              * Gateway
              * @default
              */
@@ -3081,6 +3283,11 @@ export interface components {
             kit: boolean;
             /** Setup Paths */
             setup_paths: string[];
+            /**
+             * Source
+             * @default
+             */
+            source: string;
             /**
              * Ssh Config
              * @default
@@ -3331,6 +3538,28 @@ export interface components {
         ClaudeApiUpdate: {
             /** Api Key */
             api_key: string;
+        };
+        /**
+         * ComputeTopology
+         * @description Everything the Compute view draws: the gateway, the units, the scopes and the stored
+         *     offer rules. What is effective where (nearest entry decides) is derived from these.
+         */
+        ComputeTopology: {
+            /** Entries */
+            entries: components["schemas"]["OfferEntry"][];
+            gateway: components["schemas"]["BridgeTargets"];
+            /** Scopes */
+            scopes: components["schemas"]["ScopeLine"][];
+            /** Units */
+            units: components["schemas"]["Bridge"][];
+        };
+        /**
+         * ConnectRequest
+         * @description One connection attempt of a unit; the factor is passed on once and never stored.
+         */
+        ConnectRequest: {
+            /** Factor */
+            factor?: string | null;
         };
         /** Consequence */
         Consequence: {
@@ -3627,6 +3856,27 @@ export interface components {
             source_kind: "upload" | "path" | "repo";
             /** Target */
             target: string;
+        };
+        /**
+         * EnvironmentChange
+         * @description New values of an environment; null fields stay as they are.
+         */
+        EnvironmentChange: {
+            /** Gpus */
+            gpus?: ("nvidia" | "amd" | "intel")[] | null;
+            /** Idle Stop */
+            idle_stop?: number | null;
+            /** Image */
+            image?: string | null;
+        };
+        /** EnvironmentChanged */
+        EnvironmentChanged: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            unit: components["schemas"]["Bridge"];
         };
         /** ExportBody */
         ExportBody: {
@@ -3974,6 +4224,25 @@ export interface components {
             project: string;
         };
         /**
+         * NewEnvironment
+         * @description A further container on a machine, behind the machine's login.
+         */
+        NewEnvironment: {
+            /** Gpus */
+            gpus?: ("nvidia" | "amd" | "intel")[] | null;
+            /**
+             * Idle Stop
+             * @default 0
+             */
+            idle_stop?: number;
+            /** Image */
+            image?: string | null;
+            /** Name */
+            name: string;
+            /** Offer */
+            offer?: string | null;
+        };
+        /**
          * NewTarget
          * @description A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a
          *     name from the user's SSH configuration, or ``manual``) and builds its container there.
@@ -4062,6 +4331,18 @@ export interface components {
             skills?: string[] | null;
             /** Unrestricted */
             unrestricted?: boolean | null;
+        };
+        /**
+         * OfferEntry
+         * @description A stored offer rule: ``unit`` is offered at ``scope`` (or, false, left out there).
+         */
+        OfferEntry: {
+            /** Offered */
+            offered: boolean;
+            /** Scope */
+            scope: string;
+            /** Unit */
+            unit: string;
         };
         /** OfferRequest */
         OfferRequest: {
@@ -4744,12 +5025,35 @@ export interface components {
             /** Open */
             open: components["schemas"]["OpenTask"][];
             origin: components["schemas"]["ScopeRef"] | null;
+            /** Parent */
+            parent: string | null;
         };
         /** ScopeBridges */
         ScopeBridges: {
             /** Bridges */
             bridges: components["schemas"]["ScopeBridge"][];
             scope: components["schemas"]["ScopeRef"];
+        };
+        /**
+         * ScopeLine
+         * @description One scope of the tree, in tree order (parents before their children).
+         */
+        ScopeLine: {
+            /** Level */
+            level: number;
+            /** Parent */
+            parent: string | null;
+            /**
+             * Runtime
+             * @default
+             */
+            runtime: string;
+            scope: components["schemas"]["ScopeRef"];
+            /**
+             * State
+             * @default
+             */
+            state: string;
         };
         /** ScopeOffer */
         ScopeOffer: {
@@ -5256,6 +5560,14 @@ export interface components {
             /** Group */
             group: string;
         };
+        /** StopRequest */
+        StopRequest: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm?: boolean;
+        };
         /** SubagentMessage */
         SubagentMessage: {
             /** Text */
@@ -5408,6 +5720,8 @@ export interface components {
              * @enum {string}
              */
             observed: "Open" | "Closed" | "Unavailable" | "Unknown";
+            /** Parent */
+            parent: string | null;
             /**
              * Prompt
              * @default
@@ -5449,6 +5763,14 @@ export interface components {
             session_id: string | null;
             /** Ts */
             ts: string;
+        };
+        /** UpdateRequest */
+        UpdateRequest: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm?: boolean;
         };
         /** UploadInfo */
         UploadInfo: {
@@ -6742,6 +7064,39 @@ export interface operations {
             };
         };
     };
+    update_gateway_api_bridge_update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeTargets"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_bridges_api_bridges_get: {
         parameters: {
             query?: never;
@@ -6861,6 +7216,76 @@ export interface operations {
             };
         };
     };
+    connect_unit_api_bridges__bridge_id__connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_environment_api_bridges__bridge_id__environment_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnvironmentChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentChanged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     offer_bridge_api_bridges__bridge_id__offer_put: {
         parameters: {
             query?: never;
@@ -6943,6 +7368,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScopeState"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_unit_api_bridges__bridge_id__stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_environment_api_bridges__machine__environments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewEnvironment"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"];
                 };
             };
             /** @description Validation Error */
@@ -7256,6 +7751,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compute_topology_api_compute_topology_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputeTopology"];
                 };
             };
         };

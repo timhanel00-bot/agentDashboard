@@ -12,6 +12,7 @@ Everything here blocks (``subprocess``); the service calls it in a worker thread
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -83,6 +84,15 @@ sys.exit(setup.run_add_target(a["config"], wizard=wizard))
 """
 
 
+def update_by_hand() -> str:
+    spec = mounts.source_spec()
+    return (
+        f"The computeMCP gateway does not run as the dashboard's service ({UNIT}), so the "
+        "dashboard does not update it. Install the tested computeMCP where it runs, "
+        f"`pip install --force-reinstall '{spec}'`, and restart it."
+    )
+
+
 class SetupError(Exception):
     """A setup step failed; the message is for the user."""
 
@@ -131,7 +141,11 @@ class HostSetup:
         that name is used again only for the same host and image."""
         base = re.sub(r"[^A-Za-z0-9_-]+", "-", target["name"]).strip("-_").lower()[:36] or "bridge"
         try:
-            known = {n.lower() for n in files.targets()}
+            # Also what an environment's name becomes in its MCP server name (``hal.rocm`` is
+            # ``compute-hal-rocm``): a machine ``hal-rocm`` would get the same one.
+            known = {
+                form for n in files.targets() for form in (n.lower(), n.lower().replace(".", "-"))
+            }
         except (OSError, ValueError) as exc:
             raise SetupError(f"The gateway configuration cannot be read: {exc}") from exc
         number, name = 1, base
@@ -238,6 +252,135 @@ class HostSetup:
         os.replace(path, path.with_name(path.name + ".removed"))
         ssh_config.remove_host(files, ssh_config.alias(name))
 
+    # ------------------------------------------------------------------ update
+
+    def own_gateway(self) -> bool:
+        """Whether the gateway runs as the dashboard's own service, from the venv here: only
+        then the dashboard may update it."""
+        if not (self.venv / "bin" / "python").exists():
+            return False
+        argv = ["systemctl", "--user", "is-active", "--quiet", UNIT]
+        return self._run(argv, check=False).returncode == 0
+
+    def outdated(self) -> bool:
+        """The gateway's venv was built from something else than ``mounts.source_spec()``."""
+        stamp = self.venv / ".agentdash-source"
+        try:
+            return stamp.read_text() != mounts.source_spec()
+        except OSError:
+            return True
+
+    def update(self) -> None:
+        """Reinstall computeMCP from ``mounts.source_spec()`` and restart the dashboard's unit.
+        The reinstall is forced: the version number may be the same."""
+        if not self.own_gateway():
+            raise SetupError(update_by_hand())
+        self._install_package(force=True)
+        self._run(["systemctl", "--user", "restart", UNIT])
+
+    # ------------------------------------------------------------------ environments
+
+    def environment_file(self, files: GatewayFiles, machine: str) -> Path:
+        """The machine's own file, the only file environments are written to. Raises
+        ``SetupError`` for a machine that has none (``config.toml`` must include it)."""
+        path, entry = self._target_file(files, machine), f"systems/{machine}.toml"
+        try:
+            included = entry in (tomllib.loads(files.config.read_text()).get("include") or [])
+            own = machine in (tomllib.loads(path.read_text()).get("targets") or {})
+        except (OSError, ValueError):
+            included = own = False
+        if not (included and own):
+            raise SetupError(
+                f"'{machine}' is not a target file of its own in {files.config}; add its "
+                "environments there by hand."
+            )
+        return path
+
+    def add_environment(
+        self, files: GatewayFiles, machine: str, slug: str, values: dict[str, Any]
+    ) -> str:
+        """Append ``[targets.<machine>.environments.<slug>]`` to the machine's own file; the
+        caller reloads the gateway."""
+
+        def change(tables: dict[str, Any], lines: list[str]) -> list[str]:
+            if slug in tables:
+                raise SetupError(f"'{machine}' already has an environment '{slug}'.")
+            tables[slug] = dict(values)
+            block = [_environment_header(machine, slug), *_value_lines(values)]
+            while lines and not lines[-1].strip():
+                lines.pop()
+            return [*lines, "", *block] if lines else block
+
+        return self._edit_environments(files, machine, change)
+
+    def update_environment(
+        self, files: GatewayFiles, machine: str, slug: str, values: dict[str, Any]
+    ) -> str:
+        """Set ``values`` (``image``, ``gpus``, ``idle_stop``) in an environment's block; every
+        other key of it, also one written by hand, stays as it is."""
+
+        def change(tables: dict[str, Any], lines: list[str]) -> list[str]:
+            start, end = _block(lines, machine, slug, tables)
+            tables[slug] = {**tables[slug], **values}
+            kept = [
+                line
+                for line in lines[start + 1 : end]
+                if line.split("=", 1)[0].strip() not in values
+            ]
+            tail = len(kept)
+            while tail and not kept[tail - 1].strip():
+                tail -= 1
+            body = [*kept[:tail], *_value_lines(values), *kept[tail:]]
+            return [*lines[: start + 1], *body, *lines[end:]]
+
+        return self._edit_environments(files, machine, change)
+
+    def remove_environment(self, files: GatewayFiles, machine: str, slug: str) -> str:
+        """Drop an environment's block from the machine's own file."""
+
+        def change(tables: dict[str, Any], lines: list[str]) -> list[str]:
+            start, end = _block(lines, machine, slug, tables)
+            del tables[slug]
+            # The blank lines around the block go with it; one stays between its neighbours.
+            while start and not lines[start - 1].strip():
+                start -= 1
+            before, after = lines[:start], lines[end:]
+            return [*before, "", *after] if before and after else [*before, *after]
+
+        return self._edit_environments(files, machine, change)
+
+    def restore_environments(self, files: GatewayFiles, machine: str, text: str) -> None:
+        """Put back the text an environment edit returned (the gateway refused the change)."""
+        path = self.environment_file(files, machine)
+        ssh_config._write(path, text, path.stat().st_mode & 0o777)
+
+    def _edit_environments(self, files: GatewayFiles, machine: str, change: Any) -> str:
+        """Change the machine's environment tables through ``change(tables, lines) -> lines``,
+        which edits ``tables`` to what the new lines must parse to. The new text replaces the
+        file (atomically, keeping its mode) only when it parses to exactly the old content with
+        that one change. Returns the old text."""
+        path = self.environment_file(files, machine)
+        try:
+            text = path.read_text()
+            before = tomllib.loads(text)
+        except (OSError, ValueError) as exc:
+            raise SetupError(f"{path} cannot be read: {exc}") from exc
+        expected = copy.deepcopy(before)
+        target = expected["targets"][machine]
+        tables = target.setdefault("environments", {})
+        lines = change(tables, text.splitlines())
+        if not tables:
+            del target["environments"]
+        new = "\n".join(lines).rstrip("\n") + "\n"
+        try:
+            safe = tomllib.loads(new) == expected
+        except ValueError:
+            safe = False
+        if not safe:
+            raise SetupError(f"{path} could not be edited safely; change its environments there.")
+        ssh_config._write(path, new, path.stat().st_mode & 0o777)
+        return text
+
     # ------------------------------------------------------------------ steps
 
     @staticmethod
@@ -247,19 +390,18 @@ class HostSetup:
         except (OSError, ValueError) as exc:
             raise SetupError(f"{files.config} cannot be read: {exc}") from exc
 
-    def _install_package(self) -> None:
+    def _install_package(self, force: bool = False) -> None:
         source = mounts.source_spec()
         stamp = self.venv / ".agentdash-source"
-        if stamp.is_file() and stamp.read_text() == source:
+        if not force and stamp.is_file() and stamp.read_text() == source:
             return
         try:
             spec = mounts._resolve_source(source)
         except FileNotFoundError as exc:
             raise SetupError(str(exc)) from exc
         self._run([sys.executable, "-m", "venv", str(self.venv)])
-        self._run(
-            [self._python, "-m", "pip", "--disable-pip-version-check", "install", "--quiet", spec]
-        )
+        pip = [self._python, "-m", "pip", "--disable-pip-version-check", "install", "--quiet"]
+        self._run([*pip, *(["--force-reinstall"] if force else []), spec])
         stamp.write_text(source)
 
     @staticmethod
@@ -361,3 +503,50 @@ class HostSetup:
             reason = (done.stderr.strip() or done.stdout.strip())[-600:]
             raise SetupError(f"{Path(argv[0]).name} failed: {reason}")
         return done
+
+
+# ---------------------------------------------------------------------- environment blocks
+
+_BARE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _key(name: str) -> str:
+    return name if _BARE.match(name) else json.dumps(name)
+
+
+def _environment_header(machine: str, slug: str) -> str:
+    return f"[targets.{_key(machine)}.environments.{_key(slug)}]"
+
+
+def _value_lines(values: dict[str, Any]) -> list[str]:
+    """``image``, ``gpus`` and ``idle_stop`` as TOML lines; strings through ``json.dumps``."""
+    lines = []
+    for key, value in values.items():
+        if key not in ("image", "gpus", "idle_stop"):
+            raise SetupError(f"An environment cannot set '{key}' from the dashboard.")
+        if key == "image":
+            lines.append(f"image = {json.dumps(str(value))}")
+        elif key == "gpus":
+            lines.append(f"gpus = [{', '.join(json.dumps(str(g)) for g in value)}]")
+        else:
+            lines.append(f"idle_stop = {int(value)}")
+    return lines
+
+
+def _block(lines: list[str], machine: str, slug: str, tables: dict[str, Any]) -> tuple[int, int]:
+    """Line range of the environment's block: its header up to the next table header."""
+    if slug not in tables:
+        raise SetupError(f"'{machine}' has no environment '{slug}'.")
+    header = _environment_header(machine, slug)
+    try:
+        start = next(i for i, line in enumerate(lines) if line.strip() == header)
+    except StopIteration:
+        raise SetupError(
+            f"The environment '{slug}' of '{machine}' is not written as {header}; "
+            "change it by hand."
+        ) from None
+    end = next(
+        (i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")),
+        len(lines),
+    )
+    return start, end

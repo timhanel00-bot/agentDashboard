@@ -68,11 +68,29 @@ class OpenTask(DomainModel):
 
 
 class Bridge(DomainModel):
-    """One bridge of the registry."""
+    """One unit of the registry: a machine (its default environment, ``parent`` null) or one of
+    its environments. Each is a target of the gateway and is offered and opened on its own."""
 
     # Fixed: the gateway's target name, and the name of its folder and container on the host.
     id: str
     name: str
+    # The machine of an environment; null for a machine.
+    parent: str | None = None
+    # The environment's short name ("" for a machine's default environment).
+    env: str = ""
+    # The dashboard may change and remove this environment (it stands in its machine's own file).
+    editable: bool = False
+    # A machine that can get environments from the dashboard (own file, container and bundle).
+    can_have_environments: bool = False
+    # Seconds without use after which the gateway stops the container (0: never).
+    idle_stop: int = 0
+    # The machine's login needs a second factor (when none of its units is connected).
+    second_factor: bool = False
+    # The shared login of the machine: connected when any of its units is; else connecting,
+    # waiting (for a second factor), failed, disconnected, or "" when unknown.
+    login: str = ""
+    # The MCP server name agents see for this unit.
+    server: str = ""
     host: str = ""
     image: str = ""
     gpus: list[str] = Field(default_factory=list)
@@ -82,6 +100,17 @@ class Bridge(DomainModel):
     # The gateway's route state (disconnected, connecting, connected, failed), "" if unknown.
     route: str = ""
     error: str = ""
+    # When the gateway's route came up (ISO time), null when it is not connected.
+    connected_since: str | None = None
+    # Sessions using the route now (the gateway's ``clients``).
+    sessions: int = 0
+    # The container's ``storage-root`` on the host, and its home directory there ("" unknown).
+    storage: str = ""
+    home: str = ""
+    # A machine whose configuration is a file of its own (``systems/<id>.toml``).
+    own_file: bool = False
+    # A multi-job Slurm target: jobs run in containers built from the image.
+    jobs: bool = False
     offers: list[ScopeOffer] = Field(default_factory=list)
     open: list[OpenTask] = Field(default_factory=list)
 
@@ -91,6 +120,7 @@ class ScopeBridge(DomainModel):
 
     id: str
     name: str
+    parent: str | None = None
     host: str = ""
     image: str = ""
     configured: bool = True
@@ -163,6 +193,94 @@ class BridgeTargets(DomainModel):
     ssh_config: str = ""
     container_key: str = ""
     setup_paths: list[str] = Field(default_factory=list)
+    # The gateway knows environments (every route entry has ``environment_of``).
+    environments: bool = False
+    # The dashboard can update the gateway to ``source`` (it runs as the dashboard's service).
+    can_update: bool = False
+    # The computeMCP the dashboard installs: a pip requirement or a checkout.
+    source: str = ""
+
+
+class UpdateRequest(DomainModel):
+    # The user agreed to what the 409 answer with ``needs_confirm`` described.
+    confirm: bool = False
+
+
+GpuKind = Literal["nvidia", "amd", "intel"]
+_IMAGE = r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$"
+
+
+class NewEnvironment(DomainModel):
+    """A further container on a machine, behind the machine's login."""
+
+    # Shown to the user and changeable later; the short name in the id is made from it.
+    name: str = Field(min_length=1, max_length=60)
+    # Null: as the machine's.
+    image: str | None = Field(default=None, max_length=255, pattern=_IMAGE)
+    gpus: list[GpuKind] | None = None
+    idle_stop: int = Field(default=0, ge=0, le=31_536_000)
+    # Where it is offered at once: "like_machine" (where the machine's own entries say), one
+    # scope, or null (nowhere yet).
+    offer: str | None = Field(default=None, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        return clean_name(value)
+
+    @field_validator("image")
+    @classmethod
+    def _image(cls, value: str | None) -> str | None:
+        return value.removeprefix("docker://") if value else None
+
+
+class EnvironmentChange(DomainModel):
+    """New values of an environment; null fields stay as they are."""
+
+    image: str | None = Field(default=None, max_length=255, pattern=_IMAGE)
+    gpus: list[GpuKind] | None = None
+    idle_stop: int | None = Field(default=None, ge=0, le=31_536_000)
+
+    @field_validator("image")
+    @classmethod
+    def _image(cls, value: str | None) -> str | None:
+        return value.removeprefix("docker://") if value else None
+
+
+class EnvironmentChanged(DomainModel):
+    unit: Bridge
+    # What the user should know about the change ("" when nothing).
+    note: str = ""
+
+
+class ConnectRequest(DomainModel):
+    """One connection attempt of a unit; the factor is passed on once and never stored."""
+
+    factor: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+class StopRequest(DomainModel):
+    confirm: bool = False
+
+
+class ScopeLine(DomainModel):
+    """One scope of the tree, in tree order (parents before their children)."""
+
+    scope: ScopeRef
+    level: int
+    # The scope this one inherits from first; null for the dashboard.
+    parent: str | None = None
+    # For a task: its agent's state and runtime.
+    state: str = ""
+    runtime: str = ""
+
+
+class OfferEntry(DomainModel):
+    """A stored offer rule: ``unit`` is offered at ``scope`` (or, false, left out there)."""
+
+    unit: str
+    scope: str
+    offered: bool
 
 
 class SshHosts(DomainModel):
@@ -247,6 +365,8 @@ class TargetState(DomainModel):
     # The bridge's id, and the name the user gave it.
     name: str
     label: str = ""
+    # The machine of an environment; null for a machine.
+    parent: str | None = None
     # Shown state: the last reliable observation (flapping readings are held back).
     state: BridgeState = "Unknown"
     # The latest raw reading, which may differ from ``state`` while a reading is held back.
@@ -287,3 +407,13 @@ class AgentBridge(DomainModel):
     # The project's bridge switch is on (its terok project has the kit mount and the Shield
     # grant); with status ``not_provisioned`` this agent's container predates them.
     project_bridge: bool = False
+
+
+class ComputeTopology(DomainModel):
+    """Everything the Compute view draws: the gateway, the units, the scopes and the stored
+    offer rules. What is effective where (nearest entry decides) is derived from these."""
+
+    gateway: BridgeTargets
+    units: list[Bridge] = Field(default_factory=list)
+    scopes: list[ScopeLine] = Field(default_factory=list)
+    entries: list[OfferEntry] = Field(default_factory=list)
