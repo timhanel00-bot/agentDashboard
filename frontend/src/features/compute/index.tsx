@@ -2,6 +2,7 @@
 import { registerView } from '../../app/registry';
 import { ComputeView } from './ComputeView';
 import './compute.css';
+import './slurm.css';
 
 // The id stays `bridges`: links that opened the old Bridges tab open this view.
 registerView({

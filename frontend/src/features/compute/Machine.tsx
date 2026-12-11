@@ -12,6 +12,7 @@ import { GpuNote } from '../bridge/GpuNote';
 import { removeBridge, renameBridge } from '../bridge/store';
 import type { UnitGroup } from '../bridge/units';
 import { unitColour } from '../bridge/units';
+import { JobLane } from './Jobs';
 import { UpdateAction } from './Banner';
 import { idleShort, idleText, type Gateway, type Unit } from './derive';
 import { SPRING } from './Hub';
@@ -353,9 +354,10 @@ function Module({
   const state = stateOf(unit, now);
   const selected = selection?.kind === 'unit' && selection.id === unit.id;
   const open = () => select({ kind: 'unit', id: unit.id });
+  const laned = unit.jobs && unit.configured;
   return (
     <motion.div
-      className={`cx-module${selected ? ' cx-module--selected' : ''}${unit.configured ? '' : ' cx-module--ghost'}${dim ? ' cx-dim' : ''}`}
+      className={`cx-module${laned ? ' cx-module--laned' : ''}${selected ? ' cx-module--selected' : ''}${unit.configured ? '' : ' cx-module--ghost'}${dim ? ' cx-dim' : ''}`}
       style={{ ['--cx-unit' as string]: unitColour(colour), height: h }}
       data-unit={unit.id}
       initial={{ opacity: 0, x: -12, y }}
@@ -424,6 +426,7 @@ function Module({
           )}
         </span>
       </div>
+      {laned && <JobLane unit={unit} />}
       {rename.error != null && <ErrorText error={rename.error} />}
       <span
         className="cx-port"

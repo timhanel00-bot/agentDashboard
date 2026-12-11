@@ -49,6 +49,7 @@ export function topology(): Topology {
       line(ref('node:t2', 'task', 'two'), 3, 'node:g', 'idle'),
       line(ref('node:t3', 'task', 'three'), 2, 'project:p', 'idle'),
     ],
+    jobs: [],
     entries: [
       { unit: 'hal', scope: 'dashboard', offered: true },
       { unit: 'hal', scope: 'node:g', offered: false },
