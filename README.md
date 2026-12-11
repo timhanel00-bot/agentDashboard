@@ -84,12 +84,13 @@ in a terminal and press Start again. Without terok, everything runs on the fake 
   to an agent or a group in the inspector's Skills tab. Every agent has `network-messaging`.
 - **Files.** In the Files tab, drop files or name a host path to copy or link into the agent's
   workspace. Files embedded in a group reach every member; remove them in the group.
-- **Bridges.** The Bridges tab connects terok agents to containers on other machines (HPC clusters,
+- **Compute.** The Compute view connects terok agents to containers on other machines (HPC clusters,
   GPU hosts) through a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway on
-  the host. Offer a bridge to the dashboard, a project, a group or a task, then open it for a task
-  in the Bridge menu on its card. See [docs/compute-bridge.md](docs/compute-bridge.md).
+  the host: a map of machines, their environments (several containers behind one login) and the
+  scopes they are offered to. Offer one to the dashboard, a project, a group or a task, then open it
+  for a task in the Bridge menu on its card. See [docs/compute-bridge.md](docs/compute-bridge.md).
 - **Open in Terminal.** A shell in a terok agent's workspace (node actions) or in a bridge's
-  container (Bridges tab).
+  container (Compute view).
 - **Theme.** Light/dark switch in the top right.
 
 ## terok

@@ -566,7 +566,7 @@ example gateway configs: `docs/compute-bridge.md`.
   edited: the panel prints the two `project.yml` entries. Provisioning is detected from the
   container's mounts (`podman container inspect`).
 - **One settings component** (`ScopeBridges`) serves the dashboard, project, group and task
-  settings; the registry is the "Bridges" tab. The create dialog's ticks are the offers of the new
+  settings; the registry is the Compute view (`features/compute`; formerly the "Bridges" tab). The create dialog's ticks are the offers of the new
   task (`bridges` in `POST /api/nodes`; left out, the task follows its scopes).
 - **Open in Terminal.** `POST /api/agents/{id}/open-terminal` opens a shell in a terok agent's
   container, `POST /api/bridges/{id}/open-terminal` one in the bridge's container (`ssh` to the
