@@ -35,8 +35,8 @@ class AgentCreate(BaseModel):
     options: AgentOptions = Field(default_factory=AgentOptions)
     capabilities: list[str] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
-    # Null: the project's "Open for new agents" targets (terok agents only).
-    bridge_targets: list[str] | None = None
+    # Bridges offered to this task, none of them open yet. Null: what its scopes offer.
+    bridges: list[str] | None = None
     # File bundles (PLAN.md 11.7) shared with the new agent at task level; not stored on it.
     bundles: list[str] = Field(default_factory=list)
 
@@ -69,10 +69,10 @@ class NodePatch(BaseModel):
     unrestricted: bool | None = None
     options: AgentOptions | None = None
     capabilities: list[str] | None = None
-    bridge_targets: list[str] | None = None
 
 
 class StackRequest(BaseModel):
+    close_bridges: bool = False  # as in MoveRequest
     target: str
     group_name: str = "Group"
 
@@ -82,6 +82,8 @@ class StackResult(BaseModel):
 
 
 class MoveRequest(BaseModel):
+    # The user agreed to close bridges that are not offered at the new place.
+    close_bridges: bool = False
     # Target group, or null for the top level.
     parent: str | None = None
     position: Position | None = None
@@ -139,6 +141,7 @@ class PasteRequest(BaseModel):
     # Where the top-left of the pasted nodes goes (relative to ``parent``); null: copies go
     # beside the originals, cut nodes keep their position.
     position: Position | None = None
+    close_bridges: bool = False  # as in MoveRequest
 
 
 class PasteResult(BaseModel):

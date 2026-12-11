@@ -154,6 +154,29 @@ export function Section({
   );
 }
 
+/** One topic of a settings page: a drop-down that shows its title (and state) until opened. */
+export function Topic({
+  title,
+  summary,
+  open = false,
+  children,
+}: {
+  title: ReactNode;
+  summary?: ReactNode;
+  open?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details className="ad-topic" open={open}>
+      <summary className="ad-topic__summary">
+        <h3 className="ad-section__title">{title}</h3>
+        {summary && <span className="ad-muted ad-topic__state">{summary}</span>}
+      </summary>
+      <div className="ad-topic__body">{children}</div>
+    </details>
+  );
+}
+
 export function Panel({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cx('ad-panel', className)}>{children}</div>;
 }

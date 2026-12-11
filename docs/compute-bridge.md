@@ -1,7 +1,7 @@
 # Compute bridge (computeMCP)
 
-The Bridge fold-out on a terok agent's card gives that agent compute targets (HPC clusters, GPU
-hosts) through a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway on the
+A bridge connects terok agents to a container on another machine (a GPU host, an HPC cluster)
+through a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway on the
 dashboard's host. computeMCP 0.2.0 or newer is required (multi-job Slurm targets).
 
 ```
@@ -12,39 +12,63 @@ dashboard's host. computeMCP 0.2.0 or newer is required (multi-job Slurm targets
  │    compute-<target>  │ (agent,   └─────────────────────┘          │  Slurm jobs   │
  └──────────────────────┘  target)            ▲                      └───────────────┘
                                               │ operator token
-                                     agentDashboard (enroll, approve, revoke)
+                                     agentDashboard (open, close)
 ```
 
-## What a click does
+## Offered and open
 
-- **Tick** a target: the dashboard sends the enrollment handshake for a client named
-  `agentdash-<agent>-<target>-<random>`, allowed exactly that target, and approves exactly
-  that request with the operator token. The click is the approval. It then connects the
-  target's route unless it is already up. Multi-job Slurm targets give the client one
-  private job (`job_limits`).
-- **Untick**: the dashboard ends the client's sessions, cancels its own private jobs, removes
-  its `[clients.*]` block and token line from the gateway's files and reloads the gateway.
-  The route stays up for other agents.
-- **Sessions**: every session the agent starts gets one stdio MCP server per ticked target
-  (`compute-<target>`). ACP agents (claude, codex, opencode) get it through ACP
-  `mcp_servers`; Claude API agents get it through `--mcp-config`. A target ticked while the
-  agent runs reaches it at its next session start (restart the agent to use it now).
-- **Kept open**: while ticked, a dropped route is reconnected (at most once a minute) and a
-  client the gateway lost is enrolled again. A target with `interactive_auth` is never
-  connected without you: the agent gets an attention item and the fold-out asks for the
-  second factor. The factor goes to the gateway for this one login and is not stored.
-- **Deleting** an agent revokes all its clients.
+A bridge is **offered** in scopes and **opened** per task. These are two separate steps:
 
-## Which agents get a target
+- A scope is the dashboard (every project), one project, one group or one task. Every task in it
+  is offered the bridge: its agent gets an MCP server `compute-<bridge>` and sees its tools, but
+  the gateway refuses every call.
+- You **open** the bridge for a task in the Bridge menu on its card. It works from that moment, in
+  the running session. Nothing opens a bridge for you: not a scope, not a new task, not a copy,
+  and agents cannot do it either. An orchestrator may close bridges of agents in its scope.
 
-| Level | Where | What it does |
-|---|---|---|
-| Dashboard | Dashboard settings → All projects | targets new agents start with |
-| Project | Project settings → Agents | the project's own choice instead; "none" is possible |
-| Agent | Bridge fold-out, or the agent's settings | what this agent really has |
+### Scopes
 
-The first two are copied into an agent when it is created. Changing them never opens or closes a
-target for an agent that exists already; **Use the project's setting** does that for one agent.
+The nearest scope decides. With a bridge offered to a project you can leave out one of its groups,
+and offer it again to one task in that group. Offering a bridge to a group whose project already
+has it changes nothing, so it is not stored. If a change of scope, or moving a task, would close
+open bridges, the dashboard names them and asks first.
+
+The same bridge settings are in four places: dashboard settings, project settings, the settings of
+a group and the settings of a task. Each shows what is offered there and which scope that comes
+from, the tasks that have a bridge open (with **Close**) and **New bridge**, which offers the new
+bridge in that scope. The create dialog shows the bridges of the new task's scope already ticked.
+
+The **Bridges** tab lists every bridge with its scopes, the highest scopes left out of each, and
+the tasks that have it open now, apart from those that only have it switched on for when they run
+again. There you can also rename it, change its scopes and remove it.
+
+A session learns about its bridges when it starts. A bridge offered to a task *after* that needs
+one restart of the agent; the Bridge menu says so and offers it.
+
+### What opening does
+
+- **Open**: the dashboard adds a client named `agentdash-<agent>-<bridge>-<random>`, allowed
+  exactly that bridge, to the gateway's `config.toml`, reloads the gateway and connects the route
+  unless it is up. The client belongs to a token the session already has. Multi-job Slurm targets
+  give the client one private job (`job_limits`).
+- **Close**: the dashboard removes the client's `[clients.*]` block, ends its sessions, cancels its
+  own private jobs and reloads the gateway. The same token is refused from then on. The route stays
+  up for other agents.
+- **Kept open**: a dropped route is reconnected (at most once a minute) and a client the gateway
+  lost is added again. A target with `interactive_auth` is never connected without you: the agent
+  gets an attention item and the Bridge menu asks for the second factor. The factor goes to the
+  gateway for this one login and is not stored.
+- **Deleting** an agent removes all its clients.
+
+## Open in Terminal
+
+Both open a terminal window on the dashboard's computer:
+
+- **On a terok agent** (node actions): a shell in the agent's container, in its workspace.
+- **On a bridge** (Bridges tab, or an open bridge in the Bridge menu): a shell in the bridge's
+  container, through the gateway's connection. It is the container the tasks work in, so you see
+  their files and processes. The bridge must be connected. Private Slurm jobs run in containers of
+  their own, which this does not reach.
 
 ## Set up the host
 
@@ -54,11 +78,11 @@ dashboard mounts the client into them.
 1. In an agent's Bridge fold-out (or the create dialog) click **Set up computeMCP on this
    host**. The confirmation lists the paths it writes to. The dashboard installs the tested
    computeMCP into `~/.local/share/agentDashboard/compute-gateway/`, writes the gateway's
-   configuration with enrollment allowed to `~/.config/computeMCP-gateway/`, and starts the user
+   configuration to `~/.config/computeMCP-gateway/`, and starts the user
    service `agentdash-compute-gateway`. An existing configuration is used unchanged; an existing
    `compute-mcp-gateway` service is started instead.
-2. In **Dashboard settings → Compute bridge** click **Add a compute target** and choose where
-   the host comes from:
+2. Click **New bridge** in the Bridges tab or in any bridge settings, name it, and choose where the
+   host comes from:
    - **Host from my SSH configuration**: type the name you use with `ssh`. If you tick the box
      next to the file's path, the dashboard reads that file once and suggests its `Host` names.
    - **Enter a host by hand**: host name, port, user, login key path and jump host, plus the
@@ -68,6 +92,12 @@ dashboard mounts the client into them.
      dashboard asks first, because a restart stops the containers the gateway runs on Docker and
      Apptainer hosts.
 
+**Name and image.** The name is free and can be changed later. The bridge's id, which agents see
+(`compute-<id>`), is made from the first name and stays. The image is what the container starts
+from: plain Ubuntu, or one with the CUDA, ROCm or oneAPI compilers, or any other image with `apt`.
+**GPU access** is a separate setting: which of the host's GPUs the container may use. One host can
+have several bridges with different images; each has its own container.
+
 **Host key.** computeMCP 0.2.0 does not check `~/.ssh/known_hosts`. Without a fingerprint it logs
 in to whatever answers under the host's name, which lets somebody between you and the host pose
 as it. Give the fingerprint also for hosts from your SSH configuration. For a target added
@@ -75,14 +105,14 @@ without one, put `route_host_key_sha256 = "SHA256:..."` under `[targets.<name>]`
 reload the gateway. `ssh-keygen -l -F <host name>` shows the key of a host you have logged in to
 before. Jump hosts cannot be pinned yet.
 
-The gateway logs in once a target is ticked and builds a container there. The **key for the
+The gateway logs in once a bridge is opened and builds a container there. The **key for the
 container** is a separate key, by default `~/.config/computeMCP-gateway/container_key`; you can
 choose another path, and an existing file is used as it is. The container's own host key is not
 pinned (computeMCP's default); to pin it, set `host_key_sha256` in `systems/<name>.toml`.
 
-**Remove** unticks a target for every agent, revokes their access and renames its file to
-`systems/<name>.toml.removed`. The container and its files stay on the host. To change a target,
-remove it and add it again, or edit its file and reload the gateway.
+**Remove** closes a bridge for every agent and renames its file to `systems/<id>.toml.removed`. The
+container and its files stay on the host. To change the host or image, add a new bridge, or edit the
+file and reload the gateway.
 
 **Your SSH files.** The dashboard never opens a private key and never writes to `~/.ssh`. It
 reads your SSH configuration only when you tick the box, takes only host names from it, and
@@ -106,10 +136,9 @@ and run `systemctl --user reload agentdash-compute-gateway`.
    `operator.token` to `~/.config/computeMCP-gateway/`. Or start from
    [examples/computemcp](examples/computemcp) (hal: a GPU host with Docker; rosi: a Slurm
    cluster with Apptainer, a second factor and multi-job). Replace every `REPLACE_*`.
-3. Set `allow_enrollment = true` under `[server]`.
-4. Start it: `systemctl --user enable --now compute-mcp-gateway` (the unit ships with
+3. Start it: `systemctl --user enable --now compute-mcp-gateway` (the unit ships with
    computeMCP), or `computeMCP-gateway --no-console` in a terminal.
-5. Optional: the client kit is built from that same commit. To use another one, name a
+4. Optional: the client kit is built from that same commit. To use another one, name a
    checkout or a pip requirement: `AGENT_DASHBOARD_COMPUTEMCP_SRC=~/src/computeMCP` or
    `AGENT_DASHBOARD_COMPUTEMCP_SRC='git+https://github.com/psychocoderHPC-bot/computeMCP@<ref>'`.
    Use the same version as the gateway.
@@ -126,14 +155,15 @@ and run `systemctl --user reload agentdash-compute-gateway`.
 
 ## Set up a project
 
-Dashboard-made terok projects: tick a target, or switch the bridge on under Project settings;
-the dashboard confirms once, then
+Dashboard-made terok projects are set up when a bridge is first offered to them. The dashboard
+confirms once, then
 
 - builds the **client kit** in its state directory (`compute-kit/`: a wheelhouse with
   computeMCP and pip, and the `computemcp-mcp` launcher; needs the network once),
 - adds a read-only mount of it at `/opt/agentdash-compute` to `run.podman_args`,
 - adds the Shield grant `localhost:<port>` to `shield.allow` (the gateway on the host),
-- recreates the panel's agent's container now and the others at their next start.
+- recreates existing containers at their next start. New projects get all this from the beginning when
+  a bridge is offered to the whole dashboard.
 
 The first MCP server start in a container makes a venv from the kit, offline, in
 `~/.local/share/agentdash-compute`; later starts reuse it.
@@ -146,7 +176,7 @@ add by hand.
 - No tmux sessions or terminal windows: the gateway holds the SSH routes, and a second factor
   is typed into the fold-out.
 - Every agent has its own client, token and sessions at the gateway. Only the gateway's SSH route
-  to a target is common to them; unticking revokes that agent's client and leaves the route up.
+  to a target is common to them; closing removes that agent's client and leaves the route up.
   Stopping a route is an operator action (`computeMCP-gatewayctl target-stop`).
 - Agents use MCP tools (`exec`, files, Slurm jobs) instead of the old in-container scripts.
   The old `/opt/terok-slurm-bridge` mounts are removed when the bridge is switched on again.
@@ -166,6 +196,7 @@ add by hand.
   authentication failures").
 - **`Host *` defaults**: the gateway applies the `Host *` section of `~/.ssh/config` to every
   host, also to one entered by hand, including a `ProxyCommand` there.
-- **New targets need a session restart**: MCP servers are fixed when a session starts.
+- **Newly offered bridges need a session restart**: MCP servers are fixed when a session starts.
+  Opening and closing does not.
 - **Quota**: a job in `submission_unknown` keeps its slot until the operator resolves it.
 - **Multi-node** Slurm jobs are not supported by computeMCP yet.

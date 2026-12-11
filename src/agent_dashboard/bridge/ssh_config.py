@@ -74,6 +74,18 @@ def alias(target: str) -> str:
     return ALIAS_PREFIX + target
 
 
+def typed_host(files: GatewayFiles, name: str) -> str:
+    """The address behind the alias of a host the user typed in ('' for any other name)."""
+    if not name.startswith(ALIAS_PREFIX):
+        return ""
+    try:
+        text = managed_path(files).read_text()
+    except OSError:
+        return ""
+    found = re.search(rf"^Host {re.escape(name)}\n[ \t]+HostName (\S+)$", text, re.MULTILINE)
+    return found.group(1) if found else ""
+
+
 def block(name: str, host: dict[str, Any]) -> str:
     """The ``Host`` block of a typed host; its values were checked by ``ManualHost``."""
     lines = [f"Host {name}", f"    HostName {host['hostname']}", f"    Port {host['port']}"]

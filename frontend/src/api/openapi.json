@@ -71,11 +71,6 @@
             ],
             "title": "Project Id"
           },
-          "restart_note": {
-            "default": "An agent session gets the MCP server of a newly ticked target at its next start (restart the agent to use it now).",
-            "title": "Restart Note",
-            "type": "string"
-          },
           "status": {
             "enum": [
               "ok",
@@ -122,8 +117,7 @@
           "checked_at",
           "project_id",
           "can_set_up",
-          "project_bridge",
-          "restart_note"
+          "project_bridge"
         ],
         "title": "AgentBridge",
         "type": "object"
@@ -135,7 +129,7 @@
             "title": "Agent Cli",
             "type": "string"
           },
-          "bridge_targets": {
+          "bridges": {
             "anyOf": [
               {
                 "items": {
@@ -147,7 +141,7 @@
                 "type": "null"
               }
             ],
-            "title": "Bridge Targets"
+            "title": "Bridges"
           },
           "bundles": {
             "items": {
@@ -1479,6 +1473,100 @@
           "agents"
         ],
         "title": "Branches",
+        "type": "object"
+      },
+      "Bridge": {
+        "description": "One bridge of the registry.",
+        "properties": {
+          "configured": {
+            "default": true,
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "gpus": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gpus",
+            "type": "array"
+          },
+          "host": {
+            "default": "",
+            "title": "Host",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image": {
+            "default": "",
+            "title": "Image",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeOffer"
+            },
+            "title": "Offers",
+            "type": "array"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/OpenTask"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "route": {
+            "default": "",
+            "title": "Route",
+            "type": "string"
+          },
+          "runtime": {
+            "default": "",
+            "title": "Runtime",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "host",
+          "image",
+          "gpus",
+          "runtime",
+          "configured",
+          "route",
+          "error",
+          "offers",
+          "open"
+        ],
+        "title": "Bridge",
+        "type": "object"
+      },
+      "BridgeName": {
+        "properties": {
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "BridgeName",
         "type": "object"
       },
       "BridgeTargets": {
@@ -3648,6 +3736,11 @@
       },
       "MoveRequest": {
         "properties": {
+          "close_bridges": {
+            "default": false,
+            "title": "Close Bridges",
+            "type": "boolean"
+          },
           "parent": {
             "anyOf": [
               {
@@ -3750,7 +3843,7 @@
         "type": "object"
       },
       "NewTarget": {
-        "description": "A compute target without a scheduler: the gateway logs in to the host (``ssh_host``, a\nname from the user's SSH configuration, or ``manual``) and builds its container there.\nSlurm targets are configured in the gateway's files.",
+        "description": "A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a\nname from the user's SSH configuration, or ``manual``) and builds its container there.\nSlurm targets are configured in the gateway's files.",
         "properties": {
           "container_key": {
             "default": "",
@@ -3777,6 +3870,13 @@
             "title": "Host Key Sha256",
             "type": "string"
           },
+          "image": {
+            "default": "ubuntu:24.04",
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$",
+            "title": "Image",
+            "type": "string"
+          },
           "manual": {
             "anyOf": [
               {
@@ -3788,7 +3888,8 @@
             ]
           },
           "name": {
-            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$",
+            "maxLength": 60,
+            "minLength": 1,
             "title": "Name",
             "type": "string"
           },
@@ -3805,6 +3906,18 @@
             ],
             "title": "Runtime",
             "type": "string"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
           },
           "second_factor": {
             "default": false,
@@ -3862,20 +3975,6 @@
               }
             ],
             "title": "Agent Cli"
-          },
-          "bridge_targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bridge Targets"
           },
           "capabilities": {
             "anyOf": [
@@ -4018,6 +4117,30 @@
         "title": "NodePatch",
         "type": "object"
       },
+      "OfferRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          },
+          "offered": {
+            "title": "Offered",
+            "type": "boolean"
+          },
+          "scope": {
+            "maxLength": 200,
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "offered"
+        ],
+        "title": "OfferRequest",
+        "type": "object"
+      },
       "OpenAgentBody": {
         "additionalProperties": false,
         "properties": {
@@ -4033,6 +4156,49 @@
           }
         },
         "title": "OpenAgentBody",
+        "type": "object"
+      },
+      "OpenTask": {
+        "description": "A task the user opened a bridge for.",
+        "properties": {
+          "active": {
+            "default": false,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "default": "",
+            "title": "Project",
+            "type": "string"
+          },
+          "state": {
+            "default": "Unknown",
+            "enum": [
+              "Open",
+              "Closed",
+              "Unavailable",
+              "Unknown"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "name",
+          "project",
+          "state",
+          "active"
+        ],
+        "title": "OpenTask",
         "type": "object"
       },
       "Opened": {
@@ -4083,6 +4249,11 @@
       "PasteRequest": {
         "description": "Paste copied or cut nodes (PLAN.md 11.12).",
         "properties": {
+          "close_bridges": {
+            "default": false,
+            "title": "Close Bridges",
+            "type": "boolean"
+          },
           "mode": {
             "default": "copy",
             "enum": [
@@ -5621,6 +5792,167 @@
         "title": "RuntimeStatus",
         "type": "object"
       },
+      "ScopeBridge": {
+        "description": "One bridge as seen from a scope.",
+        "properties": {
+          "configured": {
+            "default": true,
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "host": {
+            "default": "",
+            "title": "Host",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "image": {
+            "default": "",
+            "title": "Image",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "offered": {
+            "default": false,
+            "title": "Offered",
+            "type": "boolean"
+          },
+          "open": {
+            "items": {
+              "$ref": "#/components/schemas/OpenTask"
+            },
+            "title": "Open",
+            "type": "array"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScopeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "host",
+          "image",
+          "configured",
+          "offered",
+          "origin",
+          "open"
+        ],
+        "title": "ScopeBridge",
+        "type": "object"
+      },
+      "ScopeBridges": {
+        "properties": {
+          "bridges": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeBridge"
+            },
+            "title": "Bridges",
+            "type": "array"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeRef"
+          }
+        },
+        "required": [
+          "scope",
+          "bridges"
+        ],
+        "title": "ScopeBridges",
+        "type": "object"
+      },
+      "ScopeOffer": {
+        "properties": {
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeRef"
+            },
+            "title": "Excluded",
+            "type": "array"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeRef"
+          }
+        },
+        "required": [
+          "scope",
+          "excluded"
+        ],
+        "title": "ScopeOffer",
+        "type": "object"
+      },
+      "ScopeRef": {
+        "description": "A place a bridge can be offered at: ``dashboard``, ``project:<id>`` or ``node:<id>``.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "dashboard",
+              "project",
+              "group",
+              "task"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "default": "",
+            "title": "Project",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "kind",
+          "name",
+          "project"
+        ],
+        "title": "ScopeRef",
+        "type": "object"
+      },
+      "ScopeState": {
+        "description": "One line of the scope tree: whether a bridge is offered there.",
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "offered": {
+            "title": "Offered",
+            "type": "boolean"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeRef"
+          }
+        },
+        "required": [
+          "scope",
+          "level",
+          "offered"
+        ],
+        "title": "ScopeState",
+        "type": "object"
+      },
       "SendRequest": {
         "description": "``POST /api/messages``: the user sends on a channel or to a node.",
         "properties": {
@@ -5683,14 +6015,6 @@
             "title": "Autocompact Tokens",
             "type": "integer"
           },
-          "bridge_targets": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 200,
-            "title": "Bridge Targets",
-            "type": "array"
-          },
           "effort": {
             "anyOf": [
               {
@@ -5737,14 +6061,6 @@
             "title": "Autocompact Tokens",
             "type": "integer"
           },
-          "bridge_targets": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 200,
-            "title": "Bridge Targets",
-            "type": "array"
-          },
           "effort": {
             "anyOf": [
               {
@@ -5778,8 +6094,7 @@
           "unrestricted",
           "agent_cli",
           "model",
-          "effort",
-          "bridge_targets"
+          "effort"
         ],
         "title": "Settings",
         "type": "object"
@@ -5811,21 +6126,6 @@
               }
             ],
             "title": "Autocompact Tokens"
-          },
-          "bridge_targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 200,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bridge Targets"
           },
           "effort": {
             "anyOf": [
@@ -5892,21 +6192,6 @@
             ],
             "title": "Autocompact Tokens"
           },
-          "bridge_targets": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 200,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Bridge Targets"
-          },
           "effort": {
             "anyOf": [
               {
@@ -5946,8 +6231,7 @@
           "unrestricted",
           "agent_cli",
           "model",
-          "effort",
-          "bridge_targets"
+          "effort"
         ],
         "title": "SettingsOverrides",
         "type": "object"
@@ -6795,6 +7079,11 @@
       },
       "StackRequest": {
         "properties": {
+          "close_bridges": {
+            "default": false,
+            "title": "Close Bridges",
+            "type": "boolean"
+          },
           "group_name": {
             "default": "Group",
             "title": "Group Name",
@@ -7106,6 +7395,11 @@
             "title": "Error",
             "type": "string"
           },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
           "login": {
             "default": false,
             "title": "Login",
@@ -7114,6 +7408,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "needs_restart": {
+            "default": false,
+            "title": "Needs Restart",
+            "type": "boolean"
           },
           "observed": {
             "default": "Unknown",
@@ -7155,12 +7454,14 @@
         },
         "required": [
           "name",
+          "label",
           "state",
           "observed",
           "confirmed_at",
           "age_s",
           "wanted",
           "enrolled",
+          "needs_restart",
           "route",
           "login",
           "prompt",
@@ -7496,7 +7797,7 @@
     },
     "/api/agents/{agent_id}/bridge/{target}/close": {
       "post": {
-        "description": "Untick a target: end the agent's sessions and private jobs there and revoke its\ncomputeMCP client. The target's route stays for other agents.",
+        "description": "Close a bridge for this agent: end its sessions and private jobs there and have the\ngateway refuse its token. The target's route stays for other agents.",
         "operationId": "close_bridge_api_agents__agent_id__bridge__target__close_post",
         "parameters": [
           {
@@ -7548,7 +7849,7 @@
     },
     "/api/agents/{agent_id}/bridge/{target}/factor": {
       "post": {
-        "description": "Log a ticked target with a second factor in (OTP or password typed into the panel). The\nfactor goes to the computeMCP gateway for this one login and is never stored.",
+        "description": "Log an opened bridge with a second factor in (OTP or password typed into the panel). The\nfactor goes to the computeMCP gateway for this one login and is never stored.",
         "operationId": "bridge_factor_api_agents__agent_id__bridge__target__factor_post",
         "parameters": [
           {
@@ -7610,7 +7911,7 @@
     },
     "/api/agents/{agent_id}/bridge/{target}/open": {
       "post": {
-        "description": "Tick a target. In a dashboard-made project without the bridge mounts this answers 409\nwith ``needs_setup``; ``setup`` (the user confirmed) sets the project up first and\nrecreates the agent's container (now when it runs), then the target opens.",
+        "description": "Open a bridge for this agent; refused (409) when it is not offered to it. In a\ndashboard-made project without the bridge mounts this answers 409 with ``needs_setup``;\n``setup`` (the user confirmed) sets the project up first and recreates the agent's container\n(now when it runs), then the bridge opens.",
         "operationId": "open_bridge_api_agents__agent_id__bridge__target__open_post",
         "parameters": [
           {
@@ -8141,6 +8442,42 @@
         "summary": "Open Agent",
         "tags": [
           "localdev"
+        ]
+      }
+    },
+    "/api/agents/{agent_id}/open-terminal": {
+      "post": {
+        "description": "A shell in the agent's workspace, inside its container, in a terminal window on this\ncomputer.",
+        "operationId": "open_agent_terminal_api_agents__agent_id__open_terminal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Agent Terminal",
+        "tags": [
+          "runtimes"
         ]
       }
     },
@@ -9048,6 +9385,49 @@
         ]
       }
     },
+    "/api/bridge/scope": {
+      "get": {
+        "description": "Every bridge as seen from ``dashboard``, ``project:<id>`` or ``node:<id>``.",
+        "operationId": "scope_bridges_api_bridge_scope_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeBridges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scope Bridges",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridge/setup": {
       "post": {
         "description": "Install, configure and start the computeMCP gateway on this host (once per host).",
@@ -9133,10 +9513,36 @@
         "tags": [
           "bridge"
         ]
+      }
+    },
+    "/api/bridges": {
+      "get": {
+        "description": "The registry: every bridge, the scopes it is offered at and the tasks that have it open.",
+        "operationId": "list_bridges_api_bridges_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Bridge"
+                  },
+                  "title": "Response List Bridges Api Bridges Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Bridges",
+        "tags": [
+          "bridge"
+        ]
       },
       "post": {
-        "description": "Add a compute target to the gateway's configuration. It connects when it is ticked. The\nfirst ``manual`` host answers 409 with ``needs_restart`` unless ``restart_gateway`` is set.",
-        "operationId": "add_bridge_target_api_bridge_targets_post",
+        "description": "Add a bridge to the gateway's configuration, offered at ``scope`` if given. It connects\nwhen it is opened for a task. The first ``manual`` host answers 409 with ``needs_restart``\nunless ``restart_gateway`` is set.",
+        "operationId": "add_bridge_api_bridges_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -9148,11 +9554,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BridgeTargets"
+                  "$ref": "#/components/schemas/Bridge"
                 }
               }
             },
@@ -9169,23 +9575,23 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Add Bridge Target",
+        "summary": "Add Bridge",
         "tags": [
           "bridge"
         ]
       }
     },
-    "/api/bridge/targets/{target}": {
+    "/api/bridges/{bridge_id}": {
       "delete": {
-        "description": "Revoke every agent's client for a target and take it out of the gateway's\nconfiguration.",
-        "operationId": "remove_bridge_target_api_bridge_targets__target__delete",
+        "description": "Close a bridge for every task and take it out of the gateway's configuration.",
+        "operationId": "remove_bridge_api_bridges__bridge_id__delete",
         "parameters": [
           {
             "in": "path",
-            "name": "target",
+            "name": "bridge_id",
             "required": true,
             "schema": {
-              "title": "Target",
+              "title": "Bridge Id",
               "type": "string"
             }
           }
@@ -9195,7 +9601,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BridgeTargets"
+                  "items": {
+                    "$ref": "#/components/schemas/Bridge"
+                  },
+                  "title": "Response Remove Bridge Api Bridges  Bridge Id  Delete",
+                  "type": "array"
                 }
               }
             },
@@ -9212,7 +9622,198 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Remove Bridge Target",
+        "summary": "Remove Bridge",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "patch": {
+        "description": "Change the display name. The gateway's name for it and its container stay.",
+        "operationId": "rename_bridge_api_bridges__bridge_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BridgeName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Bridge"
+                  },
+                  "title": "Response Rename Bridge Api Bridges  Bridge Id  Patch",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Bridge",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{bridge_id}/offer": {
+      "put": {
+        "description": "Offer a bridge at a scope or leave the scope out. Opening stays a step of its own for\neach task. Answers 409 with ``needs_confirm`` when this closes bridges or changes containers;\n``confirm`` goes ahead.",
+        "operationId": "offer_bridge_api_bridges__bridge_id__offer_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopeBridges"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Offer Bridge",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{bridge_id}/open-terminal": {
+      "post": {
+        "description": "A shell in the bridge's container, in a terminal window on this computer.",
+        "operationId": "open_bridge_terminal_api_bridges__bridge_id__open_terminal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Bridge Terminal",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{bridge_id}/scopes": {
+      "get": {
+        "description": "The tree of all scopes with whether the bridge is offered there.",
+        "operationId": "bridge_scopes_api_bridges__bridge_id__scopes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScopeState"
+                  },
+                  "title": "Response Bridge Scopes Api Bridges  Bridge Id  Scopes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bridge Scopes",
         "tags": [
           "bridge"
         ]

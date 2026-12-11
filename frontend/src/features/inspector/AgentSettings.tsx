@@ -4,8 +4,9 @@ import { api, unwrap } from '../../api/client';
 import { isAgent, type AgentNode, type GraphNode } from '../../api/types';
 import { SchemaFields } from '../../app/CreateAgentDialog';
 import { useDashboard } from '../../app/store';
-import { Button, Checkbox, ErrorText, Field, Section, Select, TextArea, TextInput } from '../../ui';
+import { Button, Checkbox, ErrorText, Field, Select, TextArea, TextInput, Topic } from '../../ui';
 import { BridgeFoldout } from '../bridge/BridgeFoldout';
+import { ScopeBridges } from '../bridge/ScopeBridges';
 import { ModelPicker } from '../models/ModelPicker';
 import { applyModel, CLAUDE_API } from '../models/catalogue';
 import {
@@ -82,6 +83,8 @@ function AgentForm({ node }: { node: AgentNode }) {
 
   return (
     <form
+      // A refused value in a closed topic could not be shown, and Save would seem to do nothing.
+      onInvalidCapture={(e) => (e.target as HTMLElement).closest('details')?.setAttribute('open', '')}
       className="ad-settings"
       onSubmit={(e) => {
         e.preventDefault();
@@ -96,7 +99,7 @@ function AgentForm({ node }: { node: AgentNode }) {
       }}
     >
       <div className="ad-settings__body">
-        <Section title="Agent">
+        <Topic title="Agent" open>
           <Field label="Name">
             {(id) => <TextInput id={id} value={draft.name} onChange={(e) => update({ name: e.target.value })} />}
           </Field>
@@ -110,9 +113,9 @@ function AgentForm({ node }: { node: AgentNode }) {
               />
             )}
           </Field>
-        </Section>
+        </Topic>
 
-        <Section title="Runtime">
+        <Topic title="Runtime">
           <details className="ad-advanced">
             <summary>Advanced: runtime kind (the project settings decide where agents run)</summary>
           <Field label="Runtime" hint={locked ?? (runtime?.detail || undefined)}>
@@ -161,16 +164,18 @@ function AgentForm({ node }: { node: AgentNode }) {
             checked={draft.unrestricted}
             onChange={(unrestricted) => update({ unrestricted })}
           />
-        </Section>
+        </Topic>
 
         {node.runtime === 'terok' && (
-          <Section title="Compute bridge">
-            <span className="ad-muted">Only for this agent. Changes here apply at once, without Save.</span>
-            <BridgeFoldout node={node} />
-          </Section>
+          <Topic title="Bridges">
+            <span className="ad-muted">Changes here apply at once, without Save.</span>
+            <ScopeBridges scope={`node:${node.id}`} kind="task" />
+            <strong>Open for this task</strong>
+            <BridgeFoldout node={node} inSettings />
+          </Topic>
         )}
 
-        <Section title="Wake timer">
+        <Topic title="Wake timer">
           <Field label="Interval (seconds)" hint="0 turns the timer off. Wakes only while idle, never stacked.">
             {(id) => (
               <TextInput
@@ -190,9 +195,9 @@ function AgentForm({ node }: { node: AgentNode }) {
               )}
             </Field>
           )}
-        </Section>
+        </Topic>
 
-        <Section title="Session">
+        <Topic title="Session">
           <Checkbox
             label="Auto-compaction"
             checked={draft.autocompact_enabled}
@@ -212,9 +217,9 @@ function AgentForm({ node }: { node: AgentNode }) {
               )}
             </Field>
           )}
-        </Section>
+        </Topic>
 
-        <Section title="Role">
+        <Topic title="Role">
           <Checkbox
             label={
               <span>
@@ -256,9 +261,9 @@ function AgentForm({ node }: { node: AgentNode }) {
             coordinator; only a manager may make one a manager, and only below its own level. Only you can make a
             top-level manager.
           </p>
-        </Section>
+        </Topic>
 
-        <Section title="Capabilities">
+        <Topic title="Capabilities">
           {role === 'manager' && (
             <p className="ad-muted ad-settings__role-note">
               As a manager it also holds {MANAGER_CAPABILITIES.join(', ')} by its role, within its scope.
@@ -288,7 +293,7 @@ function AgentForm({ node }: { node: AgentNode }) {
               <Checkbox key={c} label={<code>{c}</code>} checked onChange={(on) => toggleCap(c, on)} />
             ))}
           </div>
-        </Section>
+        </Topic>
       </div>
 
       <div className="ad-settings__footer" data-dirty={dirty || undefined}>

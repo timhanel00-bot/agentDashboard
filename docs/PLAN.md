@@ -70,7 +70,7 @@ TypeScript types are generated from the OpenAPI schema, never written by hand.
     `threshold`), `coordinator` (bool), `manager` (bool) (section 11.6)
   - `capabilities`: set of strings from section 6
   - `skills`: list of skill names assigned directly
-  - `bridge_targets`: list of bridge target names to keep open
+  - `bridge_targets`: the bridges the user opened for this agent (7.2)
   - `state`: `created`, `starting`, `idle`, `working`, `waiting`, `blocked`, `stopped`, `error`
 - **Group** (node of kind `group`): `skills` shared by all members, recursively. Groups nest.
 - **Hierarchy level**: 0 for nodes without a parent, parent level + 1 otherwise.
@@ -319,8 +319,8 @@ An agent can never grant a capability it does not hold, and `agents.configure` c
 the caller itself. The exception is an orchestrator (a manager at level 0): it may grant any
 capability and create any role except another manager at level 0 (changed by the user,
 2026-12-06). It does not use the capabilities it lacks; the roles it creates do that work. It
-alone may also open and close bridge targets of agents in its scope (`bridges.open`,
-`bridges.close`); setting a project up for bridges stays with the user.
+alone may also close bridges of agents in its scope (`bridges.close`). Offering and opening bridges
+stays with the user (7.2).
 
 Every control operation that targets a node (configure, delete, start, stop, delegate, spawn
 into a group, group members, connect, disconnect) is bounded by the caller's scope (section 11.6), as
@@ -501,9 +501,9 @@ example gateway configs: `docs/compute-bridge.md`.
 
 - **Host set-up.** `POST /api/bridge/setup` (one confirmed click) installs the gateway once per
   host: venv in `<state>/compute-gateway`, configuration through computeMCP's own bootstrap,
-  user service `agentdash-compute-gateway`. `POST /api/bridge/targets` adds a host without a
-  scheduler through computeMCP's add-target code, `DELETE /api/bridge/targets/{t}` removes one
-  everywhere. All are the user's steps; agents have no operation for them.
+  user service `agentdash-compute-gateway`. `POST /api/bridges` adds a bridge to a host without
+  a scheduler through computeMCP's add-target code (free name, image, GPU access; several per host),
+  `DELETE /api/bridges/{id}` removes one everywhere. All are the user's steps; agents have no operation for them.
 - **SSH hosts.** `POST /api/bridge/ssh-hosts` reads the `Host` names of the user's SSH
   configuration, only when asked. A host typed by hand is a fixed set of checked fields, never
   free options (`ProxyCommand` and `Match exec` run commands, `RemoteForward` opens ports). It
@@ -513,34 +513,45 @@ example gateway configs: `docs/compute-bridge.md`.
 - Targets are the gateway's `[targets.*]` (its `config.toml` with `include`s, read by the
   dashboard) that its `/v1/targets` also reports. One SSH route per target is shared by every
   agent.
+- **Offers** (`bridge/registry.py`, table `bridge_offers`). A bridge is offered at scopes: the
+  dashboard, a project, a group or a task (`dashboard`, `project:<id>`, `node:<id>`). The nearest
+  entry decides; an entry that says what its scope inherits anyway is dropped (`Offers.tidy`), so
+  a project and a group in it never both hold the same one. `GET /api/bridges` lists every bridge
+  with its scopes, the highest scopes left out of each and the tasks that have it open;
+  `GET /api/bridges/{id}/scopes` is the whole tree, `GET /api/bridge/scope?scope=` one scope,
+  `PUT /api/bridges/{id}/offer` changes one. Display names are in `bridge_names`; the id is fixed.
+- **Opening is always the user's own act, per agent** (decided by the user, 2026-12-10). Offers,
+  new tasks, copies and agents never open a bridge. What is no longer offered is closed
+  (`reconcile`); a change of scope or a move that would do that answers 409 `needs_confirm` until
+  it is confirmed (`confirm`, `close_bridges`).
 - One gateway **client per (agent, target)**, named `agentdash-<agent>-<target>-<8 hex>`, with
-  exactly that target in its ACL (multi-job Slurm targets: `job_limits = {target: 1}`). Ticking
-  sends the enrollment handshake and approves exactly that request with the operator token, so
-  the click is the approval. The token lives in `<state>/compute-clients.json` (0600).
-  Unticking ends the client's sessions, cancels its own non-terminal jobs, removes its
-  `[clients.*]` block and token line from the gateway's files and reloads it; the route stays.
-  Deleting an agent revokes all its clients. computeMCP has no client-delete API, so this file
-  edit is the revocation; it only touches ids with the `agentdash-` prefix.
+  exactly that target in its ACL (multi-job Slurm targets: `job_limits = {target: 1}`). The
+  dashboard makes the token, keeps it in `<state>/compute-clients.json` (0600) and gives it to the
+  session for every *offered* bridge, so a running session needs no restart. Opening adds the
+  `[clients.*]` block with the token's hash to `config.toml` and reloads the gateway; until then the
+  gateway refuses the token. Closing removes the block, ends the client's sessions, cancels its own
+  non-terminal jobs and reloads; the route stays. computeMCP has no API for this, so both are file
+  edits; they only touch ids with the `agentdash-` prefix.
 - Readings per target: `Open` (client and route connected), `Closed` (no client, or route
   down), `Unavailable` (route failed, or waits for a second factor), `Unknown` (connecting, or
   no answer). `Unavailable` replaces `Open` only after 3 readings in a row; the panel shows the
   last state with its age meanwhile.
-- A ticked target stays open: each refresh (and the 30 s poll) enrolls a client the gateway
+- An open bridge stays open: each refresh (and the 30 s poll) adds a client the gateway
   lost and reconnects a dropped route, at most once per `RECONNECT_S` (60 s). This fixes the
   old "ticked but not open" checkbox, which only opened once per task start.
 - Targets with `interactive_auth` never connect on their own. The panel shows a password-type
   field ("Log in"); `POST /api/agents/{id}/bridge/{t}/factor` `{factor}` passes it to the
   gateway's connect once and stores it nowhere. A `blocker` attention item points to it until
-  the route is up or the target is unticked.
-- Sessions get one stdio MCP server per ticked target (`compute-<target>`, command
+  the route is up or the bridge is closed.
+- Sessions get one stdio MCP server per offered bridge (`compute-<target>`, command
   `/opt/agentdash-compute/bin/computemcp-mcp`, env `COMPUTEMCP_GATEWAY` and
   `COMPUTEMCP_TOKEN`): ACP sessions through `new_session(mcp_servers=...)`, Claude API
   sessions through `--mcp-config`. `TerokRuntime.mcp_servers_of` is the seam; a gateway
-  outage never fails a session start. A running session only sees new servers after a restart;
-  the panel says so.
+  outage never fails a session start. A bridge offered after the session started needs one restart
+  (`needs_restart`); the panel offers it. The instructions explain that closed bridges refuse calls
+  and that only the user opens them.
 - **Project set-up (WP-E2, kept).** For a terok project the dashboard provisioned itself, the
-  panel's button (or ticking with `?setup=true` after one confirmation, or the project settings
-  switch) builds the client kit (`<state>/compute-kit`: wheelhouse with computeMCP and pip,
+  panel's button, or offering a bridge to the project after one confirmation, builds the client kit (`<state>/compute-kit`: wheelhouse with computeMCP and pip,
   plus the launcher, which makes an offline venv in the container at first use), adds its
   read-only mount at `/opt/agentdash-compute` to `run.podman_args` and the Shield grant
   `localhost:<port>` to `shield.allow` (helper commands `set-podman-args`, `set-shield-allow`),
@@ -548,15 +559,15 @@ example gateway configs: `docs/compute-bridge.md`.
   `recreate`; the panel's agent is restarted now when it runs. Adopted projects are never
   edited: the panel prints the two `project.yml` entries. Provisioning is detected from the
   container's mounts (`podman container inspect`).
-- **Three levels.** `Settings.bridge_targets` (dashboard-wide) and
-  `SettingsOverrides.bridge_targets` (project; null inherits, an empty list means none) are the
-  targets new terok agents start with (11.15). `POST /api/nodes` without `bridge_targets` copies
-  them into the agent; agents made by other routes (a preset drop) get them through a
-  `node.created` hook when they have none. The create dialog shows them pre-ticked. From then on
-  only the agent's own `bridge_targets` counts (Bridge fold-out and the agent's settings); a
-  changed default never reaches existing agents. Stored projects' former `bridge_targets` field
-  becomes the override. An agent whose container lacks the client kit starts without the servers.
-- Targets of the host are added and removed in the dashboard settings ("Compute bridge").
+- **One settings component** (`ScopeBridges`) serves the dashboard, project, group and task
+  settings; the registry is the "Bridges" tab. The create dialog's ticks are the offers of the new
+  task (`bridges` in `POST /api/nodes`; left out, the task follows its scopes).
+- **Open in Terminal.** `POST /api/agents/{id}/open-terminal` opens a shell in a terok agent's
+  container, `POST /api/bridges/{id}/open-terminal` one in the bridge's container (`ssh` to the
+  gateway's local port, without the user's SSH configuration or agent).
+- **Migration** (`BridgeRegistry.migrate`, once): the former default targets of the dashboard and
+  the projects become offers there; a ticked agent keeps its bridges open, with a task offer where
+  its scopes do not give one.
 
 ### 7.3 Decisions made in WP-E
 
@@ -589,10 +600,9 @@ Files:
 
 Bridge (WP-E3, computeMCP):
 
-- Checked against a running computeMCP 0.2.0 gateway: enrollment (`POST /v1/enroll`, admin
-  `POST /v1/enroll-requests/{id}/approve`, poll `GET /v1/enroll/{id}` with `X-Enroll-Secret`),
-  the client's token sees only its target, revocation plus `POST /v1/reload` makes the token
-  answer 401, and a connect of an `interactive_auth` target without a factor answers 503.
+- Checked against a running computeMCP 0.2.0 gateway: an MCP session whose token the gateway does not
+  know starts and lists its tools, but its calls fail; after the client block is added and
+  `POST /v1/reload` the same session works, and after its removal it is refused again; a connect of an `interactive_auth` target without a factor answers 503.
 - The gateway refuses to start without at least one client: `--bootstrap` makes `admin`
   (`targets = ["*"]`) with `operator.token`, which the dashboard uses.
 - Known limits are listed in `docs/compute-bridge.md` (multi-job state root at the same path
@@ -624,10 +634,10 @@ as `{type, ts, data}`.
 - Files: `GET /api/fs` (path picker), `GET/POST/DELETE /api/agents/{id}/embeds`,
   `POST /api/groups/{id}/embeds`
 - Bridge: `GET /api/bridge/targets`, `GET /api/agents/{id}/bridge`,
-  `POST /api/agents/{id}/bridge/{target}/open|close`
+  `POST /api/agents/{id}/bridge/{target}/open|close`, `GET/POST /api/bridges` (7.2)
 - Attention: `GET /api/attention`, `POST /api/attention/{id}/resolve`
 - Events: `node.*`, `edge.*`, `channel.*`, `agent.state`, `session.event`, `session.queue`,
-  `message`, `attention.*`, `skill.*`, `bridge.state`
+  `message`, `attention.*`, `skill.*`, `bridge.state`, `bridges.changed`
 - Added in WP-0: `GET /api/health` (features loaded and failed), `GET /api/nodes/{id}`,
   `PATCH /api/channels/{id}` (name, open), `GET /api/channels/{id}/members`,
   `GET /api/agents/{id}/queue`, `DELETE /api/agents/{id}/queue/{entry}`
@@ -1786,8 +1796,8 @@ Added by the user: Ctrl+C, Ctrl+X and Ctrl+V (Cmd on a Mac) act on agents and gr
   400 with nothing created. Nodes inside another listed group come with that group. `position` is
   the top-left of the pasted nodes; their relative positions are kept.
 - **A copy is a new agent** with the original's preset, role instructions, runtime and options,
-  CLI, model, effort, unrestricted, options, capabilities, skills and bridge targets
-  (`COPIED_AGENT_FIELDS` in `graph/core.py`), and none of its session, transcript, runtime
+  CLI, model, effort, unrestricted, options, capabilities, skills and bridge offers
+  (`COPIED_AGENT_FIELDS` in `graph/core.py`), with no bridge open, and none of its session, transcript, runtime
   reference, state, error, messages or attention items: it starts as a fresh, not-started agent.
   A pasted root keeps its name when the name is free at the target level, else gets the first
   free number (`Worker` -> `Worker 2`); members inside a copied group keep their names.
@@ -1797,8 +1807,7 @@ Added by the user: Ctrl+C, Ctrl+X and Ctrl+V (Cmd on a Mac) act on agents and gr
   a port whose outer edge was not copied disappears with its inner edges (`cleanup`).
   Cross-project channels are never copied.
 - **Across projects.** A copy can be pasted in any project; inside its own project an agent keeps
-  its runtime, in another it takes that project's runtime (runtime options dropped, the project's
-  "Open for new agents" bridge targets on terok). A cut is pasted only in its own project:
+  its runtime, in another it takes that project's runtime (runtime options dropped). A cut is pasted only in its own project:
   elsewhere the canvas says so and nothing changes.
 - **A cut paste moves the originals** (same ids, sessions and transcripts) with `GraphState.move`,
   the mover of drags into and out of groups, so channels are kept and rewired as by a drag, and a
