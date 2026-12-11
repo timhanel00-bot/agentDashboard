@@ -8,10 +8,13 @@ How capabilities and roles combine (PLAN.md 6.1):
 * Everyone else uses exactly the capabilities it holds.
 * A capability in ``REQUIRES`` counts only together with its base: agents hand it on like any
   other capability, but it does nothing without the base.
+* A *user-granted* capability (``USER_GRANTED``) is off by default. Only the user grants it: no
+  agent hands it out, not even one that holds it, and no agent spawns a preset that carries it.
+  ``may_hand_out`` is the one question for this.
 
-An orchestrator (a manager at level 0, ``is_orchestrator``) may hand out, and manage agents
-holding, any capability, so it can create every role but another level-0 manager. It does not
-use the capabilities it lacks: the roles it creates do that work.
+An orchestrator (a manager at level 0, ``is_orchestrator``) may hand out any capability but the
+user-granted ones, and manage agents holding any, so it can create every role but another
+level-0 manager. It does not use the capabilities it lacks: the roles it creates do that work.
 """
 
 from __future__ import annotations
@@ -48,12 +51,19 @@ CAPABILITIES: dict[str, str] = {
         "branch (the user approves unless the repo allows it), drop handed-in branches, and "
         "hand those repos (and bundles made by repo commands) over to your level and below."
     ),
+    "bridges.spawn": (
+        "Ask the host to open or close offered compute bridges for agents in your scope, and to "
+        "add or remove environments; the user approves every request."
+    ),
 }
 
 # Capabilities that work only together with another one. Any agent may hand one on that holds
 # it (an orchestrator spawns a reporter that observes tasks), but it counts only while its base
 # is held: ``tasks.observe`` judges progress from transcripts.
 REQUIRES: dict[str, str] = {"tasks.observe": "transcripts.read"}
+
+# Capabilities that only the user grants (module docstring).
+USER_GRANTED: frozenset[str] = frozenset({"bridges.spawn"})
 
 
 # What options.manager implies (PLAN.md 11.6).
@@ -82,6 +92,15 @@ def effective_capabilities(agent: AgentNode) -> set[str]:
 def is_orchestrator(agent: AgentNode) -> bool:
     """A manager at level 0 (module docstring)."""
     return agent.options.manager and agent.parent is None
+
+
+def may_hand_out(agent: AgentNode, capability: str) -> bool:
+    """Whether ``agent`` may give ``capability`` to another agent (``agents.configure``, or
+    ``tasks.spawn`` of a preset that carries it): never a user-granted one; otherwise what it
+    can use itself, or anything when it is the orchestrator (module docstring)."""
+    if capability in USER_GRANTED:
+        return False
+    return capability in effective_capabilities(agent) or is_orchestrator(agent)
 
 
 class ControlDenied(Exception):  # noqa: N818 - name fixed by PLAN.md 11.1

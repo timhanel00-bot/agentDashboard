@@ -10,7 +10,8 @@ from agent_dashboard.domain.base import DomainModel
 
 DeliveryState = Literal["queued", "delivered", "read", "failed"]
 # ``fanout``: an agent started subagents or agents nobody above it asked for (sessions/fanout.py).
-AttentionKind = Literal["blocker", "question", "permission", "error", "publish", "fanout"]
+# ``bridge``: an agent asks to open, create or delete a compute bridge (bridge/requests.py).
+AttentionKind = Literal["blocker", "question", "permission", "error", "publish", "fanout", "bridge"]
 
 
 class Attachment(DomainModel):

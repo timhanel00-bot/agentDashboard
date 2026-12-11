@@ -811,6 +811,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridge/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Bridge Requests
+         * @description Requests of agents to open, create or delete bridges, newest first; one project's when
+         *     ``project`` is given.
+         */
+        get: operations["list_bridge_requests_api_bridge_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridge/requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Bridge Request
+         * @description The user's approval, the second factor: the host checks again and does exactly what the
+         *     request says, or marks it stale. ``factor`` goes once to the gateway's login and is never
+         *     stored. Answers 409 when the request is no longer pending.
+         */
+        post: operations["approve_bridge_request_api_bridge_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridge/requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Bridge Request */
+        post: operations["reject_bridge_request_api_bridge_requests__request_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridge/scope": {
         parameters: {
             query?: never;
@@ -3187,7 +3247,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "fanout";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "fanout" | "bridge";
             /**
              * Project
              * @default
@@ -3601,10 +3661,86 @@ export interface components {
              */
             storage: string;
         };
+        /**
+         * BridgeApproval
+         * @description The user's approval; ``factor`` goes once to the gateway's login and is never stored.
+         */
+        BridgeApproval: {
+            /** Factor */
+            factor?: string | null;
+        };
         /** BridgeName */
         BridgeName: {
             /** Name */
             name: string;
+        };
+        /**
+         * BridgeRequest
+         * @description An agent's request to open, create or delete a bridge; carried out only after the user
+         *     approved exactly this (PLAN.md 7.2).
+         */
+        BridgeRequest: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "open" | "create" | "delete";
+            /** Attention */
+            attention: string | null;
+            /** Closes */
+            closes: string[];
+            /** Created At */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            environment: components["schemas"]["EnvironmentSpec"] | null;
+            /** Error */
+            error: string | null;
+            /** For Agent */
+            for_agent: string;
+            /** Id */
+            id: string;
+            /** Machine */
+            machine: string;
+            /**
+             * Machine Name
+             * @default
+             */
+            machine_name: string;
+            /**
+             * Needs Factor
+             * @default false
+             */
+            needs_factor: boolean;
+            /** Project */
+            project: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Requested By */
+            requested_by: string;
+            /**
+             * Result
+             * @default
+             */
+            result: string;
+            /** Slurm Jobs */
+            slurm_jobs: number | null;
+            /**
+             * State
+             * @default pending
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "done" | "failed" | "rejected" | "stale";
+            /** Target */
+            target: string;
+            /**
+             * Target Name
+             * @default
+             */
+            target_name: string;
         };
         /** BridgeTargets */
         BridgeTargets: {
@@ -4251,6 +4387,24 @@ export interface components {
              */
             note: string;
             unit: components["schemas"]["Bridge"];
+        };
+        /**
+         * EnvironmentSpec
+         * @description What a request for a new environment asks for: the checked fields of ``NewEnvironment``
+         *     and nothing else (no host, no SSH option, no free text that reaches a command).
+         */
+        EnvironmentSpec: {
+            /** Gpus */
+            gpus: ("nvidia" | "amd" | "intel")[] | null;
+            /**
+             * Idle Stop
+             * @default 0
+             */
+            idle_stop: number;
+            /** Image */
+            image: string | null;
+            /** Name */
+            name: string;
         };
         /** ExportBody */
         ExportBody: {
@@ -8278,6 +8432,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_bridge_requests_api_bridge_requests_get: {
+        parameters: {
+            query?: {
+                project?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeRequest"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_bridge_request_api_bridge_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BridgeApproval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_bridge_request_api_bridge_requests__request_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeRequest"];
                 };
             };
             /** @description Validation Error */

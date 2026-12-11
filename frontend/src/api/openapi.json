@@ -962,7 +962,8 @@
               "permission",
               "error",
               "publish",
-              "fanout"
+              "fanout",
+              "bridge"
             ],
             "title": "Kind",
             "type": "string"
@@ -1827,6 +1828,26 @@
         "title": "Bridge",
         "type": "object"
       },
+      "BridgeApproval": {
+        "description": "The user's approval; ``factor`` goes once to the gateway's login and is never stored.",
+        "properties": {
+          "factor": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          }
+        },
+        "title": "BridgeApproval",
+        "type": "object"
+      },
       "BridgeName": {
         "properties": {
           "name": {
@@ -1840,6 +1861,171 @@
           "name"
         ],
         "title": "BridgeName",
+        "type": "object"
+      },
+      "BridgeRequest": {
+        "description": "An agent's request to open, create or delete a bridge; carried out only after the user\napproved exactly this (PLAN.md 7.2).",
+        "properties": {
+          "action": {
+            "enum": [
+              "open",
+              "create",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attention": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention"
+          },
+          "closes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Closes",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnvironmentSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "for_agent": {
+            "title": "For Agent",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "machine_name": {
+            "default": "",
+            "title": "Machine Name",
+            "type": "string"
+          },
+          "needs_factor": {
+            "default": false,
+            "title": "Needs Factor",
+            "type": "boolean"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "result": {
+            "default": "",
+            "title": "Result",
+            "type": "string"
+          },
+          "slurm_jobs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slurm Jobs"
+          },
+          "state": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "approved",
+              "done",
+              "failed",
+              "rejected",
+              "stale"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "target_name": {
+            "default": "",
+            "title": "Target Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "requested_by",
+          "for_agent",
+          "action",
+          "target",
+          "target_name",
+          "machine",
+          "machine_name",
+          "environment",
+          "closes",
+          "slurm_jobs",
+          "reason",
+          "state",
+          "created_at",
+          "decided_at",
+          "result",
+          "error",
+          "attention",
+          "needs_factor"
+        ],
+        "title": "BridgeRequest",
         "type": "object"
       },
       "BridgeTargets": {
@@ -3393,6 +3579,58 @@
           "note"
         ],
         "title": "EnvironmentChanged",
+        "type": "object"
+      },
+      "EnvironmentSpec": {
+        "description": "What a request for a new environment asks for: the checked fields of ``NewEnvironment``\nand nothing else (no host, no SSH option, no free text that reaches a command).",
+        "properties": {
+          "gpus": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "nvidia",
+                    "amd",
+                    "intel"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "idle_stop": {
+            "default": 0,
+            "title": "Idle Stop",
+            "type": "integer"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "image",
+          "gpus",
+          "idle_stop"
+        ],
+        "title": "EnvironmentSpec",
         "type": "object"
       },
       "ExportBody": {
@@ -12106,6 +12344,165 @@
         "summary": "Track Group",
         "tags": [
           "board"
+        ]
+      }
+    },
+    "/api/bridge/requests": {
+      "get": {
+        "description": "Requests of agents to open, create or delete bridges, newest first; one project's when\n``project`` is given.",
+        "operationId": "list_bridge_requests_api_bridge_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BridgeRequest"
+                  },
+                  "title": "Response List Bridge Requests Api Bridge Requests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Bridge Requests",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridge/requests/{request_id}/approve": {
+      "post": {
+        "description": "The user's approval, the second factor: the host checks again and does exactly what the\nrequest says, or marks it stale. ``factor`` goes once to the gateway's login and is never\nstored. Answers 409 when the request is no longer pending.",
+        "operationId": "approve_bridge_request_api_bridge_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BridgeApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Bridge Request",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridge/requests/{request_id}/reject": {
+      "post": {
+        "operationId": "reject_bridge_request_api_bridge_requests__request_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Bridge Request",
+        "tags": [
+          "bridge"
         ]
       }
     },

@@ -11,6 +11,7 @@ from agent_dashboard.capabilities.operations import OPERATIONS, Call, args_summa
 from agent_dashboard.capabilities.registry import (
     CHANGE_CAPABILITIES,
     REQUIRES,
+    USER_GRANTED,
     ControlDenied,
     ControlError,
     effective_capabilities,
@@ -86,6 +87,12 @@ class ControlService:
                     f"{operation} changes the network, and you are a coordinator: you may "
                     "message every node in your scope, but you cannot create, edit or delete "
                     "anything. Ask a manager in your scope or the user (anet blocker)."
+                )
+            if op.capability in USER_GRANTED:
+                raise ControlDenied(
+                    f"{operation} needs the capability {op.capability}, which only the user "
+                    "grants (your settings, Capabilities). If the task needs it, raise a blocker "
+                    "for the user."
                 )
             needed = REQUIRES.get(op.capability)
             if needed and op.capability in caller.capabilities:

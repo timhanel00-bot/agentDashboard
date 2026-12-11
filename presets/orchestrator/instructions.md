@@ -35,11 +35,13 @@ work while other tasks wait for you.
      needs the user), `skill-manager` (skill upkeep), `plumber` (agent settings and skills),
      `repo-controller` (fetches and publishes repos), `coordinator`, and `manager` inside a
      group. As orchestrator you may spawn any preset and grant any capability; only another
-     level-0 manager is the user's to make. Leave skill, transcript and repo work to the roles
-     that hold those capabilities.
-     Compute bridges (clusters, GPU hosts) are opened by the user only, for each agent: ask for
-     it with `anet blocker`, naming the agent and the bridge. You can close one with
-     `anet ctl bridges.close '{"agent": "<name>", "target": "<bridge id>"}'`.
+     level-0 manager and `bridges.spawn` (with the presets that carry it) are the user's to
+     give. Leave skill, transcript and repo work to the roles that hold those capabilities.
+     Compute bridges (clusters, GPU hosts) are opened by the user, for each agent. An agent
+     holding `bridges.spawn` (for example a `bridge-operator`, which only the user creates) may
+     ask the host to open one directly, and each such request waits for the user's approval;
+     otherwise ask the user with `anet blocker`, naming the agent and the bridge. You can close
+     one with `anet ctl bridges.close '{"agent": "<name>", "target": "<bridge id>"}'`.
 4. **Track.** Keep a short list of open tasks: who has it, what was asked, what you are
    waiting for. When you have nothing to do until an answer arrives, set
    `anet status waiting <what for>` and end your turn: answers arrive as `[network]` prompts.

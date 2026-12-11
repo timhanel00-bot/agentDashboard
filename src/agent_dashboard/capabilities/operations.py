@@ -10,7 +10,9 @@ Authority rules, enforced here and in the control service:
   manager capabilities, a coordinator never uses the ones that change something.
 * An agent never grants what it does not hold: ``agents.configure`` may only add capabilities
   the caller can use, and ``tasks.spawn`` refuses presets that carry more. An orchestrator (a
-  manager at level 0) is exempt: it may hand out, and target agents holding, any capability.
+  manager at level 0) is exempt: it may hand out, and target agents holding, any capability
+  but the user-granted ones (``bridges.spawn``), which only the user switches on
+  (``may_hand_out``).
   The same holds for the roles: only a coordinator or manager may switch the coordinator
   option on, and only a manager may make a manager, and then only below its own level (so
   never at level 0).
@@ -36,10 +38,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agent_dashboard.capabilities.registry import (
     CAPABILITIES,
+    USER_GRANTED,
     ControlDenied,
     ControlError,
     effective_capabilities,
     is_orchestrator,
+    may_hand_out,
 )
 from agent_dashboard.domain.graph import (
     ROLE_RANK,
@@ -410,12 +414,20 @@ class SpawnArgs(Args):
 
 
 def check_grant(caller: AgentNode, capabilities: set[str], what: str) -> None:
-    missing = sorted(capabilities - effective_capabilities(caller))
-    if missing and not is_orchestrator(caller):
+    """Refuse handing out what ``may_hand_out`` does not allow, with the reason."""
+    refused = sorted(c for c in capabilities if not may_hand_out(caller, c))
+    if not refused:
+        return
+    user = [c for c in refused if c in USER_GRANTED]
+    if user:
         raise ControlDenied(
-            f"{what} would grant capabilities you do not hold: {', '.join(missing)}. "
-            "Ask the user (anet blocker) or an agent that holds them."
+            f"{what} would switch on {', '.join(user)}, which only the user does, in the "
+            "agent's settings (Capabilities)."
         )
+    raise ControlDenied(
+        f"{what} would grant capabilities you do not hold: {', '.join(refused)}. "
+        "Ask the user (anet blocker) or an agent that holds them."
+    )
 
 
 @operation(
@@ -1056,18 +1068,27 @@ class BridgeArgs(Args):
     target: str = Field(min_length=1, max_length=80, description="bridge id, e.g. hal, rosi")
 
 
+def closes_bridges(agent: AgentNode) -> bool:
+    """The orchestrator, and holders of ``bridges.spawn``: closing is the safe direction, so it
+    needs no approval (PLAN.md 7.2)."""
+    return is_orchestrator(agent) or "bridges.spawn" in effective_capabilities(agent)
+
+
 @operation(
     "bridges.close",
     None,
-    "Orchestrator: close a bridge target of an agent in your scope or yourself; this ends its "
-    "sessions and its own jobs there.",
+    "Orchestrator or bridges.spawn: close a bridge of an agent in your scope or yourself; this "
+    "ends its sessions and its own jobs there. Needs no approval.",
     BridgeArgs,
-    available=is_orchestrator,
+    available=closes_bridges,
 )
 async def bridges_close(call: Call, args: BridgeArgs) -> dict[str, Any]:
-    """There is no counterpart for opening: that is always the user's own click."""
-    if not is_orchestrator(call.caller):
-        raise ControlDenied("bridges are closed by the orchestrator or the user; ask one of them")
+    """Opening is the user's own act: directly, or by approving a ``bridges.open`` request."""
+    if not closes_bridges(call.caller):
+        raise ControlDenied(
+            "bridges are closed by the orchestrator, an agent holding bridges.spawn or the user; "
+            "ask one of them"
+        )
     state = call.state()
     agent = find_agent(state, args.agent)
     if agent.id != call.caller.id:

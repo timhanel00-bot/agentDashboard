@@ -288,7 +288,7 @@ class FakeBridge:
         )
 
 
-async def test_only_the_orchestrator_closes_bridges_and_no_agent_opens_one(services):
+async def test_only_the_orchestrator_closes_bridges_and_opening_needs_bridges_spawn(services):
     n = build(services, "manager")
     bridge = FakeBridge()
     services.extras["bridge"] = bridge
@@ -303,8 +303,11 @@ async def test_only_the_orchestrator_closes_bridges_and_no_agent_opens_one(servi
         await control.handle(n["O"].id, "bridges.close", {"agent": "M0", "target": "hal"})
     with pytest.raises(ControlError):
         await control.handle(n["O"].id, "bridges.close", {"agent": "Q", "target": "hal"})
-    with pytest.raises(ControlError):
-        await control.handle(n["O"].id, "bridges.open", {"agent": "W", "target": "hal"})
+    # Asking the host to open one needs bridges.spawn, which only the user grants.
+    with pytest.raises(ControlDenied, match="bridges.spawn"):
+        await control.handle(
+            n["O"].id, "bridges.open", {"agent": "W", "target": "hal", "reason": "x"}
+        )
 
 
 async def test_manager_cannot_touch_a_node_holding_more(services):
