@@ -5,7 +5,9 @@ description: The anet repo commands of repos.manage and its options (fetch, ci, 
 
 # Repo control
 
-You hold `repos.manage` for the repos of your level and below: it reads. Writing on the forge
+You hold `repos.manage`: it reads. On the forge (fetch, CI, pull requests, publishing) it
+reaches every repo of your project; dropping handed-in branches, bundles and sharing only the
+repos of your level and below (`anet repo list` says which). Writing on the forge
 takes options that are off until the user switches them on; the table names them. The host runs every git
 contact with the forge; you never hold a credential. Only the user adds, removes or edits
 repos.

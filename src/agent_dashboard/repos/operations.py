@@ -1,9 +1,11 @@
 """Control operations behind ``anet repo`` (PLAN.md 11.10).
 
 ``repos.list`` and ``repos.submit`` need no capability (every agent that sees a repo may hand
-work in); ``repos.fetch``, ``repos.drop``, ``repos.ci`` and ``repos.pr_show`` need
-``repos.manage`` and cover the repos of the caller's level and below. What writes on the forge
-(``repos.publish``, ``repos.pr_*``) needs its own option on top of it. ``repos.share`` and
+work in); the others need ``repos.manage``. What reads or writes the forge (``repos.fetch``,
+``repos.ci``, ``repos.pr_show``; ``repos.publish`` and ``repos.pr_*`` with their own option on
+top) covers every repo of the caller's project (``RepoService.reaches``); what changes what
+other agents have in the dashboard (``repos.drop``, ``repos.bundle``, sharing) the repos of the
+caller's level and below (``RepoService.manages``). ``repos.share`` and
 ``repos.unshare`` hand a repo over to the caller's level or below it: allowed with
 ``repos.manage`` for the repo, or for a manager and the repos it sees
 (``RepoService.hand_over_refusal``). No operation adds, removes or edits a repo.
@@ -21,7 +23,7 @@ from agent_dashboard.capabilities.registry import ControlDenied, ControlError
 from agent_dashboard.graph.core import GraphError, NotFound
 from agent_dashboard.repos import ci
 from agent_dashboard.repos.git import GitError, check_branch
-from agent_dashboard.repos.service import RepoConflict, RepoService
+from agent_dashboard.repos.service import RepoConflict, RepoService, RepoSide
 from agent_dashboard.repos.shares import RepoShares
 
 
@@ -29,9 +31,9 @@ def _service(call: Call) -> RepoService:
     return call.service("repos")
 
 
-def _find(call: Call, name: str, manage: bool = False):
+def _find(call: Call, name: str, side: RepoSide = "see"):
     try:
-        return _service(call).find(call.caller, name, manage=manage)
+        return _service(call).find(call.caller, name, side)
     except PermissionError as exc:
         raise ControlDenied(str(exc)) from None
 
@@ -84,7 +86,8 @@ async def repos_list(call: Call, args: NoArgs) -> dict[str, Any]:
     for repo in service.list(call.caller.project):
         visible = service.visible(state, call.caller, repo)
         manage = service.manages(state, call.caller, repo)
-        if not (visible or manage):
+        forge = service.reaches(call.caller, repo)
+        if not (visible or manage or forge):
             continue
         branches = await service.branches(repo.id)
         out.append(
@@ -97,7 +100,10 @@ async def repos_list(call: Call, args: NoArgs) -> dict[str, Any]:
                 "last_fetch_at": repo.last_fetch_at,
                 "level": repo.level,
                 "protected": repo.protected,
+                # Drop, bundle and share it (its level is the caller's or below).
                 "you_manage": manage,
+                # Fetch, CI and pull requests; publish with its option (every repo of the project).
+                "you_reach_forge": forge,
                 "shares": [
                     {
                         "form": sh.form,
@@ -134,7 +140,7 @@ async def repos_submit(call: Call, args: SubmitArgs) -> dict[str, Any]:
 
 @operation("repos.fetch", "repos.manage", "Fetch a repo from its forge into the mirror.", RepoRef)
 async def repos_fetch(call: Call, args: RepoRef) -> dict[str, Any]:
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "forge")
     repo, moved = await _service(call).fetch(repo.id)
     if repo.error:
         raise ControlError(f"repos.fetch: {repo.error}")
@@ -154,7 +160,7 @@ async def repos_fetch(call: Call, args: RepoRef) -> dict[str, Any]:
     PublishArgs,
 )
 async def repos_publish(call: Call, args: PublishArgs) -> dict[str, Any]:
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "forge")
     if args.force and not args.reason.strip():
         raise ControlError("repos.publish: --force needs a stated reason (--reason)")
     try:
@@ -201,7 +207,7 @@ class CiArgs(Args):
     CiArgs,
 )
 async def repos_ci(call: Call, args: CiArgs) -> dict[str, Any]:
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "forge")
     if args.mr is not None and args.branch:
         raise ControlError("repos.ci: give --mr or --branch, not both")
     if args.branch:
@@ -266,7 +272,7 @@ async def repos_ci(call: Call, args: CiArgs) -> dict[str, Any]:
 
 @operation("repos.drop", "repos.manage", "Delete an agents/* branch in the mirror.", DropArgs)
 async def repos_drop(call: Call, args: DropArgs) -> dict[str, Any]:
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "local")
     try:
         ref = await _service(call).drop(call.caller, repo, args.branch)
     except (ValueError, RepoConflict, GitError) as exc:
@@ -320,7 +326,7 @@ class PrMergeArgs(PrArgs):
     PrShowArgs,
 )
 async def repos_pr_show(call: Call, args: PrShowArgs) -> dict[str, Any]:
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "forge")
     try:
         return await _service(call).changes.show(repo, args.number)
     except (ci.CiError, KeyError, TypeError) as exc:
@@ -329,7 +335,7 @@ async def repos_pr_show(call: Call, args: PrShowArgs) -> dict[str, Any]:
 
 async def _ask(call: Call, action: str, args: Any, **fields: Any) -> dict[str, Any]:
     """Put a change request before the user; every one waits for the decision."""
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "forge")
     for field in ("title", "reason"):
         text = getattr(args, field, None)
         if text is not None and (text != text.strip() or "\n" in text):
@@ -366,7 +372,7 @@ async def repos_pr_open(call: Call, args: PrOpenArgs) -> dict[str, Any]:
         raise ControlError(
             "repos.pr_open: publish the branch first and name it as it is on the forge"
         )
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "forge")
     return await _ask(
         call, "open", args, source=args.branch, target=args.target or repo.default_branch,
         title=args.title, body=args.body, draft=args.draft,
@@ -542,7 +548,7 @@ async def repos_bundle(call: Call, args: BundleArgs) -> dict[str, Any]:
     from agent_dashboard.sharing.bundles import ID_RE, slug_of  # noqa: PLC0415
     from agent_dashboard.sharing.models import BundleBody, BundleEntry  # noqa: PLC0415
 
-    repo = _find(call, args.repo, manage=True)
+    repo = _find(call, args.repo, "local")
     if args.form == "checkout" and args.ref:
         try:
             await check_branch(args.ref.removeprefix("refs/heads/"), "ref")

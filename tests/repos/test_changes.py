@@ -294,3 +294,70 @@ def test_another_account_than_the_one_set_is_refused(monkeypatch):
         else:
             with pytest.raises(CiError, match="set to act as bot"):
                 gh.account_in_use()
+
+
+async def test_repos_manage_reaches_the_forge_of_every_repo_in_the_project(
+    services, repo, forge, monkeypatch
+):
+    from agent_dashboard.domain.graph import GroupNode  # noqa: PLC0415
+    from agent_dashboard.repos import ci  # noqa: PLC0415
+
+    def group(name):
+        return services.graph.mutate(lambda s: s.add_node(GroupNode(id=new_id(), name=name)))
+
+    task, sibling = group("Task"), group("Other team")
+    repos = services.get("repos")
+    repos._save(
+        repo.model_copy(update={"id": new_id(), "name": "side", "level": sibling.id}), insert=True
+    )
+    # A task's lead sits in the task's group, below "lib" (project level) and beside "side".
+    lead = add_agent(
+        services, "lead", parent=task.id,
+        capabilities=["repos.manage", "repos.pr", "repos.comment"],
+    )  # fmt: skip
+    read = []
+
+    def failed_jobs(url, out, number, branch, project, default_branch):
+        read.append(number)
+        return {"forge": "github", "project": project, "contexts": [], "errors": []}
+
+    monkeypatch.setattr(ci, "failed_jobs", failed_jobs)
+    for name in ("lib", "side"):
+        assert (await ask(services, lead, "repos.ci", repo=name, mr=244))["project"] == "up/lib"
+        assert (await ask(services, lead, "repos.pr_show", repo=name))["open"] == [7]
+        # Forge writes reach the approval step, as everywhere.
+        asked = await ask(services, lead, "repos.pr_comment", repo=name, number=7, body="hi")
+        assert asked["result"] == "waiting for the user"
+    assert read == [244, 244] and not forge.calls and len(items(services, "change")) == 2
+    listed = await services.get("control").handle(lead.id, "repos.list", {})
+    assert sorted((r["name"], r["you_manage"], r["you_reach_forge"]) for r in listed["repos"]) == [
+        ("lib", False, True),
+        ("side", False, True),
+    ]
+    # What changes what other teams have in the dashboard keeps the level rule.
+    for name in ("lib", "side"):
+        for operation, args in (
+            ("repos.drop", {"branch": "agents/someone/fix"}),
+            ("repos.bundle", {"bundle": "kit"}),
+        ):
+            with pytest.raises(ControlDenied, match="not at your level or below: you can still"):
+                await ask(services, lead, operation, repo=name, **args)
+    with pytest.raises(ControlDenied, match="not at your level or below: you can still"):
+        await ask(services, lead, "repos.share", repo="lib")
+    with pytest.raises(ControlError, match="no repo 'side' you can see"):
+        await ask(services, lead, "repos.share", repo="side")
+    assert services.get("sharing").list() == []
+    # Without repos.manage nothing is read, as before.
+    plain = add_agent(services, "plain", parent=task.id)
+    for operation in ("repos.ci", "repos.pr_show", "repos.fetch"):
+        with pytest.raises(ControlDenied, match="repos.manage"):
+            await ask(services, plain, operation)
+    # Another project's repo stays out of reach.
+    other = services.projects.create("second")
+    repos._save(
+        repo.model_copy(update={"id": new_id(), "project_id": other.id, "name": "far"}), insert=True
+    )
+    for operation in ("repos.ci", "repos.pr_show"):
+        with pytest.raises(ControlError, match="no repo 'far' you can see"):
+            await ask(services, lead, operation, repo="far")
+    assert read == [244, 244]

@@ -489,3 +489,26 @@ async def test_control_list_offers_hand_over_only_where_it_works(services):
         result = await control.handle(agent.id, "control.list", {})
         names = {o["operation"] for o in result["operations"]}
         assert (wanted <= names) is offered and (wanted & names == set()) is (not offered)
+
+
+async def test_repos_manage_fetches_and_publishes_repos_outside_its_level(services, forge):
+    bare, _ = forge
+    task, sibling = _group(services, "task"), _group(services, "other")
+    await add_repo(services, bare)  # home: the project level, above the task
+    await add_repo(services, bare, name="side", level=sibling.id)
+    lead = add_agent(
+        services, "lead", parent=task.id, capabilities=["repos.manage", "repos.publish"]
+    )
+    control = services.get("control")
+    for name in ("forge", "side"):
+        fetched = await control.handle(lead.id, "repos.fetch", {"repo": name})
+        assert fetched["status"] == "ready" and fetched["last_fetch_at"]
+        asked = await control.handle(
+            lead.id, "repos.publish", {"repo": name, "branch": "main", "target": "other"}
+        )
+        assert asked["result"] == "waiting for the user"
+    assert "other" not in git(bare, "for-each-ref")
+    # Publishing still needs its own option.
+    reader = add_agent(services, "reader", parent=task.id, capabilities=["repos.manage"])
+    with pytest.raises(ControlDenied, match="switched off for you"):
+        await control.handle(reader.id, "repos.publish", {"repo": "side", "branch": "main"})

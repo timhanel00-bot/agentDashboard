@@ -648,7 +648,13 @@ def cmd_repo_list(box: str, args: argparse.Namespace) -> int:
                 state=state,
                 default=r.get("default_branch") or "?",
                 fetched=r.get("last_fetch_at") or "never",
-                manage=", you manage it" if r.get("you_manage") else "",
+                manage=(
+                    ", you manage it"
+                    if r.get("you_manage")
+                    else ", you reach its forge (fetch, ci, pr, publish)"
+                    if r.get("you_reach_forge")
+                    else ""
+                ),
                 path=r.get("clone_path"),
             )
         )
@@ -1033,7 +1039,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     repo = sub.add_parser(
         "repo",
-        help="repos of your level: list, submit; with repos.manage also fetch, ci, pr show, drop, "
+        help="repos of your level: list, submit; with repos.manage also fetch, ci, pr show (every "
+        "repo of the project), drop, "
         "share, unshare, bundle; with its options publish and pr open, edit, comment, ...",
         description="Repos the dashboard mirrors for your level (read-only bare repos you clone "
         "from). Hand work in with `submit` inside your clone.",
