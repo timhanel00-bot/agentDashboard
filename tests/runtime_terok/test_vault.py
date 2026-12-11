@@ -106,3 +106,23 @@ def test_unlock_opens_a_terminal_and_clears_the_vault_failure(app, client, fake_
     assert client.get("/api/runtimes/terok/vault").json()["state"] == "unlocked"
     # Started again only by the user.
     assert services.graph.get_agent(agent.id).state == "stopped"
+
+
+def test_a_terminal_opens_in_the_agents_workspace(app, client, fake_terok, monkeypatch):
+    install(app, fake_terok)
+    agent = add_agent(app.state.services, "Worker", runtime="terok")
+    launched = []
+
+    async def open_terminal(title, failure, *command):
+        launched.append((title, command))
+
+    monkeypatch.setattr(feature, "open_command_terminal", open_terminal)
+    path = f"/api/agents/{agent.id}/open-terminal"
+    assert client.post(path).status_code == 409  # no container yet
+    assert client.post(f"/api/agents/{agent.id}/start").status_code == 200
+    assert client.post(path).status_code == 204
+    ((title, command),) = launched
+    assert title == "Worker" and command[1:5] == ("exec", "-it", "-w", "/workspace")
+    assert command[-2:] == ("bash", "-l")
+    other = add_agent(app.state.services, "Other", runtime="fake")
+    assert client.post(f"/api/agents/{other.id}/open-terminal").status_code == 409

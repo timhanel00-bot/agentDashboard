@@ -7,9 +7,10 @@ import { useEffect, useState } from 'react';
 import { api, unwrap } from '../api/client';
 import type { Project } from '../api/types';
 import { BackupSection } from '../features/backup/BackupSection';
-import { SETUP_CONFIRM_TEXT, setProjectBridge, useBridge } from '../features/bridge/store';
+import { ScopeBridges, useScope } from '../features/bridge/ScopeBridges';
+import { setProjectBridge } from '../features/bridge/store';
 import { OverrideFields, tokensProblem, type Overrides, type Settings } from '../features/settings/SettingsFields';
-import { Badge, Button, Checkbox, ErrorText, Field, Section, Select, Stack, TextInput } from '../ui';
+import { Badge, Button, ErrorText, Field, Select, Stack, TextInput, Topic } from '../ui';
 import { confirmAction } from '../ui/confirm';
 import { renameProject } from './ProjectTabs';
 import { useDashboard, type ViewParams } from './store';
@@ -72,7 +73,7 @@ function TerokBinding({ project }: { project: Project }) {
   };
   const b = project.runtime_binding;
   return (
-    <Section title="terok project">
+    <Topic title="terok project">
       <Stack gap={2}>
         <div className="ad-project__binding" data-testid="project-binding">
           <Badge tone={b.status === 'failed' ? 'danger' : b.status === 'ready' ? 'success' : 'neutral'}>
@@ -108,74 +109,53 @@ function TerokBinding({ project }: { project: Project }) {
         </div>
         <ErrorText error={error} />
       </Stack>
-    </Section>
+    </Topic>
   );
 }
 
-/** The compute bridge (PLAN.md 7.2, WP-E2): the project's mounts. */
-function BridgeSettings({ project }: { project: Project }) {
-  const targets = useBridge((s) => s.targets);
-  const loadTargets = useBridge((s) => s.loadTargets);
+/** Bridges of the project: the same settings every scope has, and the client in its containers. */
+function ProjectBridges({ project }: { project: Project }) {
+  const scope = `project:${project.id}`;
+  const { bridges } = useScope(scope);
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
-  useEffect(() => {
-    loadTargets().catch(setError);
-  }, [loadTargets]);
-  if (!targets?.available) return null;
-  const b = project.runtime_binding;
-  const adopted = b.mode === 'adopted';
+  const { mode, bridge: client } = project.runtime_binding;
 
-  const setMounts = async (on: boolean) => {
-    const ok = await confirmAction(
-      on
-        ? {
-            title: 'Set up the bridge for this project?',
-            body: `${SETUP_CONFIRM_TEXT} Running agents are recreated when they next start.`,
-            confirmLabel: 'Set up the bridge',
-          }
-        : {
-            title: 'Remove the bridge from this project?',
-            body: 'The bridge mounts are removed from the terok project. Existing containers keep them until they are recreated, at their next start.',
-            confirmLabel: 'Remove',
-            danger: true,
-          },
-    );
+  const removeClient = async () => {
+    const ok = await confirmAction({
+      title: 'Remove the computeMCP client from this project?',
+      body: 'Its containers lose the client and the network access to the gateway at their next start, when they are recreated.',
+      confirmLabel: 'Remove',
+      danger: true,
+    });
     if (!ok) return;
-    setBusy(true);
     setError(null);
     try {
-      setNote((await setProjectBridge(project.id, on)).detail);
+      setNote((await setProjectBridge(project.id, false)).detail);
     } catch (err) {
       setError(err);
-    } finally {
-      setBusy(false);
     }
   };
   return (
-    <Section title="Compute bridge">
-      <Stack gap={2}>
-        {adopted ? (
-          <span className="ad-muted">
-            This terok project was not created by the dashboard, so the dashboard does not change its mounts; the
-            Bridge fold-out of an agent shows what to add by hand.
-          </span>
-        ) : (
-          <Checkbox
-            label="Agents of this project can open their own bridge connections"
-            checked={b.bridge}
-            disabled={busy}
-            onChange={(on) => void setMounts(on)}
-          />
-        )}
-        {note && <span className="ad-muted">{note}</span>}
+    <Topic title="Bridges">
+      <ScopeBridges scope={scope} kind="project" />
+      {mode === 'adopted' && (
         <span className="ad-muted">
-          Gives the project's containers the computeMCP client and network access to the gateway. Each agent then connects with its
-          own access token, only to the targets ticked for it. Which targets new agents start with is set under Agents.
+          This terok project was not created by the dashboard, so the dashboard does not change its containers; the Bridge menu of
+          an agent shows what to add by hand.
         </span>
-        <ErrorText error={error} />
-      </Stack>
-    </Section>
+      )}
+      {mode !== 'adopted' && client && bridges && !bridges.some((b) => b.offered) && (
+        <span className="ad-muted">
+          The containers of this project have the computeMCP client.{' '}
+          <Button size="sm" variant="ghost" onClick={() => void removeClient()}>
+            Remove it
+          </Button>
+        </span>
+      )}
+      {note && <span className="ad-muted">{note}</span>}
+      <ErrorText error={error} />
+    </Topic>
   );
 }
 
@@ -199,12 +179,12 @@ function Overriding({ project }: { project: Project }) {
     }
   };
   return (
-    <Section title="Agents">
+    <Topic title="Agents">
       <Stack gap={2}>
         {general && <OverrideFields value={value} general={general} onChange={(v) => void save(v)} />}
         <ErrorText error={error} />
       </Stack>
-    </Section>
+    </Topic>
   );
 }
 
@@ -287,17 +267,17 @@ export function ProjectSettings({ params, close }: { params: ViewParams; close: 
         )}
       </Field>
       {project.effective_runtime === 'terok' && <TerokBinding project={project} />}
-      {project.effective_runtime === 'terok' && <BridgeSettings project={project} />}
+      {project.effective_runtime === 'terok' && <ProjectBridges project={project} />}
       <Overriding key={`settings-${project.id}`} project={project} />
       <BackupSection key={project.id} projectId={project.id} />
-      <Section title="Delete">
+      <Topic title="Delete">
         <Stack gap={2}>
           <Button variant="danger" size="sm" disabled={count <= 1} onClick={() => void remove()}>
             Delete project
           </Button>
           {count <= 1 && <span className="ad-muted">The last project cannot be deleted.</span>}
         </Stack>
-      </Section>
+      </Topic>
       <ErrorText error={error} />
     </Stack>
   );

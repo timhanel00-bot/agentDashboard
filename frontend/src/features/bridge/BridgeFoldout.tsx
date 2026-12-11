@@ -1,12 +1,14 @@
-/** Node fold-out "Bridge": one checkbox per target, with the reason when it cannot work. */
+/** Node fold-out "Bridge": opens and closes the bridges offered to a task, or says why it cannot. */
 import { useEffect, useState } from 'react';
-import { isAgent, type GraphNode } from '../../api/types';
+import { api, unwrap } from '../../api/client';
+import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, Checkbox, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
-import { GatewaySetupButton, ManageLink } from './GatewaySetup';
+import { GatewaySetupButton } from './GatewaySetup';
 import {
   RECREATE_TEXT,
   SETUP_CONFIRM_TEXT,
+  openBridgeTerminal,
   setProjectBridge,
   submitFactor,
   stateLabel,
@@ -17,7 +19,7 @@ import {
   type TargetState,
 } from './store';
 
-// Statuses in which ticking a target cannot do anything.
+// Statuses in which opening a bridge cannot do anything.
 const BLOCKED = new Set(['not_installed', 'no_targets', 'not_terok', 'no_runtime']);
 
 function confirmSetup(status: AgentBridge): Promise<boolean> {
@@ -30,7 +32,9 @@ function confirmSetup(status: AgentBridge): Promise<boolean> {
   });
 }
 
-export function BridgeFoldout({ node }: { node: GraphNode }) {
+/** `inSettings`: shown below the offers of the same task, so the way there is left out. */
+export function BridgeFoldout({ node, inSettings = false }: { node: GraphNode; inSettings?: boolean }) {
+  const revision = useBridge((s) => s.revision);
   const status = useBridge((s) => s.byAgent[node.id]);
   const load = useBridge((s) => s.load);
   const [error, setError] = useState<unknown>(null);
@@ -39,7 +43,7 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
 
   useEffect(() => {
     load(node.id).catch(setError);
-  }, [node.id, load]);
+  }, [node.id, load, revision]);
 
   async function run(key: string, work: () => Promise<void>): Promise<boolean> {
     setBusy(key);
@@ -74,29 +78,13 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
       setNote(result.detail);
     });
 
-  // What the project sets for new agents; this agent follows it only when the user says so here.
-  const defaults = useDashboard(
-    (s) => s.projects.find((p) => p.id === (isAgent(node) ? node.project : null))?.effective_settings.bridge_targets,
-  );
-  const wanted = (status?.targets ?? []).filter((t) => t.wanted).map((t) => t.name).sort();
-
-  async function matchProject() {
-    const open = (defaults ?? []).filter((t) => !wanted.includes(t));
-    const close = wanted.filter((t) => !defaults?.includes(t));
-    const ok = await confirmAction({
-      title: `Use the project's compute targets for ${node.name}?`,
-      body: [
-        open.length ? `Opens ${open.join(', ')}.` : '',
-        close.length ? `Closes ${close.join(', ')}: this agent's sessions and jobs there end.` : '',
-        'Later changes of the project setting do not change this agent.',
-      ].filter(Boolean).join(' '),
-      confirmLabel: 'Change this agent',
+  const restart = () =>
+    run('restart', async () => {
+      await unwrap(api.POST('/api/agents/{agent_id}/restart', { params: { path: { agent_id: node.id } } }));
+      await load(node.id);
     });
-    if (!ok) return;
-    for (const target of close) if (!(await toggle(target, false))) return;
-    for (const target of open) if (!(await toggle(target, true))) return;
-  }
 
+  const waiting = (status?.targets ?? []).filter((t) => t.needs_restart).map((t) => t.label || t.name);
   if (!status) return error ? <ErrorText error={error} /> : <Spinner />;
   const offerSetup = status.status === 'not_provisioned' && status.can_set_up;
   return (
@@ -113,7 +101,7 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
         <div key={t.name}>
           <div className="ad-bridge__target">
             <Checkbox
-              label={t.name}
+              label={t.label || t.name}
               checked={t.wanted}
               disabled={BLOCKED.has(status.status) || busy !== null}
               onChange={(on) => void toggle(t.name, on)}
@@ -126,6 +114,17 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
                 needs your login
               </Badge>
             )}
+            {t.state === 'Open' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                title="A shell in the bridge's container, on this computer"
+                disabled={busy !== null}
+                onClick={() => void run(`terminal:${t.name}`, () => openBridgeTerminal(t.name))}
+              >
+                Open in Terminal
+              </Button>
+            )}
             {busy === t.name && <Spinner />}
           </div>
           {t.login && (
@@ -134,17 +133,20 @@ export function BridgeFoldout({ node }: { node: GraphNode }) {
           {t.error && <pre className="ad-bridge__hint">{t.error}</pre>}
         </div>
       ))}
-      {defaults && !BLOCKED.has(status.status) && String(defaults) !== String(wanted) && (
+      {waiting.length > 0 && (
         <div className="ad-bridge__note">
-          This agent has its own setting. New agents of this project start with: {defaults.join(', ') || 'no targets'}.{' '}
-          <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => void matchProject()}>
-            Use the project's setting
+          {waiting.join(', ')}: offered after this session started, so the agent does not see {waiting.length > 1 ? 'them' : 'it'} yet.{' '}
+          <Button size="sm" disabled={busy !== null} onClick={() => void restart()}>
+            Restart the agent
           </Button>
         </div>
       )}
-      {status.status === 'no_targets' && <ManageLink />}
+      {status.status === 'no_targets' && !inSettings && (
+        <Button size="sm" variant="ghost" onClick={() => useDashboard.getState().focusSettings(node.id)}>
+          Choose bridges for this task
+        </Button>
+      )}
       <ErrorText error={error} />
-      {status.status === 'ok' && <div className="ad-bridge__note">{status.restart_note}</div>}
       <Button size="sm" variant="ghost" onClick={() => load(node.id).catch(setError)}>
         Refresh
       </Button>

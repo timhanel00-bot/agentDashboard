@@ -1,22 +1,25 @@
-"""computeMCP clients the dashboard enrolled for its agents (PLAN.md 7.2).
+"""computeMCP clients of the dashboard's agents (PLAN.md 7.2).
 
-One client per (agent, target): ``agentdash-<agent id>-<target>``, allowed exactly that one
-target. Ticking a target enrolls it, unticking revokes it, so the gateway's ACL is always what
-the checkboxes show. The gateway hands a token out once; the dashboard keeps it in
-``compute-clients.json`` (mode 0600) and passes it only to that agent's MCP server.
+One client per (agent, bridge): ``agentdash-<agent id>-<bridge>``, allowed exactly that one
+target. The dashboard makes its token as soon as an agent's session may need it and passes it
+only to that agent's MCP server; it is kept in ``compute-clients.json`` (mode 0600). The token
+alone opens nothing: the gateway refuses it until the bridge is opened.
 
-The gateway has no API to delete a client. ``revoke`` removes exactly the ``[clients.<id>]``
-block that the gateway's own enrollment appended to ``config.toml`` and the matching line in
-``tokens.toml``, then the caller reloads the gateway. It touches nothing but blocks whose id
-carries the dashboard's prefix.
+Opening (``activate``) appends a ``[clients.<id>]`` block with the token's hash to the gateway's
+``config.toml``, closing (``revoke``) removes exactly that block again (and the line older
+versions had in ``tokens.toml``); the caller reloads the gateway. The token stays the same, so
+an agent's running session can use a bridge from the moment it is opened. Nothing but blocks
+whose id carries the dashboard's prefix is ever touched.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import secrets
+import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -30,11 +33,13 @@ class ClientRecord:
     agent: str
     target: str
     token: str
+    # The gateway may know this client (set before it is told, cleared after it forgot it).
+    active: bool = True
 
 
 def client_id(agent_id: str, target: str) -> str:
     """A fresh id for the agent's client on ``target`` (a gateway client id: at most 64 chars
-    of ``[A-Za-z0-9_.-]``). The random tail keeps a revoked id from ever being reused."""
+    of ``[A-Za-z0-9_.-]``). The random tail keeps two agents' ids apart after shortening."""
     base = _ID_OK.sub("-", f"{PREFIX}{agent_id}-{target}")[:54]
     return f"{base}-{secrets.token_hex(4)}"
 
@@ -73,6 +78,24 @@ class ClientStore:
                 return rec
         return None
 
+    def ensure(self, agent_id: str, target: str) -> ClientRecord:
+        """The agent's client for ``target``, made (unknown to the gateway) when missing."""
+        record = self.get(agent_id, target)
+        if record is None:
+            token = secrets.token_urlsafe(32)
+            record = ClientRecord(client_id(agent_id, target), agent_id, target, token, False)
+            self.put(record)
+        return record
+
+    def set_active(self, client: str, active: bool) -> None:
+        records = self._load()
+        if client in records and records[client].active != active:
+            records[client].active = active
+            self._save(records)
+
+    def all(self) -> list[ClientRecord]:
+        return list(self._load().values())
+
     def of_agent(self, agent_id: str) -> list[ClientRecord]:
         return sorted(
             (r for r in self._load().values() if r.agent == agent_id), key=lambda r: r.target
@@ -92,11 +115,42 @@ class ClientStore:
             self._save(records)
 
 
+def activate(
+    config: Path, record: ClientRecord, label: str, job_limits: dict[str, int] | None = None
+) -> bool:
+    """Append ``record``'s client to ``config``; False when it is there already. Raises
+    ``OSError`` or ``ValueError`` and leaves the file alone when the result would be broken."""
+    _check_id(record.client_id)
+    text = config.read_text()
+    if record.client_id in (tomllib.loads(text).get("clients") or {}):
+        return False
+    digest = hashlib.sha256(record.token.encode()).hexdigest()
+    lines = [
+        f"[clients.{json.dumps(record.client_id)}]",
+        f'token_hash = "sha256:{digest}"',
+        f"targets = [{json.dumps(record.target)}]",
+        f"label = {json.dumps(label.replace(chr(127), ' '), ensure_ascii=False)}",
+    ]
+    if job_limits:
+        limits = ", ".join(f"{json.dumps(k)} = {v}" for k, v in job_limits.items())
+        lines.append(f"job_limits = {{ {limits} }}")
+    new = text.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n"
+    added = tomllib.loads(new)["clients"][record.client_id]
+    if added["targets"] != [record.target]:
+        raise ValueError(f"{config} could not be edited safely")
+    _write(config, new)
+    return True
+
+
+def _check_id(client: str) -> None:
+    if not client.startswith(PREFIX) or _ID_OK.search(client):
+        raise ValueError(f"not a dashboard client id: {client!r}")
+
+
 def revoke(config: Path, tokens: Path, client: str) -> bool:
     """Remove ``client``'s block from ``config`` and its line from ``tokens``. Returns whether
     anything changed. Refuses ids without the dashboard's prefix."""
-    if not client.startswith(PREFIX) or _ID_OK.search(client):
-        raise ValueError(f"not a dashboard client id: {client!r}")
+    _check_id(client)
     changed = _drop_block(config, client)
     changed |= _drop_token(tokens, client)
     return changed

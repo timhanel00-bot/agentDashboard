@@ -53,3 +53,30 @@
   border-radius: var(--radius-sm);
   background: var(--color-surface-2);
 }
+
+.ad-bridge__line {
+  display: flex;
+  flex-direction: column;
+}
+
+.ad-bridge__indent {
+  margin-left: var(--space-5);
+}
+
+.ad-bridge__scopes,
+.ad-bridge__scopes ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+/* The percentage width of the name would otherwise shrink it to its first letters. */
+.ad-bridge__name {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.ad-bridge__name .ad-editable-name {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

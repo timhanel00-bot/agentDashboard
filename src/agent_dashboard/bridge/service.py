@@ -1,21 +1,22 @@
 """Bridge integration (PLAN.md 7.2): agents reach compute targets through computeMCP.
 
 The computeMCP gateway on this host owns the SSH routes; one route per target is shared by every
-agent. Each ticked (agent, target) is one gateway client allowed exactly that target
-(``clients.py``): ticking enrolls it (the dashboard sends the handshake and approves exactly that
-request, so the click is the approval), unticking revokes it. The agent's session gets one stdio
-MCP server per enrolled target (``mcp_servers``), run from the client kit (``mounts.py``).
+agent. A bridge is a gateway target with a display name and the scopes it is offered at
+(``registry.py``). Being offered one, an agent's session gets a stdio MCP server for it
+(``mcp_servers``), run from the client kit (``mounts.py``) with a token of its own. The gateway
+refuses that token until the user opens the bridge for this very agent (``open``); closing it
+makes the gateway refuse it again. Neither needs a restart of the agent.
 
 Readings per target, shown on the checkbox's badge:
 
-* ``Open``: the agent holds a client and the target's route is connected.
-* ``Closed``: no client, or the route is disconnected (opened again while ticked).
+* ``Open``: the agent's client is active and the target's route is connected.
+* ``Closed``: not opened, or the route is disconnected (connected again while open).
 * ``Unavailable``: the route failed or waits for a second factor (``login``). Replaces ``Open``
   only after ``UNAVAILABLE_HOLD`` readings in a row (a short network hiccup does not flap the
   badge); until then ``Open`` is shown with its age.
 * ``Unknown``: the route is connecting, or the gateway did not answer.
 
-A ticked target stays open: every refresh enrolls a missing client and reconnects a dropped
+An opened bridge stays open: every refresh activates a missing client and reconnects a dropped
 route (at most every ``RECONNECT_S``). Targets with a second factor never reconnect on their
 own; they raise an attention item and the panel asks for the factor.
 """
@@ -28,13 +29,15 @@ import json
 import logging
 import shutil
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
 from agent_dashboard.bridge import mounts, ssh_config
-from agent_dashboard.bridge.clients import ClientRecord, ClientStore, client_id, revoke
+from agent_dashboard.bridge.clients import ClientRecord, ClientStore, activate, revoke
 from agent_dashboard.bridge.gateway import (
     GatewayClient,
     GatewayError,
@@ -45,14 +48,27 @@ from agent_dashboard.bridge.gateway import (
 from agent_dashboard.bridge.host_setup import HostSetup, RestartNeeded, SetupError
 from agent_dashboard.bridge.models import (
     AgentBridge,
+    Bridge,
     BridgeTargets,
     NewTarget,
+    OpenTask,
     ProjectBridgeResult,
+    ScopeBridge,
+    ScopeBridges,
     SshHosts,
     TargetState,
 )
+from agent_dashboard.bridge.registry import (
+    BridgeRegistry,
+    Offers,
+    UnknownScope,
+    node_scope,
+    project_scope,
+)
 from agent_dashboard.domain.graph import LIVE_STATES, AgentNode
+from agent_dashboard.domain.projects import Project
 from agent_dashboard.events import now_iso
+from agent_dashboard.graph.core import GraphState
 from agent_dashboard.runtime.base import RuntimeFailure
 from agent_dashboard.runtime.registry import UnknownRuntime
 from agent_dashboard.services import Services
@@ -63,7 +79,7 @@ POLL_S = 30.0
 UNAVAILABLE_HOLD = 3
 INFO_TTL_S = 30.0
 START_WAIT_S = 20.0  # a freshly started gateway answers within this time
-RECONNECT_S = 60.0  # a dropped route of a ticked target is reopened at most this often
+RECONNECT_S = 60.0  # a dropped route of an open bridge is reconnected at most this often
 # Private Slurm jobs an agent's client may hold on a multi-job target.
 JOB_LIMIT = 1
 
@@ -104,6 +120,7 @@ class AgentTrack:
 class BridgeService:
     def __init__(self, services: Services) -> None:
         self.services = services
+        self.registry = BridgeRegistry(services.store)
         self.gateway: Any = GatewayClient()
         self.store = ClientStore(services.config.state_dir / "compute-clients.json")
         self.kit = mounts.kit_dir(services.config.state_dir)
@@ -112,7 +129,10 @@ class BridgeService:
         self._info: tuple[float, BridgeTargets, dict[str, TargetConfig]] | None = None
         self._tracks: dict[str, AgentTrack] = {}
         self._locks: dict[str, asyncio.Lock] = {}
-        self._explicit: set[str] = set()
+        # Bridges each running agent's session has an MCP server for.
+        self._sessions: dict[str, set[str]] = {}
+        # One change of the gateway's configuration at a time.
+        self._config_lock = asyncio.Lock()
         self._routes: dict[str, dict[str, Any]] = {}
         self._routes_at = 0.0
         self._reconnect_at: dict[str, float] = {}
@@ -203,12 +223,17 @@ class BridgeService:
             raise HTTPException(409, f"{path} cannot be read: {exc}") from exc
         return SshHosts(path=str(path), hosts=hosts)
 
-    async def add_target(self, target: NewTarget) -> BridgeTargets:
-        async with self._host_lock:
+    async def add_bridge(self, target: NewTarget) -> Bridge:
+        if target.scope is not None:
+            self._check_scope(target.scope)
+        async with self._host_lock, self._config_lock:
             try:
+                files, values = self.gateway.files, target.model_dump()
+                bridge = self.host.free_id(files, values)
                 restarted = await asyncio.to_thread(
-                    self.host.add_target, self.gateway.files, target.model_dump()
+                    self.host.add_target, files, {**values, "name": bridge}
                 )
+                self.registry.rename(bridge, target.name)
                 if restarted:
                     await self._wait_ready()
                 await self.gateway.reload()
@@ -228,48 +253,250 @@ class BridgeService:
                     409,
                     f"'{target.name}' is saved, but the gateway did not reload: {exc.message}",
                 ) from exc
-            info = await self.targets(refresh=True)
-        await self._refresh_shown()
-        return info
+            await self.targets(refresh=True)
+        if target.scope is not None:
+            await self.set_offer(bridge, target.scope, True, confirm=True)
+        else:
+            self._changed()
+        return next(b for b in await self.bridges() if b.id == bridge)
 
-    async def remove_target(self, name: str) -> BridgeTargets:
-        """Untick the target everywhere, revoke its clients and remove it from the gateway."""
+    async def remove_bridge(self, bridge: str) -> None:
+        """Close the bridge for every task, then take it out of the gateway and the registry."""
+        await self._known(bridge)
         async with self._host_lock:
-            if name not in (await self.targets(refresh=True)).targets:
-                raise HTTPException(404, f"bridge target {name} is not configured")
+            _, configs = await self._target_info(refresh=True)
             try:
-                # First the step that may refuse; the gateway keeps the target until the reload.
-                await asyncio.to_thread(self.host.remove_target, self.gateway.files, name)
-                for agent in self.services.graph.agents():
-                    if name in agent.bridge_targets:
-                        self._set_wanted(agent.id, name, False)
-                self._drop_default(name)
-                for record in self.store.of_target(name):
-                    await self._revoke(record)
-                await self.gateway.reload()
+                async with self._config_lock:
+                    if bridge in configs:
+                        # First the step that may refuse. One reload for all: the gateway rejects
+                        # a configuration with clients of a target that is gone.
+                        await asyncio.to_thread(self.host.remove_target, self.gateway.files, bridge)
+                    for agent in self.services.graph.agents():
+                        self._set_wanted(agent.id, bridge, False)
+                    for record in self.store.of_target(bridge):
+                        if record.active:
+                            await self._withdraw(record)
+                        self.store.drop(record.client_id)
+                    self.registry.forget(bridge)
+                    if bridge in configs:
+                        await self.gateway.reload()
             except (SetupError, OSError) as exc:
-                raise HTTPException(409, f"Removing '{name}': {exc}") from exc
+                raise HTTPException(409, f"Removing '{bridge}': {exc}") from exc
             except GatewayError as exc:
                 raise HTTPException(
-                    409, f"'{name}' is removed, but the gateway did not reload: {exc.message}"
+                    409, f"'{bridge}' is removed, but the gateway did not reload: {exc.message}"
                 ) from exc
-            info = await self.targets(refresh=True)
+            await self.targets(refresh=True)
+        for servers in self._sessions.values():
+            servers.discard(bridge)
+        self._changed()
         await self._refresh_shown()
-        return info
 
-    def _drop_default(self, name: str) -> None:
-        """New agents no longer start with ``name``, in the dashboard or any project."""
+    # ------------------------------------------------------------------ registry
 
-        def without(settings: Any) -> Any:
-            left = [t for t in settings.bridge_targets if t != name]
-            return settings.model_copy(update={"bridge_targets": left})
+    def offers(self) -> Offers:
+        return self.registry.offers(self.services.graph.load(), self.services.projects.names())
 
-        settings, projects = self.services.settings, self.services.projects
-        if name in settings.general().bridge_targets:
-            settings.save(without(settings.general()))
-        for project in projects.list():
-            if name in (project.settings.bridge_targets or []):
-                projects.update(project.id, settings=without(project.settings))
+    def _changed(self) -> None:
+        self.services.bus.publish("bridges.changed", {})
+
+    def _check_scope(self, scope: str) -> Offers:
+        offers = self.offers()
+        try:
+            offers.chain(scope)
+        except UnknownScope as exc:
+            raise HTTPException(404, str(exc)) from None
+        return offers
+
+    async def _known(self, bridge: str) -> None:
+        if not any(b.id == bridge for b in await self.bridges()):
+            raise HTTPException(404, f"there is no bridge {bridge}")
+
+    async def bridges(self) -> list[Bridge]:
+        """Every bridge of the gateway, and those only tasks or scopes still name."""
+        info, configs = await self._target_info()
+        offers, names = self.offers(), self.registry.names()
+        open_tasks = self._open_tasks(offers)
+        items = []
+        for bridge in {*configs, *offers.entries, *open_tasks}:
+            cfg = configs.get(bridge)
+            route = self._routes.get(bridge, {}) if info.available else {}
+            host = cfg.host if cfg else ""
+            items.append(
+                Bridge(
+                    id=bridge,
+                    name=names.get(bridge, bridge),
+                    host=ssh_config.typed_host(self.gateway.files, host) or host,
+                    image=cfg.image if cfg else "",
+                    gpus=list(cfg.gpus) if cfg else [],
+                    runtime=cfg.runtime if cfg else "",
+                    configured=cfg is not None,
+                    route=str(route.get("state") or ""),
+                    error=str(route.get("last_error") or "")
+                    if route.get("state") == "failed"
+                    else "",
+                    offers=offers.offers_of(bridge),
+                    open=open_tasks.get(bridge, []),
+                )
+            )
+        return sorted(items, key=lambda b: (b.name.lower(), b.id))
+
+    def _open_tasks(self, offers: Offers) -> dict[str, list[OpenTask]]:
+        found: dict[str, list[OpenTask]] = {}
+        agents = [n for n in offers.state.nodes.values() if isinstance(n, AgentNode)]
+        for agent in sorted(agents, key=lambda a: (offers.projects.get(a.project, ""), a.name)):
+            track = self._tracks.get(agent.id)
+            for bridge in agent.bridge_targets:
+                reading = track.targets.get(bridge) if track else None
+                found.setdefault(bridge, []).append(
+                    OpenTask(
+                        agent=agent.id,
+                        name=agent.name,
+                        project=offers.projects.get(agent.project, ""),
+                        state=reading.state if reading else "Unknown",  # type: ignore[arg-type]
+                        active=self._active(agent.id, bridge),
+                    )
+                )
+        return found
+
+    async def scope_bridges(self, scope: str) -> ScopeBridges:
+        """What the settings window of one scope shows."""
+        offers = self._check_scope(scope)
+        chain = offers.chain(scope)
+        result = ScopeBridges(scope=offers.ref(scope))
+        for bridge in await self.bridges():
+            origin = offers.origin(bridge.id, chain)
+            inside = [t for t in bridge.open if scope in offers.chain(node_scope(t.agent))]
+            result.bridges.append(
+                ScopeBridge(
+                    id=bridge.id,
+                    name=bridge.name,
+                    host=bridge.host,
+                    image=bridge.image,
+                    configured=bridge.configured,
+                    offered=offers.offered(bridge.id, scope),
+                    origin=offers.ref(origin) if origin else None,
+                    open=inside,
+                )
+            )
+        return result
+
+    async def rename(self, bridge: str, name: str) -> None:
+        await self._known(bridge)
+        self.registry.rename(bridge, name)
+        self._changed()
+        await self._refresh_shown()
+
+    async def set_offer(self, bridge: str, scope: str, offered: bool, confirm: bool) -> None:
+        """Offer a bridge at a scope, or leave the scope out. Opens nothing; closes the bridge
+        for tasks it is no longer offered to. Without ``confirm`` it answers 409 with
+        ``needs_confirm`` when that happens or when projects must get the client first."""
+        before = self._check_scope(scope)
+        await self._known(bridge)
+        after = self.offers()
+        after.set(bridge, scope, offered)
+        lost = before.lost(after)
+        projects = self._without_client(after) if offered else []
+        if (lost or projects) and not confirm:
+            text = []
+            if lost:
+                text.append(_closes(lost, self.registry.names()))
+            if projects:
+                text.append(
+                    f"The containers of {', '.join(p.name for p in projects)} get the computeMCP "
+                    "client and network access to the gateway. Existing containers are "
+                    "recreated for that at their agent's next start."
+                )
+            raise HTTPException(409, {"message": " ".join(text), "needs_confirm": True})
+        self.registry.save(after)
+        self._changed()
+        await self.reconcile()
+        for project in projects:
+            await self.set_project_bridge(project.id, True)
+        await self._refresh_shown()
+
+    def set_task_offers(self, agent_id: str, bridges: list[str]) -> None:
+        """The create dialog's choice for a new task: exactly these are offered to it."""
+        offers, scope = self.offers(), node_scope(agent_id)
+        for bridge in {*offers.entries, *bridges}:
+            if offers.offered(bridge, scope) != (bridge in bridges):
+                offers.set(bridge, scope, bridge in bridges)
+        self.registry.save(offers)
+        self._changed()
+
+    def copy_offers(self, copies: dict[str, str]) -> None:
+        """Pasted copies (old node id -> new) are offered what their originals' own entries say.
+        Nothing is open for a copy."""
+        offers = self.offers()
+        for entries in offers.entries.values():
+            for old, new in copies.items():
+                if node_scope(old) in entries:
+                    entries[node_scope(new)] = entries[node_scope(old)]
+        self.registry.save(offers)
+        self._changed()
+
+    def check_graph_change(self, change: Callable[[GraphState], Any]) -> None:
+        """Answer 409 with ``needs_confirm`` when moving nodes would close bridges."""
+        before = self.offers()
+        if not any(getattr(n, "bridge_targets", None) for n in before.state.nodes.values()):
+            return
+        state = before.state.copy()
+        change(state)
+        state.cleanup()
+        after = self.registry.offers(state, before.projects)
+        if lost := before.lost(after):
+            raise HTTPException(
+                409, {"message": _closes(lost, self.registry.names()), "needs_confirm": True}
+            )
+
+    def _without_client(self, offers: Offers) -> list[Project]:
+        """Dashboard-made terok projects that are offered a bridge but whose containers have no
+        computeMCP client."""
+        found = []
+        for project in self.services.projects.list():
+            binding = project.runtime_binding
+            if binding.mode == "adopted" or binding.bridge:
+                continue
+            agents = [a for a in self.services.projects.agents(project.id) if a.runtime == "terok"]
+            scopes = [node_scope(a.id) for a in agents]
+            if self.services.projects.effective_runtime(project) == "terok":
+                scopes.append(project_scope(project.id))
+            if any(offers.offered(b, s) for b in offers.entries for s in scopes):
+                found.append(project)
+        return found
+
+    async def give_client(self) -> None:
+        """Projects made after a bridge was offered to them get the client as well."""
+        for project in self._without_client(self.offers()):
+            try:
+                await self.set_project_bridge(project.id, True)
+            except HTTPException as exc:  # opening a bridge there asks for it again
+                log.warning("bridge client for %s: %s", project.name, exc.detail)
+
+    async def reconcile(self) -> None:
+        """Close what is open but no longer offered or wanted (moved and deleted tasks, changed
+        scopes, a close the gateway missed)."""
+        offers = self.offers()
+        agents = {a.id: a for a in self.services.graph.agents()}
+        changed = False
+        for agent in agents.values():
+            for bridge in agent.bridge_targets:
+                if not offers.offered(bridge, node_scope(agent.id)):
+                    self._set_wanted(agent.id, bridge, False)
+                    changed = True
+        for record in self.store.all():
+            if record.active and not self._wanted(record):
+                try:
+                    await self._deactivate(record)
+                except (GatewayError, OSError, ValueError) as exc:  # tried again at every poll
+                    log.warning("closing %s failed: %s", record.client_id, exc)
+                    continue
+            if record.agent not in agents:
+                self.store.drop(record.client_id)
+        self.registry.save(offers)
+        if changed:
+            self._changed()
+            await self._refresh_shown()
 
     async def _refresh_shown(self) -> None:
         """Re-read the agents whose panel was shown, so every open panel gets the change."""
@@ -309,8 +536,8 @@ class BridgeService:
         return self._with_ages(track.status)
 
     async def refresh(self, agent_id: str, keep_open: bool = True) -> AgentBridge:
-        """Read the agent's state; with ``keep_open`` also enroll and reconnect its ticked
-        targets (a ticked target stays open, PLAN.md 7.2)."""
+        """Read the agent's state; with ``keep_open`` also activate and reconnect its opened
+        targets (an opened bridge stays open, PLAN.md 7.2)."""
         async with self._lock(agent_id):
             agent = self.services.graph.get_agent(agent_id)
             track = self._track(agent_id)
@@ -327,7 +554,8 @@ class BridgeService:
     async def _probe(self, agent: AgentNode, track: AgentTrack) -> AgentBridge:
         result = AgentBridge(agent=agent.id, status="ok", checked_at=now_iso())
         info, configs = await self._target_info()
-        names = info.targets
+        offered = self.offers().to_agent(agent.id)
+        names = [name for name in info.targets if name in offered]
 
         def finish(status: str, detail: str, hint: str = "") -> AgentBridge:
             result.status, result.detail, result.hint = status, detail, hint  # type: ignore[assignment]
@@ -336,13 +564,13 @@ class BridgeService:
 
         if not info.available:
             return finish("not_installed", info.detail, gateway_hint())
-        if not names:
-            return finish("no_targets", info.detail)
         if agent.runtime != "terok":
             return finish(
                 "not_terok",
                 f"The bridge connects terok tasks only; this agent runs on '{agent.runtime}'.",
             )
+        if not names:
+            return finish("no_targets", "No bridge is offered to this task.")
         try:
             runtime, task = await self.task_info(agent)
         except LookupError as exc:
@@ -353,8 +581,8 @@ class BridgeService:
         if not task:
             return finish(
                 "no_task",
-                "The agent's terok task does not exist yet. Start the agent; ticked targets "
-                "open once its task runs.",
+                "The agent's terok task does not exist yet. Start the agent; opened bridges "
+                "connect once its task runs.",
             )
         result.project = _get(task, "project")
         result.task_id = _get(task, "task_id")
@@ -396,7 +624,7 @@ class BridgeService:
         if not running:
             return finish(
                 "not_running",
-                "The agent's task is not running. Ticked targets open when it runs.",
+                "The agent's task is not running. Opened bridges connect when it runs.",
             )
         return finish("ok", "")
 
@@ -414,7 +642,7 @@ class BridgeService:
             route = routes.get(name, {})
             state = str(route.get("state") or "")
             cfg = configs.get(name, TargetConfig(name))
-            enrolled = self.store.get(agent.id, name) is not None
+            enrolled = self._active(agent.id, name)
             needs_factor = cfg.interactive_auth and state != "connected"
             if not enrolled:
                 reading = "Closed"
@@ -445,17 +673,22 @@ class BridgeService:
         self, agent: AgentNode, track: AgentTrack, names: list[str]
     ) -> list[TargetState]:
         items = []
+        labels = self.registry.names()
+        session = self._sessions.get(agent.id)
+        running = session is not None and self.services.sessions.is_running(agent.id)
         for name in sorted(set(names) | set(agent.bridge_targets)):
             t = track.targets.get(name, Track())
             route = self._routes.get(name, {})
             items.append(
                 TargetState(
                     name=name,
+                    label=labels.get(name, name),
                     state=t.state,  # type: ignore[arg-type]
                     observed=t.observed,  # type: ignore[arg-type]
                     confirmed_at=_iso(t.confirmed),
                     wanted=name in agent.bridge_targets,
-                    enrolled=self.store.get(agent.id, name) is not None,
+                    enrolled=self._active(agent.id, name),
+                    needs_restart=running and name not in (session or ()),
                     route=str(route.get("state") or ""),
                     login=t.login,
                     prompt=t.prompt,
@@ -490,10 +723,10 @@ class BridgeService:
         """Whether the container carries the client kit mount (None: cannot tell)."""
         return await container_has_kit(container)
 
-    # ------------------------------------------------------------------ keep ticked targets open
+    # ------------------------------------------------------------------ keep opened bridges open
 
     async def _keep_open(self, agent: AgentNode, status: AgentBridge) -> bool:
-        """Enroll missing clients and reconnect dropped routes of ticked targets. Returns
+        """Activate missing clients and reconnect dropped routes of opened bridges. Returns
         whether anything was done (the caller reads the state again)."""
         _, configs = await self._target_info()
         acted = False
@@ -519,23 +752,48 @@ class BridgeService:
                 log.warning("keeping %s open for %s failed: %s", item.name, agent.id, exc)
         return acted
 
-    async def _ensure_client(self, agent: AgentNode, target: str, cfg: TargetConfig) -> bool:
-        """Enroll the agent's client for ``target`` unless the gateway still knows it."""
-        record = self.store.get(agent.id, target)
-        if record is not None:
-            clients = await self.gateway.clients()
-            if record.client_id in clients:
-                return False
-            self.store.drop(record.client_id)  # revoked behind our back: enroll a new one
-        new_id = client_id(agent.id, target)
-        token = await self.gateway.enroll(
-            new_id,
-            [target],
-            label=f"agentDashboard: {agent.name} ({target})",
-            job_limits={target: JOB_LIMIT} if cfg.multijob else None,
+    def _active(self, agent_id: str, target: str) -> bool:
+        record = self.store.get(agent_id, target)
+        return record is not None and record.active
+
+    def _wanted(self, record: ClientRecord) -> bool:
+        """Whether the user has the bridge open for this client's agent and it is offered."""
+        offers = self.offers()
+        node = offers.state.nodes.get(record.agent)
+        return (
+            isinstance(node, AgentNode)
+            and record.target in node.bridge_targets
+            and offers.offered(record.target, node_scope(node.id))
         )
-        self.store.put(ClientRecord(client_id=new_id, agent=agent.id, target=target, token=token))
-        log.info("enrolled %s for %s on %s", new_id, agent.id, target)
+
+    async def _ensure_client(self, agent: AgentNode, target: str, cfg: TargetConfig) -> bool:
+        """Let the agent's client use ``target``, unless the gateway already does."""
+        record = self.store.ensure(agent.id, target)
+        files = self.gateway.files
+        async with self._config_lock:
+            if not self._wanted(record):
+                return False  # closed or taken away meanwhile
+            if record.client_id in await self.gateway.clients():
+                self.store.set_active(record.client_id, True)
+                return False
+            # Marked first: whatever fails below, a later close cleans up.
+            self.store.set_active(record.client_id, True)
+            try:
+                await asyncio.to_thread(
+                    activate,
+                    files.config,
+                    record,
+                    f"agentDashboard: {agent.name} ({target})",
+                    {target: JOB_LIMIT} if cfg.multijob else None,
+                )
+            except (OSError, ValueError) as exc:
+                raise GatewayError(0, f"{files.config} cannot be changed: {exc}") from exc
+            try:
+                await self.gateway.reload()
+            except GatewayError:
+                await asyncio.to_thread(revoke, files.config, files.tokens, record.client_id)
+                raise
+        log.info("activated %s for %s on %s", record.client_id, agent.id, target)
         return True
 
     async def _connect(self, target: str, factor: str | None = None) -> dict[str, Any]:
@@ -549,18 +807,21 @@ class BridgeService:
     # ------------------------------------------------------------------ open and close
 
     async def open(self, agent_id: str, target: str, setup: bool = False) -> AgentBridge:
-        """Tick a target: store it, and enroll and connect it now when the task runs (else when
-        it runs).
+        """Open a bridge for one agent: store it, and activate its client and connect the route
+        now when the task runs (else when it runs). Refused when the bridge is not offered to it.
 
-        When the agent's project was made by the dashboard but lacks the bridge (or this
-        agent's container predates it), ticking answers 409 with ``needs_setup`` and the text to
+        When the agent's project was made by the dashboard but lacks the client kit (or this
+        agent's container predates it), this answers 409 with ``needs_setup`` and the text to
         confirm; with ``setup`` the project is set up first (PLAN.md 7.2, WP-E2) and the agent's
-        container is recreated (now when it runs), after which the target opens."""
+        container is recreated (now when it runs), after which the bridge opens."""
         info = await self.targets()
         if not info.available:
             raise HTTPException(409, {"message": info.detail, "status": "not_installed"})
         if target not in info.targets:
             raise HTTPException(404, f"bridge target {target} is not configured")
+        self.services.graph.get_agent(agent_id)  # 404 when unknown
+        if not self.offers().offered(target, node_scope(agent_id)):
+            raise HTTPException(409, f"{target} is not offered to this task")
         status = await self.refresh(agent_id, keep_open=False)
         if status.status in ("not_installed", "no_targets", "not_terok", "no_runtime"):
             raise HTTPException(409, {"message": status.detail, "status": status.status})
@@ -600,7 +861,7 @@ class BridgeService:
             raise HTTPException(404, f"bridge target {target} is not configured")
         agent = self.services.graph.get_agent(agent_id)
         if target not in agent.bridge_targets:
-            raise HTTPException(409, f"{target} is not ticked for {agent.name}")
+            raise HTTPException(409, f"{target} is not open for {agent.name}")
         try:
             await self._ensure_client(agent, target, configs[target])
             await self._connect(target, factor)
@@ -609,13 +870,13 @@ class BridgeService:
         return await self.refresh(agent_id)
 
     async def close(self, agent_id: str, target: str) -> AgentBridge:
-        """Untick a target: end the agent's sessions and private jobs there and revoke its
-        client. The route itself stays: other agents may use it."""
+        """Close a bridge for one agent: end its sessions and private jobs there and have the
+        gateway refuse its token. The route itself stays: other agents may use it."""
         self._set_wanted(agent_id, target, False)
         record = self.store.get(agent_id, target)
         if record is not None:
             try:
-                await self._revoke(record)
+                await self._deactivate(record)
             except GatewayError as exc:
                 raise HTTPException(409, f"Could not close {target}: {exc.message}") from exc
         t = self._track(agent_id).targets.get(target)
@@ -627,19 +888,38 @@ class BridgeService:
             t.login, t.prompt = False, ""
         return await self.refresh(agent_id, keep_open=False)
 
-    async def _revoke(self, record: ClientRecord) -> None:
-        await self.gateway.close_sessions(record.client_id)
-        for job in await self.gateway.jobs(record.target):
-            if job.get("owner") == record.client_id and job.get("state") not in (
-                "terminal",
-                "stopping",
-            ):
-                await self.gateway.cancel_job(str(job.get("job_id")))
-        files = self.gateway.files
-        if await asyncio.to_thread(revoke, files.config, files.tokens, record.client_id):
+    async def _deactivate(self, record: ClientRecord) -> None:
+        """Have the gateway refuse the client. Its record (and token) stays, so a later ``open``
+        works for the running session. A client that could not be taken out completely stays
+        marked active, and ``reconcile`` tries again."""
+        if not record.active:
+            return
+        async with self._config_lock:
+            if self._wanted(record):
+                return  # opened again meanwhile
+            failed = await self._withdraw(record)
             await self.gateway.reload()
-        self.store.drop(record.client_id)
-        log.info("revoked %s", record.client_id)
+            if failed is not None:
+                raise failed
+            self.store.set_active(record.client_id, False)
+        log.info("closed %s", record.client_id)
+
+    async def _withdraw(self, record: ClientRecord) -> GatewayError | None:
+        """End the client's sessions and jobs and take it out of the gateway's files, the latter
+        also when the former fails (the error is returned). The caller reloads the gateway."""
+        files, failed = self.gateway.files, None
+        try:
+            await self.gateway.close_sessions(record.client_id)
+            for job in await self.gateway.jobs(record.target):
+                if job.get("owner") == record.client_id and job.get("state") not in (
+                    "terminal",
+                    "stopping",
+                ):
+                    await self.gateway.cancel_job(str(job.get("job_id")))
+        except GatewayError as exc:
+            failed = exc
+        await asyncio.to_thread(revoke, files.config, files.tokens, record.client_id)
+        return failed
 
     def _set_wanted(self, agent_id: str, target: str, wanted: bool) -> None:
         agent = self.services.graph.get_agent(agent_id)
@@ -648,6 +928,50 @@ class BridgeService:
             targets.append(target)
         if sorted(targets) != sorted(agent.bridge_targets):
             self.services.graph.update_agent(agent_id, bridge_targets=sorted(targets))
+            self._changed()
+
+    # ------------------------------------------------------------------ terminal
+
+    async def terminal_command(self, target: str) -> list[str]:
+        """``ssh`` into the bridge's container for the user, through the port on this computer
+        that the gateway keeps for the route; connects the route first when it can."""
+        _, configs = await self._target_info()
+        cfg = configs.get(target)
+        if cfg is None:
+            raise HTTPException(404, f"bridge target {target} is not configured")
+        try:
+            route = await self._route(target)
+            if route.get("state") != "connected":
+                if cfg.interactive_auth:
+                    raise HTTPException(
+                        409,
+                        "This bridge needs your one-time code first: open it for a task and log "
+                        "in there.",
+                    )
+                await self._connect(target)
+                route = await self._route(target)
+        except GatewayError as exc:
+            raise HTTPException(409, f"Could not connect {target}: {exc.message}") from exc
+        port = route.get("local_port")
+        if not port or not cfg.client_key:
+            raise HTTPException(
+                409, "The gateway keeps no local port to a container of this bridge."
+            )
+        options = {
+            # The gateway's own key for this container, and nothing of the user's SSH setup.
+            "IdentitiesOnly": "yes",
+            "IdentityAgent": "none",
+            # The port is the gateway's, on this computer; behind it is its SSH connection. The
+            # container gets a new host key whenever it is built again.
+            "StrictHostKeyChecking": "no",
+            "UserKnownHostsFile": "/dev/null",
+            "LogLevel": "ERROR",
+        }
+        argv = ["ssh", "-F", "/dev/null", "-p", str(int(port))]
+        argv += ["-i", str(Path(cfg.client_key).expanduser())]
+        for key, value in options.items():
+            argv += ["-o", f"{key}={value}"]
+        return [*argv, f"{cfg.container_user}@127.0.0.1"]
 
     # ------------------------------------------------------------------ attention items
 
@@ -679,11 +1003,16 @@ class BridgeService:
     # ------------------------------------------------------------------ agent sessions
 
     async def mcp_servers(self, agent: AgentNode) -> list[dict[str, Any]]:
-        """The agent's compute MCP servers for a new session: one stdio server per ticked
-        target, enrolling missing clients first. Never fails the session start: without a
-        gateway, or in a container without the client kit (a dashboard-wide default reaches
-        projects that have no bridge), the agent simply starts without them."""
-        if agent.runtime != "terok" or not agent.bridge_targets:
+        """The agent's compute MCP servers for a new session: one stdio server per bridge that is
+        offered to it, open or not (the gateway refuses the closed ones). Never fails the session
+        start: without a gateway, or in a container without the client kit, the agent simply
+        starts without them."""
+        self._sessions[agent.id] = set()
+        if agent.runtime != "terok":
+            return []
+        _, configs = await self._target_info()
+        offered = [b for b in self.offers().to_agent(agent.id) if b in configs]
+        if not offered:
             return []
         try:
             _, task = await self.task_info(agent)
@@ -693,22 +1022,47 @@ class BridgeService:
         if container and await self.container_has_kit(container) is False:
             return []
         try:
-            _, configs = await self._target_info()
             for target in agent.bridge_targets:
-                if target in configs:
+                if target in offered:
                     await self._ensure_client(agent, target, configs[target])
-        except GatewayError as exc:
+        except GatewayError as exc:  # the next refresh tries again
             log.warning("compute MCP servers for %s: %s", agent.id, exc)
+        self._sessions[agent.id] = set(offered)
         return [
             {
-                "name": f"compute-{rec.target}",
+                "name": f"compute-{target}",
                 "command": mounts.LAUNCHER,
                 "args": [],
-                "env": {"COMPUTEMCP_GATEWAY": container_url(), "COMPUTEMCP_TOKEN": rec.token},
+                "env": {
+                    "COMPUTEMCP_GATEWAY": container_url(),
+                    "COMPUTEMCP_TOKEN": self.store.ensure(agent.id, target).token,
+                },
             }
-            for rec in self.store.of_agent(agent.id)
-            if rec.target in agent.bridge_targets
+            for target in offered
         ]
+
+    async def instructions(self, agent: AgentNode) -> str | None:
+        """What an agent must know about the bridges it sees but may not be able to use."""
+        if agent.runtime != "terok":
+            return None
+        _, configs = await self._target_info()
+        names = self.registry.names()
+        lines = [
+            f"- `compute-{b}`: {names.get(b, b)}"
+            + (f" (image {configs[b].image})" if configs[b].image else "")
+            for b in self.offers().to_agent(agent.id)
+            if b in configs
+        ]
+        if not lines:
+            return None
+        return (
+            "## Compute bridges\n\nThese MCP servers run commands on other machines:\n\n"
+            + "\n".join(lines)
+            + "\n\nOnly the user opens a bridge, for each task, and may close it at any time. "
+            "While it is closed every call to its server fails: do not retry and do not look for "
+            "a way around it. If you need it, ask the user to open it (`anet blocker`); it then "
+            "works at once, without a restart."
+        )
 
     # ------------------------------------------------------------------ project setup
 
@@ -806,40 +1160,12 @@ class BridgeService:
             if inspect.isawaitable(result):
                 await result
 
-    # ------------------------------------------------------------------ new agents
-
-    def created_by_api(self, agent_id: str) -> None:
-        """POST /api/nodes applied the project's targets (or the caller's) already."""
-        self._explicit.add(agent_id)
-
-    def apply_new_agent_defaults(self, agent_id: str) -> None:
-        """A new terok agent made by another route (a preset drop) starts with the targets its
-        project (or the dashboard) sets for new agents."""
-        if agent_id in self._explicit:
-            self._explicit.discard(agent_id)
-            return
-        try:
-            agent = self.services.graph.get_agent(agent_id)
-            targets = self.services.settings.for_project(agent.project).bridge_targets
-        except Exception:  # noqa: BLE001 - deleted meanwhile, or not an agent
-            return
-        if agent.runtime != "terok" or agent.bridge_targets or not targets:
-            return
-        self.services.graph.update_agent(agent_id, bridge_targets=targets)
-
     # ------------------------------------------------------------------ lifecycle
 
     def forget(self, agent_id: str) -> None:
         self._tracks.pop(agent_id, None)
         self._locks.pop(agent_id, None)
-
-    async def end_sessions(self, agent_id: str) -> None:
-        """A deleted agent: revoke all its clients."""
-        for record in self.store.of_agent(agent_id):
-            try:
-                await self._revoke(record)
-            except (GatewayError, OSError, ValueError) as exc:
-                log.warning("revoking %s failed: %s", record.client_id, exc)
+        self._sessions.pop(agent_id, None)
 
     def task_stopped(self, agent_id: str) -> None:
         track = self._tracks.get(agent_id)
@@ -847,6 +1173,7 @@ class BridgeService:
             track.refreshed = 0.0
 
     async def poll_once(self) -> None:
+        await self.reconcile()
         for agent in self.services.graph.agents():
             if agent.runtime != "terok" or agent.state not in LIVE_STATES:
                 continue
@@ -884,6 +1211,11 @@ async def container_has_kit(container: str) -> bool | None:
     if not rows:
         return None
     return any(m.get("Destination") == mounts.KIT_TARGET for m in rows[0].get("Mounts", []))
+
+
+def _closes(lost: list[tuple[AgentNode, str]], names: dict[str, str]) -> str:
+    tasks = ", ".join(f"{names.get(bridge, bridge)} for {agent.name}" for agent, bridge in lost)
+    return f"This closes {tasks}: their sessions and jobs there end."
 
 
 def gateway_hint() -> str:

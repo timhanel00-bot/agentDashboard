@@ -3,10 +3,10 @@ import { api, unwrap } from '../../api/client';
 import { isAgent, type Schemas } from '../../api/types';
 import { registerView } from '../../app/registry';
 import { useDashboard } from '../../app/store';
-import { Button, ErrorText, Field, Section, Select, Stack, TextInput } from '../../ui';
+import { Button, ErrorText, Field, Select, Stack, TextInput, Topic } from '../../ui';
 import { loadModels } from '../models/catalogue';
 import { BackupSection } from '../backup/BackupSection';
-import { HostBridge } from '../bridge/GatewaySetup';
+import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { ClaudeApiSettings } from '../claude-api/ClaudeApiSettings';
 
@@ -87,7 +87,7 @@ function Providers() {
   };
 
   return (
-    <Section title="Providers">
+    <Topic title="Providers">
       <details>
         <summary>Provider setup guide</summary>
         <ul>
@@ -167,7 +167,7 @@ function Providers() {
         </div>
       </form>}
       <ErrorText error={error} />
-    </Section>
+    </Topic>
   );
 }
 
@@ -175,7 +175,9 @@ export function DashboardSettings() {
   return (
     <Stack>
       <GeneralSettings />
-      <HostBridge />
+      <Topic title="Bridges">
+        <ScopeBridges scope="dashboard" kind="dashboard" />
+      </Topic>
       <Providers />
       <BackupSection />
     </Stack>

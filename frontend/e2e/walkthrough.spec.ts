@@ -575,6 +575,7 @@ test('a second project is blank and independent, and can be deleted', async () =
   await tabs.getByRole('tab', { name: 'new_project' }).click();
   await expect(cards).toHaveCount(1);
   await page.getByRole('button', { name: 'project settings' }).click();
+  await page.locator('summary', { hasText: 'Delete' }).click();
   await page.getByRole('button', { name: 'Delete project' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('Delete project new_project?');

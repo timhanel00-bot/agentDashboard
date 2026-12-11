@@ -1,10 +1,9 @@
-/** Create-dialog section: the bridge targets to open once the new agent's task runs. */
-import { useEffect, useState } from 'react';
+/** Create-dialog section: the bridges offered to the new task. None of them is opened. */
 import type { AgentDraft } from '../../app/registry';
 import { useDashboard } from '../../app/store';
-import { Checkbox, ErrorText, Spinner, confirmAction } from '../../ui';
-import { GatewaySetupButton, ManageLink } from './GatewaySetup';
-import { SETUP_CONFIRM_TEXT, setProjectBridge, useBridge } from './store';
+import { Checkbox, ErrorText, Spinner } from '../../ui';
+import { RegistryLink } from './GatewaySetup';
+import { refText, useScope } from './ScopeBridges';
 
 export function BridgeCreateSection({
   draft,
@@ -13,74 +12,42 @@ export function BridgeCreateSection({
   draft: AgentDraft;
   update: (patch: Partial<AgentDraft>) => void;
 }) {
-  const targets = useBridge((s) => s.targets);
-  const loadTargets = useBridge((s) => s.loadTargets);
   const runtimes = useDashboard((s) => s.runtimes);
   const project = useDashboard((s) => s.projects.find((p) => p.id === (draft.project ?? s.projectId)));
-  const [error, setError] = useState<unknown>(null);
-
-  useEffect(() => {
-    loadTargets().catch(setError);
-  }, [loadTargets]);
-
-  // The targets the project (or the dashboard) sets for new agents start ticked.
-  useEffect(() => {
-    if (draft.bridge_targets == null && project) update({ bridge_targets: [...project.effective_settings.bridge_targets] });
-  }, [draft.bridge_targets, project, update]);
+  const scope = draft.parent ? `node:${draft.parent}` : project ? `project:${project.id}` : 'dashboard';
+  const { bridges, error } = useScope(scope);
 
   const runtime = draft.runtime ?? project?.effective_runtime ?? runtimes.find((r) => r.default)?.name ?? null;
-  const chosen = draft.bridge_targets ?? [];
   if (error) return <ErrorText error={error} />;
-  if (!targets) return <Spinner />;
-  if (!targets.available || !targets.targets.length) {
+  if (!bridges) return <Spinner />;
+  if (!bridges.length) {
     return (
       <div className="ad-bridge">
-        <div className="ad-bridge__note">{targets.detail || 'No bridge targets are configured.'}</div>
-        {targets.available ? <ManageLink /> : <GatewaySetupButton />}
+        <div className="ad-bridge__note">There are no bridges yet.</div>
+        <RegistryLink />
       </div>
     );
   }
   const terok = runtime === 'terok';
-  const binding = project?.runtime_binding;
-  const canSetUp = terok && binding != null && binding.mode !== 'adopted';
-
-  const tick = async (name: string, on: boolean) => {
-    setError(null);
-    if (on && canSetUp && project && !binding?.bridge) {
-      // A dashboard-made project without the bridge mounts: set it up once, then tick.
-      const ok = await confirmAction({
-        title: 'Set up the bridge for this project?',
-        body: `${SETUP_CONFIRM_TEXT} The new agent's container is created with the mounts.`,
-        confirmLabel: 'Set up the bridge',
-      });
-      if (!ok) return;
-      try {
-        await setProjectBridge(project.id, true);
-      } catch (e) {
-        setError(e);
-        return;
-      }
-    }
-    update({ bridge_targets: on ? [...chosen, name].sort() : chosen.filter((t) => t !== name) });
-  };
-
+  // Null: the task follows its scopes, also when they change later.
+  const chosen = draft.bridges ?? bridges.filter((b) => b.offered).map((b) => b.id);
   return (
     <div className="ad-bridge">
-      {targets.targets.map((name) => (
-        <Checkbox
-          key={name}
-          label={name}
-          checked={chosen.includes(name)}
-          disabled={!terok}
-          onChange={(on) => void tick(name, on)}
-        />
+      {bridges.map((b) => (
+        <div key={b.id} className="ad-bridge__target">
+          <Checkbox
+            label={b.name}
+            checked={terok && chosen.includes(b.id)}
+            disabled={!terok}
+            onChange={(on) => update({ bridges: on ? [...chosen, b.id] : chosen.filter((id) => id !== b.id) })}
+          />
+          {b.offered && b.origin && <span className="ad-bridge__note">from {refText(b.origin)}</span>}
+        </div>
       ))}
       <div className="ad-bridge__note">
-        {!terok
-          ? 'The bridge applies to terok agents only.'
-          : binding?.mode === 'adopted' && !binding.bridge
-            ? 'Ticked targets open once the task runs. This adopted terok project needs the computeMCP client mount and Shield grant added by hand (the Bridge fold-out shows how).'
-            : 'Ticked targets open once the task runs; the agent gets one MCP server per target. When a target needs your second factor, the agent is flagged and its Bridge fold-out asks for it.'}
+        {terok
+          ? 'Ticked bridges are offered to the task. None is opened: you do that from its Bridge menu, while it runs.'
+          : 'Bridges work for terok agents only.'}
       </div>
     </div>
   );
