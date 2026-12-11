@@ -38,9 +38,11 @@ a group and the settings of a task. Each shows what is offered there and which s
 from, the tasks that have a bridge open (with **Close**) and **New bridge**, which offers the new
 bridge in that scope. The create dialog shows the bridges of the new task's scope already ticked.
 
-The **Bridges** tab lists every bridge with its scopes, the highest scopes left out of each, and
-the tasks that have it open now, apart from those that only have it switched on for when they run
-again. There you can also rename it, change its scopes and remove it.
+The **Compute** view (top bar) shows every machine and environment with its scopes, what is left
+out of them and the tasks that have it open now; see [The Compute view](#the-compute-view). Its
+**List** mode is the former Bridges tab: every unit with its scopes, the highest scopes left out of
+each, and the tasks that have it open, apart from those that only have it switched on for when they
+run again. There you can also rename a unit, change its scopes and remove it.
 
 A session learns about its bridges when it starts. A bridge offered to a task *after* that needs
 one restart of the agent; the Bridge menu says so and offers it.
@@ -68,7 +70,7 @@ one restart of the agent; the Bridge menu says so and offers it.
 Both open a terminal window on the dashboard's computer:
 
 - **On a terok agent** (node actions): a shell in the agent's container, in its workspace.
-- **On a bridge** (Bridges tab, or an open bridge in the Bridge menu): a shell in the bridge's
+- **On a bridge** (Compute view, or an open bridge in the Bridge menu): a shell in the bridge's
   container, through the gateway's connection. It is the container the tasks work in, so you see
   their files and processes. The bridge must be connected. Private Slurm jobs run in containers of
   their own, which this does not reach.
@@ -84,7 +86,7 @@ dashboard mounts the client into them.
    configuration to `~/.config/computeMCP-gateway/`, and starts the user
    service `agentdash-compute-gateway`. An existing configuration is used unchanged; an existing
    `compute-mcp-gateway` service is started instead.
-2. Click **New bridge** in the Bridges tab or in any bridge settings, name it, and choose where the
+2. Click **New bridge** in the Compute view (**+ machine** on the Map) or in any bridge settings, name it, and choose where the
    host comes from:
    - **Host from my SSH configuration**: type the name you use with `ssh`. If you tick the box
      next to the file's path, the dashboard reads that file once and suggests its `Host` names.
@@ -98,8 +100,20 @@ dashboard mounts the client into them.
 **Name and image.** The name is free and can be changed later. The bridge's id, which agents see
 (`compute-<id>`), is made from the first name and stays. The image is what the container starts
 from: plain Ubuntu, or one with the CUDA, ROCm or oneAPI compilers, or any other image with `apt`.
-**GPU access** is a separate setting: which of the host's GPUs the container may use. One host can
-have several bridges with different images; each has its own container. In a Docker container the
+**GPU access** is a separate setting: which of the host's GPUs the container may use, any
+combination of three vendors. It only passes devices into the container and installs nothing; a
+device the host does not have is skipped:
+
+- **NVIDIA** passes all NVIDIA GPUs (`--gpus all`); the NVIDIA runtime also brings the driver
+  libraries and `nvidia-smi`. The CUDA toolkit (compiler, headers) must come from the image.
+- **AMD** passes only the devices `/dev/kfd` and `/dev/dri`. ROCm/HIP must come from the image or be
+  installed in the container.
+- **Intel** passes only the device `/dev/dri`. The Intel compute runtime (Level Zero, OpenCL) and
+  oneAPI must come from the image or be installed in the container.
+
+No stock image brings the software of all three; the forms say what is still to be installed when
+the ticked vendors do not match the chosen image. One host can have several bridges with different
+images; each has its own container. In a Docker container the
 gateway works as the user `computemcp`, who has your user id on that host. (computeMCP's default is
 `ubuntu`, which Ubuntu images already have with id 1000; with any other id the container then stops
 at once with "Existing container account has a different UID". For a bridge added before, set
@@ -183,6 +197,97 @@ The first MCP server start in a container makes a venv from the kit, offline, in
 Adopted terok projects are never edited: the fold-out shows the two `project.yml` entries to
 add by hand.
 
+## Environments
+
+A **machine** is one host behind one SSH login (what the dashboard called a bridge). An
+**environment** is one more container on that machine, with an image and GPUs of its own: ROCm and
+CUDA side by side on one GPU host, for example. The machine's own container is its default
+environment. Machine and environments are **units**: each is offered, opened and closed on its own,
+exactly as described above, and agents see each as an MCP server of its own
+(`compute-hal`, `compute-hal-rocm`). Nothing passes from a machine to its environments: offering
+HAL to a project does not offer HAL's ROCm environment.
+
+- **Requirements.** The gateway must know environments (the pinned computeMCP, see
+  [Updating the gateway](#updating-the-gateway)); until then the dashboard writes none. The machine
+  needs `[container]` and `[bundle]` (machines added by the dashboard have both) and a file of its
+  own, `systems/<machine>.toml`, listed in `config.toml`'s `include`. The dashboard edits only that
+  file: it appends `[targets.<machine>.environments.<name>]` with `image`, `gpus` and `idle_stop`,
+  parses the result, and replaces the file only if it reads back exactly as intended. Keys written
+  there by hand stay.
+- **One login.** All units of a machine share its SSH login. The first one to connect logs in
+  (with the second factor, if the machine asks for one); the others join without one. The login
+  closes with the last container.
+- **Kept, not fresh.** On Docker a container is created once from its image and then only started
+  and stopped, never recreated by the gateway: what is installed in it stays until somebody removes
+  the container on the host. Its home directory is a directory on the host
+  (`<storage-root>/<id>/home`, or `host-home`) and survives even that. On Apptainer the container is
+  built once from the image and reused. Multi-job Slurm targets run their jobs in containers built
+  from the image. The side sheet of every unit, the machine's default one included, says which
+  applies, since when it runs and how many sessions use it now.
+- **Idle stop.** An environment can stop its container after it was unused for a while (never,
+  1 hour, 8 hours, 1 day). Its files are kept; the next call starts it again.
+- **Image changes** take effect only after the old container was removed on the host. The
+  dashboard does not remove containers or their files.
+- **First environment of a connected machine.** When a machine that is connected gets its first
+  environment, that environment logs in on its own (second factor again) until the machine was
+  reconnected.
+- **Removing** an environment closes it for every task, removes its block from the machine's
+  file and stops its container. The container and its files stay on the host: an
+  environment created again under the same name uses them again.
+- Environments of one machine share its CPUs and GPUs. Agents are told so, since it matters for
+  benchmarks.
+
+## The Compute view
+
+The **Compute** view has two modes: **Map** and **List**.
+
+The Map is a patch bay. On the left the gateway of this computer, with one cord to each machine;
+the cord shows the state of the machine's login. Each machine is a rack of modules, one per
+environment, with its image, GPUs and idle stop; a light and a few words say what its container
+does: "running · 1 h 12 min", "connecting", "needs your code", "failed", or "stopped or not created
+yet" (the dashboard cannot see whether a stopped container exists on the host).
+On the right the scopes as nested boxes: the dashboard, its projects, their groups and tasks.
+A coloured **cable** from a module's port to a box is an offer made there; a **rail** of the same
+colour along a box's edge shows that the box inherits it; a struck **cap** shows that it is left
+out there. **Live lines** (dashed) show which tasks have a unit open, connecting or unavailable.
+**Rules**, **Live** and **Both** switch between cables, live lines and both.
+
+Gestures, each with a click in the side sheet that does the same:
+
+- **Offer**: drag from a module's port onto a box or a task. Boxes where it changes something light
+  up; dropping where it is already inherited says from where.
+- **Move or remove**: drag a cable's plug onto another box to move the offer, or off the boxes to
+  remove it.
+- **Leave out**: click a rail and choose **Leave out here**; click a cap to offer it again.
+- **New environment**: drag an image from the shelf at the bottom onto a machine (or click the
+  machine's free slot). While an image is dragged every machine shows whether it takes it. A short
+  form asks for the name, GPUs and idle stop; **Offer it where the machine is offered** copies the
+  machine's scopes. Dropping an image on **+ machine** opens the form for a new machine with that
+  image. A machine that cannot take an environment says why, with what helps: the computeMCP
+  update, adding it by hand to a configuration the dashboard does not edit, or forgetting a
+  machine the gateway does not have any more.
+- **Rename**: the pencil next to a name (or double-click it). That changes the display name only;
+  the id and the server name agents see stay. The gear on a machine opens its settings: host,
+  runtime, storage root, login, its file, the default container's image and GPUs, its
+  environments.
+- **Forget**: a unit the gateway does not have any more is drawn as a dashed, struck-through rack
+  with the number of tasks that still name it, and **Forget it**.
+- **Hover** a module, a machine or a task to see only what belongs to it; **click** one for the
+  side sheet: state, the server name agents see, connect (with the second factor), stop the
+  container, open a terminal, scopes, edit and remove.
+
+## Updating the gateway
+
+Environments need computeMCP from the environments pull request, pinned by commit in
+`bridge/mounts.py` (`COMPUTEMCP_REF`). When the gateway that the dashboard set up runs an older
+version, a banner on top of the Map and the List, the gateway card and every machine show
+**Update computeMCP**, with its progress while it runs. After a confirmation the
+dashboard reinstalls computeMCP from the pin into its own gateway environment
+(`~/.local/share/agentDashboard/compute-gateway/`) and restarts the `agentdash-compute-gateway`
+service. The restart stops the containers the gateway runs, and every open bridge has to connect
+again. The button also shows when the installed version differs from the pin. A gateway that the
+dashboard did not install is never changed: the card shows the `pip` command to run by hand.
+
 ## Differences from terok-slurm-bridge
 
 - No tmux sessions or terminal windows: the gateway holds the SSH routes, and a second factor
@@ -210,5 +315,7 @@ add by hand.
   host, also to one entered by hand, including a `ProxyCommand` there.
 - **Newly offered bridges need a session restart**: MCP servers are fixed when a session starts.
   Opening and closing does not.
+- **Environments of hand-written machines**: a machine defined outside a `systems/<machine>.toml`
+  of its own gets environments only by hand.
 - **Quota**: a job in `submission_unknown` keeps its slot until the operator resolves it.
 - **Multi-node** Slurm jobs are not supported by computeMCP yet.
