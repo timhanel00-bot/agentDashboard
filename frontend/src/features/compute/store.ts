@@ -12,13 +12,21 @@ export type Mode = 'map' | 'list';
 export type Layers = 'rules' | 'live' | 'both';
 export type NewEnvironment = Schemas['NewEnvironment'];
 export type EnvironmentChange = Schemas['EnvironmentChange'];
+export type GatewayConfig = Schemas['GatewayConfig'];
+export type GatewayFileText = Schemas['GatewayFileText'];
+export type GatewayFileEdit = Schemas['GatewayFileEdit'];
+export type GatewayFileResult = Schemas['GatewayFileResult'];
+export type SessionLimits = Schemas['SessionLimits-Output'];
 
 export type Selection =
   | { kind: 'unit'; id: string }
-  | { kind: 'machine'; id: string }
+  /** `at`: the part of the settings to show first. */
+  | { kind: 'machine'; id: string; at?: 'setup' }
   | { kind: 'task'; id: string }
   | { kind: 'scope'; id: string }
   | { kind: 'job'; id: string }
+  /** The gateway's own settings and its files. */
+  | { kind: 'gateway'; id: string }
   /** The form for a new machine, with the image dropped on "+ machine". */
   | { kind: 'add-machine'; id: string; image: string };
 
@@ -42,6 +50,12 @@ interface ComputeStore {
   collapsed: Record<string, boolean>;
   /** The inline form in a rack's "+ environment" slot: the machine and the image. */
   form: { machine: string; image: string } | null;
+  /** The height that form needs now. */
+  formH: number;
+  /** The gateway's files, as of the last load or change; null: not asked yet. */
+  config: GatewayConfig | null;
+  /** The file editor: which file it opens first, and at which table. */
+  editor: { file: string; table: string } | null;
   /** A rack that refused an image: it shakes once more for every refusal. */
   shake: { machine: string; n: number } | null;
   /** The computeMCP update, wherever it was started. */
@@ -56,6 +70,10 @@ interface ComputeStore {
   toggle(scope: string, collapsed: boolean): void;
   openForm(machine: string, image: string): void;
   closeForm(): void;
+  setFormH(height: number): void;
+  loadConfig(): Promise<void>;
+  openFile(file: string, table?: string): void;
+  closeFile(): void;
   refuse(machine: string): void;
   runUpdate(): Promise<void>;
   setWhatIf(unit: string, request: Request): void;
@@ -80,6 +98,9 @@ export const useCompute = create<ComputeStore>()((set, get) => ({
   hover: null,
   collapsed: {},
   form: null,
+  formH: 0,
+  config: null,
+  editor: null,
   shake: null,
   update: { phase: 'idle', since: 0, error: null },
   whatIf: {},
@@ -122,7 +143,15 @@ export const useCompute = create<ComputeStore>()((set, get) => ({
   },
   toggle: (scope, collapsed) => set((s) => ({ collapsed: { ...s.collapsed, [scope]: collapsed } })),
   openForm: (machine, image) => set({ form: { machine, image } }),
-  closeForm: () => set({ form: null }),
+  closeForm: () => set({ form: null, formH: 0 }),
+  setFormH(height) {
+    if (get().formH !== height) set({ formH: height });
+  },
+  async loadConfig() {
+    set({ config: await unwrap(api.GET('/api/compute/config')) });
+  },
+  openFile: (file, table = '') => set({ editor: { file, table } }),
+  closeFile: () => set({ editor: null }),
   setWhatIf: (unit, request) => set((s) => ({ whatIf: { ...s.whatIf, [unit]: request } })),
   refuse: (machine) => set((s) => ({ shake: { machine, n: (s.shake?.n ?? 0) + 1 } })),
   async runUpdate() {
@@ -210,6 +239,46 @@ export async function updateGateway(onStart?: () => void) {
   if (info) useBridge.setState({ targets: info });
   bump();
   return info;
+}
+
+// ------------------------------------------------------------------------------- limits, files
+
+/** CPUs and memory of a machine's default container. */
+export async function changeLimits(machine: string, body: Schemas['ContainerLimits']) {
+  const result = await unwrap(api.PATCH('/api/bridges/{machine}/limits', { ...machinePath(machine), body }));
+  bump();
+  return result;
+}
+
+export function readFile(name: string): Promise<GatewayFileText> {
+  return unwrap(api.GET('/api/compute/config/file', { params: { query: { name } } }));
+}
+
+export function checkFile(body: GatewayFileEdit): Promise<GatewayFileResult> {
+  return unwrap(api.POST('/api/compute/config/check', { body }));
+}
+
+export async function saveFile(body: GatewayFileEdit): Promise<GatewayFileResult> {
+  const result = await unwrap(api.PUT('/api/compute/config/file', { body }));
+  if (result.saved) {
+    void useCompute.getState().loadConfig().catch(() => undefined);
+    bump();
+  }
+  return result;
+}
+
+export async function saveSessions(body: SessionLimits): Promise<void> {
+  useCompute.setState({ config: await unwrap(api.PUT('/api/compute/config/sessions', { body })) });
+}
+
+/** Restart the gateway, after asking; false when the user declined. */
+export async function restartGateway(): Promise<boolean> {
+  const config = await confirmed('Restart the gateway?', 'Restart the gateway', (confirm) =>
+    unwrap(api.POST('/api/compute/gateway/restart', { body: { confirm } })),
+  );
+  if (config) useCompute.setState({ config });
+  bump();
+  return config !== null;
 }
 
 // ------------------------------------------------------------------------------- Slurm

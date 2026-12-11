@@ -1,8 +1,10 @@
 /** The form for a new bridge: a host, the image of its container and how to log in. */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button, Checkbox, ErrorText, Field, Select, Spinner, TextInput, confirmAction } from '../../ui';
 import { GPU_VENDORS, GpuNote } from './GpuNote';
 import { IMAGES } from './images';
+import { Limits, LimitsLocked } from './Limits';
+import { NO_LIMIT } from './limits';
 import { addBridge, readSshHosts, type BridgeTargets, type NewTarget } from './store';
 
 export { IMAGES } from './images';
@@ -30,7 +32,20 @@ const EMPTY_MANUAL = { hostname: '', port: '22', user: '', identity_file: '', pr
  * The form for a new bridge, offered at `scope` at once when one is given. `image` chooses the
  * image (one of `IMAGES`, or '' for another one) to start with.
  */
-export function AddBridge({ info, scope, image: initial, onClose }: { info: BridgeTargets; scope?: string; image?: string; onClose: () => void }) {
+export function AddBridge({
+  info,
+  scope,
+  image: initial,
+  update,
+  onClose,
+}: {
+  info: BridgeTargets;
+  scope?: string;
+  image?: string;
+  /** The way to a newer computeMCP, shown where this form needs one. */
+  update?: ReactNode;
+  onClose: () => void;
+}) {
   const start = IMAGES.find((i) => i.value === initial) ?? IMAGES[0];
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -43,6 +58,7 @@ export function AddBridge({ info, scope, image: initial, onClose }: { info: Brid
   const [preset, setPreset] = useState(start.value);
   const [image, setImage] = useState(start.value);
   const [gpus, setGpus] = useState<string[]>(start.gpu ? [start.gpu] : []);
+  const [limits, setLimits] = useState(NO_LIMIT);
   const [storage, setStorage] = useState('$HOME/computemcp');
   const [key, setKey] = useState(info.container_key);
   const [secondFactor, setSecondFactor] = useState(false);
@@ -75,6 +91,7 @@ export function AddBridge({ info, scope, image: initial, onClose }: { info: Brid
       container_key: key,
       host_key_sha256: hostKey,
       slurm: slurm ? site : null,
+      limits: info.limits && runtime === 'docker' && !slurm ? limits : null,
     };
     const { port, ...fields } = manual;
     const target =
@@ -259,6 +276,16 @@ export function AddBridge({ info, scope, image: initial, onClose }: { info: Brid
         )}
       </Field>
       <GpuNote gpus={gpus} image={image} />
+      {runtime === 'docker' &&
+        !slurm &&
+        (info.limits ? (
+          <Limits value={limits} inherited={null} disabled={busy} onChange={setLimits} />
+        ) : (
+          <LimitsLocked action={update}>
+            CPUs and memory cannot be set yet: the gateway runs an older computeMCP, which gives every container 1 core and 20 GB. You can set
+            them later, after an update of computeMCP (gateway card in the Compute view).
+          </LimitsLocked>
+        ))}
       <Field label="Storage folder on that host">
         {(id) => <TextInput id={id} value={storage} disabled={busy} onChange={(e) => setStorage(e.target.value.trim())} />}
       </Field>

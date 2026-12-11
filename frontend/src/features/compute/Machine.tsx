@@ -5,7 +5,7 @@
  */
 import { Ban, Clock, KeyRound, Pencil, Plus, Server, Settings, Trash2 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Checkbox, ErrorText, Select, Spinner, TextInput, confirmAction } from '../../ui';
 import { IMAGES } from '../bridge/AddBridge';
 import { GpuNote } from '../bridge/GpuNote';
@@ -14,6 +14,7 @@ import type { UnitGroup } from '../bridge/units';
 import { unitColour } from '../bridge/units';
 import { JobLane } from './Jobs';
 import { UpdateAction } from './Banner';
+import { Advanced, badHome, EMPTY_OPTIONS, limitsOf, LimitsField, MoreOptions, noLimitsReason, startLimits } from './EnvOptions';
 import { idleShort, idleText, type Gateway, type Unit } from './derive';
 import { SPRING } from './Hub';
 import type { RackLayout } from './layout';
@@ -244,8 +245,8 @@ export function Rack({
         transition={SPRING}
         style={{ left: slotRect.x, width: slotRect.w }}
       >
-        {form?.machine === group.id ? (
-          <EnvForm machine={group.id} machineName={name} image={form.image} />
+        {form?.machine === group.id && machine ? (
+          <EnvForm machine={machine!} gateway={gateway} image={form.image} />
         ) : block ? (
           <BlockPanel key={shake} block={block} gateway={gateway} group={group} shaken={shake > 0} />
         ) : (
@@ -449,8 +450,27 @@ const IDLE = [
 
 const GPUS = ['nvidia', 'amd', 'intel'] as const;
 
-/** The "+ environment" slot as a form: name, image, GPUs, idle stop and where to offer it. */
-export function EnvForm({ machine, machineName, image: initial }: { machine: string; machineName: string; image: string }) {
+/** The "+ environment" slot as a form: name, image, GPUs, limits, idle stop and where to offer
+ * it; the slot grows with it. */
+export function EnvForm({ machine, gateway, image: initial }: { machine: Unit; gateway: Gateway; image: string }) {
+  const machineName = machine.name;
+  const setFormH = useCompute((s) => s.setFormH);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    // Its own height and the slot's border.
+    const observer = new ResizeObserver(() => setFormH(el.offsetHeight + 3));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [setFormH]);
+  useEffect(() => {
+    // Once the rack made room: a form below the fold comes into view.
+    const timer = setTimeout(() => box.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 450);
+    return () => clearTimeout(timer);
+  }, []);
+  const [limits, setLimits] = useState(() => startLimits(machine));
+  const [more, setMore] = useState(EMPTY_OPTIONS);
   const closeForm = useCompute((s) => s.closeForm);
   const select = useCompute((s) => s.select);
   const preset = IMAGES.find((i) => i.value === initial);
@@ -466,12 +486,15 @@ export function EnvForm({ machine, machineName, image: initial }: { machine: str
     setBusy(true);
     setError(null);
     try {
-      const unit = await addEnvironment(machine, {
+      const limited = gateway.limits && !noLimitsReason(machine);
+      const set = Object.entries({ ...more, ...(limited ? limits : {}) }).filter(([, v]) => v !== null);
+      const unit = await addEnvironment(machine.id, {
         name: name.trim(),
         image: image.trim() || null,
         gpus: gpus as ('nvidia' | 'amd' | 'intel')[],
         idle_stop: Number(idle),
         offer: like ? 'like_machine' : null,
+        ...Object.fromEntries(set),
       });
       closeForm();
       select({ kind: 'unit', id: unit.id });
@@ -482,14 +505,16 @@ export function EnvForm({ machine, machineName, image: initial }: { machine: str
     }
   }
 
+  const ready = !!name.trim() && !badHome(more.host_home);
   return (
     <motion.div
+      ref={box}
       className="cx-envform"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') closeForm();
-        if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type !== 'checkbox' && name.trim()) void create();
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type !== 'checkbox' && ready) void create();
       }}
     >
       <div className="cx-envform__title">New environment on {machineName}</div>
@@ -521,6 +546,7 @@ export function EnvForm({ machine, machineName, image: initial }: { machine: str
         ))}
       </div>
       <GpuNote gpus={gpus} image={image} />
+      <LimitsField unit={machine} gateway={gateway} value={limits} inherited={limitsOf(machine)} disabled={busy} onChange={setLimits} />
       <Select
         aria-label="Idle stop"
         options={IDLE.map((o) => ({ ...o, label: `Stop ${o.label}` }))}
@@ -529,8 +555,11 @@ export function EnvForm({ machine, machineName, image: initial }: { machine: str
         onChange={(e) => setIdle(e.target.value)}
       />
       <Checkbox label={`Offer it where ${machineName} is offered`} checked={like} disabled={busy} onChange={setLike} />
+      <Advanced summary={machine.runtime === 'apptainer' ? 'home folder, start, build' : 'home folder, start'}>
+        <MoreOptions machine={machine} value={more} disabled={busy} onChange={setMore} />
+      </Advanced>
       <div className="cx-envform__actions">
-        <Button size="sm" variant="primary" disabled={busy || !name.trim()} onClick={() => void create()}>
+        <Button size="sm" variant="primary" disabled={busy || !ready} onClick={() => void create()}>
           Create
         </Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={closeForm}>

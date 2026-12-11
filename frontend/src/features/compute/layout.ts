@@ -37,6 +37,9 @@ export const SIZES = {
   /** A slot that says why it takes no environment, with what helps. */
   blockH: 100,
   formH: 400,
+  /** "+ machine" under the last rack, and alone in an empty column. */
+  addH: 46,
+  addFirstH: 132,
   rackGap: 28,
   cableGap: 220,
   scopeW: 440,
@@ -67,6 +70,8 @@ export interface UiState {
   currentProject: string | null;
   /** The machine whose "+ environment" slot is a form now. */
   form: string | null;
+  /** The height that form asks for (0: `SIZES.formH`). */
+  formH?: number;
   /** The width the stage may take (the view minus an open side sheet); 0: the natural width. */
   width?: number;
 }
@@ -155,6 +160,8 @@ export interface Layout {
   columns: { hub: number; machines: number; scopes: number };
   hub: Rect;
   racks: RackLayout[];
+  /** "+ machine": where the next machine will appear. */
+  add: Rect;
   boxes: BoxLayout[];
   tasks: TaskLayout[];
   cables: CableLayout[];
@@ -245,7 +252,7 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
       x: machinesX + S.rackPad,
       y: my,
       w: S.rackW - 2 * S.rackPad,
-      h: ui.form === group.id ? S.formH : blockOf(topology.gateway, group.machine, group.id) ? S.blockH : S.slotH,
+      h: ui.form === group.id ? ui.formH || S.formH : blockOf(topology.gateway, group.machine, group.id) ? S.blockH : S.slotH,
     };
     const h = my + slot.h + S.rackPad - y;
     racks.push({
@@ -256,7 +263,8 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
     });
     y += h + S.rackGap;
   }
-  const machinesBottom = racks.length ? y - S.rackGap : S.top;
+  const add = { x: machinesX, y, w: S.rackW, h: racks.length ? S.addH : S.addFirstH };
+  const machinesBottom = add.y + add.h;
 
   // ---------------------------------------------------------------- hub and cords
   const hub = { x: hubX, y: S.top, w: S.hubW, h: S.hubH };
@@ -424,6 +432,7 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
     columns: { hub: hubX, machines: machinesX, scopes: scopesX },
     hub,
     racks,
+    add,
     boxes,
     tasks,
     cables,

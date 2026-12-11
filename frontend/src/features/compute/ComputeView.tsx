@@ -62,7 +62,7 @@ export function ComputeView() {
     const timer = setInterval(() => document.visibilityState === 'visible' && void useCompute.getState().load(), moving ? 5_000 : 20_000);
     return () => clearInterval(timer);
   }, [jobs, moving]);
-  useEffect(() => () => useCompute.setState({ selection: null, hover: null, form: null }), []);
+  useEffect(() => () => useCompute.setState({ selection: null, hover: null, form: null, formH: 0, editor: null }), []);
 
   return (
     <MotionConfig reducedMotion="user">

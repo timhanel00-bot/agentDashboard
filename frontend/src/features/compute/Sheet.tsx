@@ -2,7 +2,7 @@
  * The side sheet: everything about the selection, and the click equivalent of every gesture of
  * the Map (offer in the scope tree, new environment, connect, stop, remove).
  */
-import { Bot, FolderKanban, LayoutDashboard, Pencil, Plug, Power, Server, Settings, SquareTerminal, Trash2, Users, X } from 'lucide-react';
+import { Bot, FileCode2, FolderKanban, LayoutDashboard, Pencil, Plug, Power, Router, Server, Settings, SquareTerminal, Trash2, Users, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { GraphNode } from '../../api/types';
@@ -13,13 +13,16 @@ import { ScopeTree } from '../bridge/BridgesView';
 import { OpenTasks } from '../bridge/OpenTasks';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GpuNote } from '../bridge/GpuNote';
+import { GatewaySheet } from './GatewaySheet';
 import { JobSheet, UnitJobs } from './Jobs';
 import { SlurmEditor } from './SlurmEditor';
+import { UpdateAction } from './Banner';
 import { openBridgeTerminal, removeBridge, renameBridge, type Bridge } from '../bridge/store';
 import { unitColour } from '../bridge/units';
-import { idleText, type Model, type Unit } from './derive';
+import { idleText, type Gateway, type Model, type Unit } from './derive';
+import { Advanced, badHome, changedKeys, limitsLine, limitsOf, LimitsField, MachineLimits, MoreOptions, NextStart, type Options } from './EnvOptions';
 import { BlockPanel, forget, LOGIN_TEXT, NameEdit } from './Machine';
-import { blockOf, containerText, duration, ledOf, stateOf } from './status';
+import { blockOf, containerText, duration, ledOf, runtimeHint, stateOf } from './status';
 import { changeEnvironment, connectUnit, stopUnit, useCompute, useNow, type Selection } from './store';
 
 const SHEET = { type: 'spring', stiffness: 320, damping: 34 } as const;
@@ -31,10 +34,17 @@ export function Sheet({ m, selection }: { m: Model; selection: Selection }) {
   else if (selection.kind === 'job') {
     const job = m.topology.jobs.find((j) => j.id === selection.id);
     body = job ? <JobSheet job={job} m={m} /> : <div className="cx-sheet__note">This job ended and is not listed any more.</div>;
-  } else if (selection.kind === 'machine') body = <MachineSheet id={selection.id} m={m} />;
+  } else if (selection.kind === 'machine') body = <MachineSheet id={selection.id} m={m} setup={selection.at === 'setup' ? selection : null} />;
   else if (selection.kind === 'task' && m.scopes[`node:${selection.id}`]) body = <TaskSheet id={selection.id} m={m} />;
   else if (selection.kind === 'scope' && m.scopes[selection.id]) body = <ScopeSheet id={selection.id} m={m} />;
-  else if (selection.kind === 'add-machine') {
+  else if (selection.kind === 'gateway') {
+    body = (
+      <>
+        <SheetHead icon={<Router size={16} />} title="Gateway" sub={<>settings of computeMCP on this computer</>} />
+        <GatewaySheet gateway={m.topology.gateway} />
+      </>
+    );
+  } else if (selection.kind === 'add-machine') {
     body = (
       <>
         <SheetHead
@@ -42,7 +52,12 @@ export function Sheet({ m, selection }: { m: Model; selection: Selection }) {
           title="New machine"
           sub="A host the gateway logs in to; its container is the machine's default environment."
         />
-        <AddBridge info={m.topology.gateway} image={selection.image} onClose={() => select(null)} />
+        <AddBridge
+          info={m.topology.gateway}
+          image={selection.image}
+          update={<UpdateAction gateway={m.topology.gateway} compact />}
+          onClose={() => select(null)}
+        />
       </>
     );
   }
@@ -129,6 +144,28 @@ function Title({ id, name, label }: { id: string; name: string; label: string })
       </button>
       {error != null && <ErrorText error={error} />}
     </span>
+  );
+}
+
+/** Why the last connect failed, and what helps when that is known. */
+function ConnectError({ unit }: { unit: Unit }) {
+  const select = useCompute((s) => s.select);
+  if (!unit.error) return null;
+  const hint = runtimeHint(unit.error);
+  return (
+    <>
+      <pre className="ad-bridge__hint">{unit.error}</pre>
+      {hint && (
+        <div className="cx-sheet__notice cx-sheet__notice--hint">
+          {hint}
+          <div className="cx-sheet__row">
+            <Button size="sm" onClick={() => select({ kind: 'machine', id: unit.parent ?? unit.id, at: 'setup' })}>
+              <SquareTerminal size={13} /> Open setup lines
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -220,9 +257,18 @@ function UnitSheet({ unit, m }: { unit: Unit; m: Model }) {
       <div className="cx-sheet__status">
         <span className={`cx-led cx-led--${state.led}`} /> {state.text}
       </div>
-      {unit.error && <pre className="ad-bridge__hint">{unit.error}</pre>}
+      <ConnectError unit={unit} />
       <Names unit={unit} />
-      {unit.editable ? <EnvironmentEditor unit={unit} /> : <Facts unit={unit} machine={!unit.parent} />}
+      {unit.editable && machine ? (
+        <EnvironmentEditor unit={unit} machine={machine} gateway={m.topology.gateway} />
+      ) : (
+        <Facts unit={unit} machine={!unit.parent} />
+      )}
+      {!unit.parent && unit.runtime === 'docker' && !unit.jobs && (
+        <Section title="CPUs and memory">
+          <MachineLimits machine={unit} gateway={m.topology.gateway} />
+        </Section>
+      )}
       {unit.jobs && <UnitJobs unit={unit} m={m} needsFactor={needsFactor} />}
       <Container unit={unit} host={machine?.host ?? unit.host} now={now} />
       <Section title="Connection">
@@ -310,6 +356,12 @@ function Facts({ unit, machine }: { unit: Unit; machine: boolean }) {
         <dd>{unit.image || '—'}</dd>
         <dt>GPUs</dt>
         <dd>{unit.gpus.length ? unit.gpus.join(', ') : 'none'}</dd>
+        {limitsLine(unit) && (
+          <>
+            <dt>May use</dt>
+            <dd>{limitsLine(unit)}</dd>
+          </>
+        )}
         {unit.host && (
           <>
             <dt>Host</dt>
@@ -323,19 +375,54 @@ function Facts({ unit, machine }: { unit: Unit; machine: boolean }) {
           </>
         )}
       </dl>
-      {machine && <div className="cx-sheet__note">{fileNote(unit)}</div>}
+      {machine && <FileNote machine={unit} />}
     </>
   );
 }
 
-/** Where a machine's image and GPUs are changed. */
-const fileNote = (machine: Unit) =>
-  `Image and GPUs were set when the machine was added; change them in ${
-    machine.own_file ? `its file systems/${machine.id}.toml` : 'the gateway file that defines it'
-  }.`;
+/** Opens the file that defines a machine in the editor, at the table of `unit`. */
+function EditFile({ unit }: { unit: Unit }) {
+  const machine = unit.parent ?? unit.id;
+  const table = unit.parent ? `targets.${machine}.environments.${unit.env}` : `targets.${machine}`;
+  const config = useCompute((s) => s.config);
+  const loadConfig = useCompute((s) => s.loadConfig);
+  const openFile = useCompute((s) => s.openFile);
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    loadConfig().catch(setError);
+  }, [loadConfig]);
+  const file = config?.files.find((f) => f.targets.includes(machine));
+  if (error != null) return <ErrorText error={error} />;
+  return (
+    <Button
+      size="sm"
+      disabled={!file || !!file.reason}
+      title={file?.reason || (file ? `Edit ${file.name} here, every setting included` : 'No file of the gateway defines it')}
+      onClick={() => file && openFile(file.name, table)}
+    >
+      <FileCode2 size={13} /> Edit file
+    </Button>
+  );
+}
 
-/** Image, GPUs and idle stop of an environment the dashboard may change. */
-function EnvironmentEditor({ unit }: { unit: Unit }) {
+/** Where a machine's image and GPUs are changed. */
+function FileNote({ machine }: { machine: Unit }) {
+  return (
+    <div className="cx-sheet__filenote">
+      <span className="cx-sheet__note">
+        Image, GPUs and everything else are in {machine.own_file ? <code>systems/{machine.id}.toml</code> : 'the gateway file that defines it'}.
+      </span>
+      <EditFile unit={machine} />
+    </div>
+  );
+}
+
+/** The settings of an environment the dashboard may change. */
+function EnvironmentEditor({ unit, machine, gateway }: { unit: Unit; machine: Unit; gateway: Gateway }) {
+  const [own, setOwn] = useState<Options>(unit.own);
+  const ownKey = JSON.stringify(unit.own);
+  useEffect(() => setOwn(JSON.parse(ownKey) as Options), [unit.id, ownKey]);
+  const options = changedKeys(unit.own, own);
   const [image, setImage] = useState(unit.image);
   const [gpus, setGpus] = useState<string[]>(unit.gpus);
   const [idle, setIdle] = useState(String(unit.idle_stop));
@@ -346,7 +433,7 @@ function EnvironmentEditor({ unit }: { unit: Unit }) {
     setGpus(unit.gpus);
     setIdle(String(unit.idle_stop));
   }, [unit.id, unit.image, unit.gpus, unit.idle_stop]);
-  const changed = image !== unit.image || [...gpus].sort().join() !== [...unit.gpus].sort().join() || Number(idle) !== unit.idle_stop;
+  const changed = image !== unit.image || [...gpus].sort().join() !== [...unit.gpus].sort().join() || Number(idle) !== unit.idle_stop || Object.keys(options).length > 0;
   const idleOptions = IDLE.some((o) => o.value === idle) ? IDLE : [...IDLE, { value: idle, label: idleText(Number(idle)) }];
   const save = () =>
     run(async () => {
@@ -354,8 +441,9 @@ function EnvironmentEditor({ unit }: { unit: Unit }) {
         image: image !== unit.image ? image || null : null,
         gpus: gpus as ('nvidia' | 'amd' | 'intel')[],
         idle_stop: Number(idle),
+        ...options,
       });
-      setNote(result.note);
+      setNote(result.note || 'Saved.');
     });
   return (
     <div className="cx-editor">
@@ -383,17 +471,36 @@ function EnvironmentEditor({ unit }: { unit: Unit }) {
         ))}
       </div>
       <GpuNote gpus={gpus} image={image} />
+      <LimitsField
+        unit={unit}
+        gateway={gateway}
+        value={limitsOf(own)}
+        inherited={limitsOf(machine)}
+        disabled={busy}
+        onChange={(v) => setOwn({ ...own, ...v })}
+      />
       <Field label="Stop the container">
         {(id) => <Select id={id} options={idleOptions} value={idle} disabled={busy} onChange={(e) => setIdle(e.target.value)} />}
       </Field>
-      {changed && (
-        <div className="cx-sheet__row">
-          <Button size="sm" variant="primary" disabled={busy || !image} onClick={() => void save()}>
+      <Advanced
+        key={unit.id}
+        open={unit.own.host_home !== null || unit.own.auto_connect === true || unit.own.sandbox !== null || unit.own.build_location !== null}
+        summary={machine.runtime === 'apptainer' ? 'home folder, start, build' : 'home folder, start'}
+      >
+        <MoreOptions machine={machine} value={own} disabled={busy} onChange={setOwn} />
+      </Advanced>
+      <div className="cx-sheet__row">
+        {changed && (
+          <Button size="sm" variant="primary" disabled={busy || !image || badHome(own.host_home)} onClick={() => void save()}>
             Save
           </Button>
-        </div>
-      )}
-      {note && <div className="cx-sheet__notice">{note}</div>}
+        )}
+        {busy && <Spinner />}
+        <span className="cx-sheet__push">
+          <EditFile unit={unit} />
+        </span>
+      </div>
+      {!changed && <NextStart note={note} unit={unit} onDone={() => setNote('')} />}
       <ErrorText error={error} />
     </div>
   );
@@ -427,7 +534,7 @@ function Connect({ unit, needsFactor }: { unit: Unit; needsFactor: boolean }) {
   );
 }
 
-function MachineSheet({ id, m }: { id: string; m: Model }) {
+function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | null }) {
   const select = useCompute((s) => s.select);
   const openForm = useCompute((s) => s.openForm);
   const now = useNow();
@@ -465,6 +572,7 @@ function MachineSheet({ id, m }: { id: string; m: Model }) {
         <BlockPanel block={block!} gateway={m.topology.gateway} group={group} shaken={false} />
       ) : (
         <>
+          {machine && <ConnectError unit={machine} />}
           {machine && <Names unit={machine} />}
           <dl className="cx-facts">
             <dt>Host</dt>
@@ -489,7 +597,7 @@ function MachineSheet({ id, m }: { id: string; m: Model }) {
           )}
           {machine && machine.configured && (
             <Section title="Where containers run">
-              <SlurmEditor machine={id} name={name} />
+              <SlurmEditor machine={id} name={name} setup={setup} />
             </Section>
           )}
           {machine && (
@@ -499,8 +607,15 @@ function MachineSheet({ id, m }: { id: string; m: Model }) {
                 <dd>{machine.image || '—'}</dd>
                 <dt>GPUs</dt>
                 <dd>{machine.gpus.length ? machine.gpus.join(', ') : 'none'}</dd>
+                {limitsLine(machine) && (
+                  <>
+                    <dt>May use</dt>
+                    <dd>{limitsLine(machine)}</dd>
+                  </>
+                )}
               </dl>
-              <div className="cx-sheet__note">{fileNote(machine)}</div>
+              {machine.runtime === 'docker' && !machine.jobs && <MachineLimits machine={machine} gateway={m.topology.gateway} />}
+              <FileNote machine={machine} />
             </Section>
           )}
         </>

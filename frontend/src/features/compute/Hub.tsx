@@ -1,10 +1,11 @@
 /** The gateway hub: this computer, where every cord to a machine starts. */
-import { Router } from 'lucide-react';
+import { Router, Settings } from 'lucide-react';
 import { motion } from 'motion/react';
 import { GatewaySetupButton } from '../bridge/GatewaySetup';
 import { UpdateAction } from './Banner';
 import type { Gateway, Model } from './derive';
 import type { Rect } from './layout';
+import { useCompute } from './store';
 
 export const SPRING = {
   type: 'spring',
@@ -14,6 +15,7 @@ export const SPRING = {
 } as const;
 
 export function Hub({ rect, gateway, m }: { rect: Rect; gateway: Gateway; m: Model }) {
+  const select = useCompute((s) => s.select);
   const machines = m.groups.filter((g) => g.machine?.configured).length;
   const containers = m.topology.units.filter((u) => u.configured).length;
   const open = m.topology.units.reduce((n, u) => n + u.open.filter((t) => t.active).length, 0);
@@ -37,6 +39,17 @@ export function Hub({ rect, gateway, m }: { rect: Rect; gateway: Gateway; m: Mod
           <div className="cx-hub__title">Gateway</div>
           <div className="cx-hub__sub">this computer</div>
         </div>
+        {gateway.config && (
+          <button
+            type="button"
+            className="cx-icon-btn cx-hub__gear"
+            aria-label="Gateway settings"
+            title="Gateway settings and configuration files"
+            onClick={() => select({ kind: 'gateway', id: 'gateway' })}
+          >
+            <Settings size={14} />
+          </button>
+        )}
       </div>
       <div className="cx-hub__status">
         <span className={`cx-led cx-led--${state === 'off' ? 'failed' : 'connected'}`} />

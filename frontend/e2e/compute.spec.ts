@@ -26,11 +26,12 @@ const gateway = {
   container_key: '/home/me/.config/computeMCP-gateway/container_key',
   setup_paths: [],
   environments: true,
+  limits: true,
   can_update: false,
   source: 'git+https://github.com/timhanel00-bot/computeMCP@7239f51',
 };
 
-type Scenario = 'new' | 'old' | 'slurm';
+type Scenario = 'new' | 'old' | 'slurm' | 'first' | 'nolimits';
 
 /** When the connected containers came up: 1 h 12 min before the page loads. */
 const since = () => new Date(Date.now() - 72 * 60_000).toISOString();
@@ -89,10 +90,14 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
     home: '',
     own_file: false,
     jobs: false,
+    cpus: null,
+    memory: null,
+    own: { cpus: null, memory: null, host_home: null, auto_connect: null, sandbox: null, build_location: null },
     offers: [],
     open: [],
     ...over,
   });
+  if (scenario === 'first') return { gateway: { ...gateway, targets: [] }, units: [], scopes, entries: [], jobs: [] };
   const units = [
     unit({
       id: 'hal',
@@ -174,7 +179,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
       { unit: 'hal', scope: 'dashboard', offered: true },
       { unit: 'rosi', scope: A, offered: true },
     ];
-    return { gateway: { ...gateway, environments: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries, jobs: [] };
+    return { gateway: { ...gateway, environments: false, limits: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries, jobs: [] };
   }
   const entries = [
     { unit: 'hal', scope: 'dashboard', offered: true },
@@ -206,7 +211,8 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
       job('job-t7', 'private', 'submission_unknown', { task: 't7', task_name: 'deploy', request: {} }),
     ];
   }
-  return { gateway, units, scopes, entries, jobs };
+  if (scenario === 'nolimits') Object.assign(units.find((u) => u.id === 'rosi')!, { second_factor: false, login: 'connected', route: 'failed', error: 'apptainer not found.' });
+  return { gateway: scenario === 'nolimits' ? { ...gateway, limits: false, can_update: true } : gateway, units, scopes, entries, jobs };
 }
 
 function job(id: string, kind: 'shared' | 'private', state: string, over: Record<string, unknown>) {
@@ -331,6 +337,7 @@ async function serve(page: Page, projectA: string, scenario: Scenario = 'new') {
     Object.assign(topology.jobs.find((j) => j.id === id)!, { state: 'stopping' });
     return route.fulfill({ status: 204 });
   });
+  await serveFiles(page, sent);
   await page.route('**/api/bridges', (route) => route.fulfill({ json: topology.units }));
   await page.route('**/api/bridges/*/scopes', (route) =>
     route.fulfill({
@@ -344,6 +351,92 @@ async function serve(page: Page, projectA: string, scenario: Scenario = 'new') {
   return sent;
 }
 
+const HAL_FILE = `# HAL: the GPU box in the lab
+[targets.hal]
+ssh_targets = ["hal"]
+
+[targets.hal.bundle]
+source = "computemcp-container"
+provision-env = []
+
+[targets.hal.container]
+runtime = "docker"
+image = "ubuntu:24.04"
+gpus = ["nvidia"]
+storage-root = "$HOME/computemcp"
+
+[targets.hal.environments.rocm]
+image = "rocm/dev-ubuntu-24.04:7.2.4-complete"
+gpus = ["amd"]
+idle_stop = 86400
+`;
+
+const CONFIG_FILE = `# computeMCP gateway configuration.
+include = [
+    "systems/hal.toml",
+    "systems/rosi.toml",
+]
+
+[server]
+listen = "127.0.0.1"
+port = 2222
+
+[sessions]
+
+[clients.admin]
+token_hash = "<hidden 5f0c19ab>"
+targets = ["*"]
+`;
+
+/** The gateway's files as the backend serves them: a check refuses `cores`, a save keeps the text. */
+async function serveFiles(page: Page, sent: { url: string; body: unknown }[]) {
+  const dir = '/home/me/.config/computeMCP-gateway';
+  const texts: Record<string, string> = { 'config.toml': CONFIG_FILE, 'systems/hal.toml': HAL_FILE };
+  const config = {
+    directory: dir,
+    files: [
+      { name: 'config.toml', path: `${dir}/config.toml`, reason: '', targets: [] },
+      { name: 'systems/hal.toml', path: `${dir}/systems/hal.toml`, reason: '', targets: ['hal'] },
+      { name: '/etc/computemcp/rosi.toml', path: '/etc/computemcp/rosi.toml', reason: `It is outside ${dir}. Edit it where it is.`, targets: ['rosi'] },
+    ],
+    sessions: { max_per_client: 16, idle_timeout: 3600 },
+    sessions_file: '',
+    restart: [] as string[],
+    can_restart: true,
+  };
+  const file = (name: string) => ({
+    name,
+    path: `${dir}/${name}`,
+    text: texts[name],
+    hash: `${name}:${texts[name].length}`,
+    clients: name === 'config.toml' ? 3 : 0,
+    hidden: name === 'config.toml' ? 1 : 0,
+  });
+  await page.route('**/api/compute/config', (route) => route.fulfill({ json: config }));
+  await page.route('**/api/compute/config/sessions', (route) => {
+    config.sessions = route.request().postDataJSON();
+    config.restart = ['sessions.max_per_client'];
+    return route.fulfill({ json: config });
+  });
+  await page.route('**/api/compute/config/file*', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: file(new URL(route.request().url()).searchParams.get('name')!) });
+    const body = route.request().postDataJSON() as { name: string; text: string; hash: string };
+    if (body.hash !== file(body.name).hash)
+      return route.fulfill({ status: 409, json: { detail: { message: `${body.name} was changed since you opened it.`, changed: true } } });
+    sent.push({ url: new URL(route.request().url()).pathname, body });
+    texts[body.name] = body.text;
+    return route.fulfill({ json: { saved: true, problems: [], restart: [], reconnect: ['hal', 'hal.rocm'], commands: [], note: '', file: file(body.name) } });
+  });
+  await page.route('**/api/compute/config/check', (route) => {
+    const body = route.request().postDataJSON() as { text: string };
+    const line = body.text.split('\n').findIndex((l) => l.startsWith('cores')) + 1;
+    const problems = line ? [{ message: '[targets.hal.container] has unknown key(s): cores', line }] : [];
+    const commands = body.text.includes('module load') ? ['provision-env of hal runs on hal: module load cuda'] : [];
+    return route.fulfill({ json: { saved: false, problems, restart: [], reconnect: ['hal'], commands, note: '', file: null } });
+  });
+  return texts;
+}
+
 async function openMap(page: Page, request: import('@playwright/test').APIRequestContext, scenario: Scenario) {
   const projectA = (await (await request.get('/api/projects')).json())[0].id as string;
   await page.setViewportSize({ width: 1680, height: 1050 });
@@ -351,7 +444,7 @@ async function openMap(page: Page, request: import('@playwright/test').APIReques
   const sent = await serve(page, projectA, scenario);
   await page.goto('/');
   await page.getByRole('button', { name: 'Compute', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Machine HAL' })).toBeVisible();
+  await expect(page.getByRole('button', { name: scenario === 'first' ? 'Add a machine' : 'Machine HAL' })).toBeVisible();
   await page.waitForTimeout(1200); // cables draw in
   return sent;
 }
@@ -383,12 +476,13 @@ test('an image dragged onto a machine becomes an environment', async ({ page, re
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toEqual({
     url: '/api/bridges/hal/environments',
-    body: { name: 'cuda2', image: 'nvidia/cuda:13.5.1-devel-ubuntu24.04', gpus: ['nvidia'], idle_stop: 0, offer: 'like_machine' },
+    body: { name: 'cuda2', image: 'nvidia/cuda:13.5.1-devel-ubuntu24.04', gpus: ['nvidia'], idle_stop: 0, offer: 'like_machine', cpus: 0, memory: '0' },
   });
 
+  await page.waitForTimeout(800); // the rack closes its form, the map makes room for the sheet
   // An image on "+ machine": the machine form, its GPU vendors as checkboxes with what each does.
   const from = (await page.getByLabel('Image CUDA').boundingBox())!;
-  const to = (await page.getByRole('button', { name: 'machine', exact: true }).boundingBox())!;
+  const to = (await page.getByRole('button', { name: 'Add a machine' }).boundingBox())!;
   await page.mouse.move(from.x + 20, from.y + 20);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
@@ -549,7 +643,7 @@ test('a Slurm cluster is set up, previewed and its jobs steered from the map', a
   await page.waitForTimeout(500);
   if (shot('slurm-first')) await page.screenshot({ path: shot('slurm-first') });
 
-  await page.getByRole('button', { name: 'machine', exact: true }).click();
+  await page.getByRole('button', { name: 'Add a machine' }).click();
   await sheet.getByRole('checkbox', { name: /Slurm cluster/ }).check();
   await expect(sheet.getByLabel('Partition')).toBeVisible();
   await sheet.getByLabel('Partition').scrollIntoViewIfNeeded();
@@ -559,4 +653,104 @@ test('a Slurm cluster is set up, previewed and its jobs steered from the map', a
   await page.getByRole('button', { name: 'Machine Rosi cluster' }).click();
   await page.waitForTimeout(700);
   if (shot('slurm-dark')) await page.screenshot({ path: shot('slurm-dark') });
+});
+
+test('a file is edited in place, and an environment gets limits', async ({ page, request }) => {
+  const sent = await openMap(page, request, 'new');
+  const sheet = page.getByRole('complementary', { name: 'details' });
+
+  // Limits of a new environment: one step of the ladder, and one typed value.
+  await page.getByRole('button', { name: /environment drop an image/ }).first().click();
+  await expect(page.getByRole('radio', { name: 'CPU cores: no limit' })).toBeChecked();
+  await page.getByLabel('Environment name').fill('tests');
+  await page.getByRole('radio', { name: 'CPU cores: 16' }).click();
+  await page.getByLabel('Memory, exact value').click();
+  await page.getByLabel('Memory, exact value').fill('96');
+  await page.getByRole('button', { name: 'Advanced' }).click();
+  await page.getByLabel('Home folder on the host').fill('/data/me/home');
+  await page.waitForTimeout(700);
+  if (shot('limits-form')) await page.screenshot({ path: shot('limits-form') });
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0].body).toMatchObject({ name: 'tests', cpus: 16, memory: '96G', host_home: '/data/me/home' });
+
+  // The unit sheet names computeMCP's default; the machine's file opens at its table.
+  await page.getByRole('button', { name: 'Settings of HAL' }).click();
+  await expect(sheet).toContainText("1 core, 20 GB: computeMCP's default");
+  await sheet.getByText('Default container').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  if (shot('limits-machine')) await page.screenshot({ path: shot('limits-machine') });
+  await sheet.getByRole('button', { name: 'Edit file' }).click();
+  const editor = page.getByRole('dialog', { name: 'Configuration files' });
+  const text = editor.getByLabel('Text of the file');
+  await expect(text).toHaveValue(HAL_FILE);
+
+  // A key computeMCP does not know: the line is marked, nothing is saved.
+  await text.fill(HAL_FILE.replace('runtime = "docker"', 'runtime = "docker"\ncores = 16'));
+  await text.press('Control+s');
+  await expect(editor.getByRole('alert')).toContainText('Line 11');
+  await page.waitForTimeout(400);
+  if (shot('file-error')) await page.screenshot({ path: shot('file-error') });
+
+  // The right one, with a command that runs on the machine: named in the review, then saved.
+  await text.fill(HAL_FILE.replace('runtime = "docker"', 'runtime = "docker"\ncpus = 16').replace('provision-env = []', 'provision-env = ["module load cuda"]'));
+  await text.press('Control+s');
+  await expect(editor).toContainText('runs commands on your machines');
+  await expect(editor.getByRole('table', { name: 'Changed lines' })).toContainText('cpus = 16');
+  await page.waitForTimeout(300);
+  if (shot('file-review')) await page.screenshot({ path: shot('file-review') });
+  await page.keyboard.press('Control+s');
+  await expect(editor).toContainText('Saved, and the gateway loaded it');
+  expect(sent.find((x) => x.url === '/api/compute/config/file')!.body).toMatchObject({ name: 'systems/hal.toml' });
+
+  // config.toml: what is kept out of the text is said.
+  await editor.getByRole('button', { name: 'config.toml' }).click();
+  await expect(editor).toContainText("3 clients of the dashboard's tasks are left out here");
+  await page.waitForTimeout(400);
+  if (shot('file-config')) await page.screenshot({ path: shot('file-config') });
+  await editor.getByRole('button', { name: 'Close the editor' }).click();
+
+  await page.getByRole('button', { name: 'Gateway settings' }).click();
+  await sheet.getByRole('button', { name: '64', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(sheet).toContainText('only after a restart');
+  await page.waitForTimeout(500);
+  if (shot('gateway')) await page.screenshot({ path: shot('gateway') });
+});
+
+// More pictures than checks: only when screenshots are asked for.
+test('limits and files in the dark, on an older gateway, and the first machine', async ({ page, request }) => {
+  test.skip(!process.env.E2E_SHOTS, 'screenshots only');
+  await openMap(page, request, 'nolimits');
+  await page.getByRole('button', { name: /environment drop an image/ }).first().click();
+  await expect(page.getByText('CPUs and memory cannot be set yet').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Environment ROCm 7' }).click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: shot('limits-old') });
+  await page.getByRole('button', { name: 'Environment Rosi cluster' }).click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: shot('apptainer-hint') });
+  await page.getByRole('button', { name: 'Open setup lines' }).click();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: shot('apptainer-setup') });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+  await openMap(page, request, 'first');
+  await page.screenshot({ path: shot('first') });
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+  await openMap(page, request, 'new');
+  await page.getByRole('button', { name: 'toggle theme' }).click();
+  await page.getByRole('button', { name: 'Environment ROCm 7' }).click();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: shot('limits-dark') });
+  await page.getByRole('button', { name: 'Edit file' }).first().click();
+  await page.getByLabel('Text of the file').press('End');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: shot('file-dark') });
+  await page.getByRole('button', { name: 'Close the editor' }).click();
+  await page.getByRole('button', { name: 'Add a machine' }).click();
+  await page.getByText('CPU cores').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: shot('limits-add-dark') });
 });
