@@ -1,4 +1,6 @@
-"""Bridge API (PLAN.md 7.2 and 8) and the state poller that publishes ``bridge.state``."""
+"""Bridge API (PLAN.md 7.2 and 8), the state poller that publishes ``bridge.state``, and the
+requests of agents holding ``bridges.spawn`` (``requests.py``, event ``bridges.requests``
+``{project, id}``)."""
 
 from __future__ import annotations
 
@@ -10,12 +12,18 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from agent_dashboard.bridge import mounts, relay
+from agent_dashboard.bridge import (
+    mounts,
+    operations,  # noqa: F401 - registers the control operations
+    relay,
+)
 from agent_dashboard.bridge.models import (
     AgentBridge,
     AllocationRequest,
     Bridge,
+    BridgeApproval,
     BridgeName,
+    BridgeRequest,
     BridgeTargets,
     ComputeTopology,
     ConnectRequest,
@@ -38,6 +46,7 @@ from agent_dashboard.bridge.models import (
     StopRequest,
     UpdateRequest,
 )
+from agent_dashboard.bridge.requests import BridgeRequests, RequestConflict
 from agent_dashboard.bridge.service import POLL_S, BridgeService
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.runtime.terok.vault import TerminalUnavailable, open_command_terminal
@@ -54,6 +63,7 @@ def bridge(services: Services) -> BridgeService:
 
 def register(services: Services) -> None:
     service = BridgeService(services)
+    service.requests = BridgeRequests(services, service)
     services.provide("bridge", service)
 
     async def on_started(agent: AgentNode) -> None:
@@ -103,6 +113,13 @@ def register(services: Services) -> None:
     for kind in ("node.created", "node.updated", "node.deleted"):
         services.bus.subscribe(kind, on_node)
     service.registry.migrate(services.graph.load(), services.projects.names())
+
+
+async def startup(services: Services) -> None:
+    try:
+        bridge(services).requests.resume()
+    except Exception:  # never block the app's startup over housekeeping
+        log.exception("bridge requests startup failed")
 
 
 async def poll_bridges(services: Services) -> None:
@@ -342,3 +359,42 @@ async def close_bridge(agent_id: str, target: str, services: ServicesDep) -> Age
     """Close a bridge for this agent: end its sessions and private jobs there and have the
     gateway refuse its token. The target's route stays for other agents."""
     return await bridge(services).close(agent_id, target)
+
+
+# ---------------------------------------------------------------------- requests of agents
+
+
+def _requests(services: Services) -> BridgeRequests:
+    return bridge(services).requests
+
+
+@router.get("/api/bridge/requests", response_model=list[BridgeRequest])
+async def list_bridge_requests(
+    services: ServicesDep, project: str | None = None, limit: int = 200
+) -> list[BridgeRequest]:
+    """Requests of agents to open, create or delete bridges, newest first; one project's when
+    ``project`` is given."""
+    if project:
+        project = services.projects.resolve(project)
+    return await _requests(services).list(project, limit)
+
+
+@router.post("/api/bridge/requests/{request_id}/approve", response_model=BridgeRequest)
+async def approve_bridge_request(
+    request_id: str, body: BridgeApproval, services: ServicesDep
+) -> BridgeRequest:
+    """The user's approval, the second factor: the host checks again and does exactly what the
+    request says, or marks it stale. ``factor`` goes once to the gateway's login and is never
+    stored. Answers 409 when the request is no longer pending."""
+    try:
+        return await _requests(services).approve(request_id, body.factor)
+    except RequestConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/api/bridge/requests/{request_id}/reject", response_model=BridgeRequest)
+async def reject_bridge_request(request_id: str, services: ServicesDep) -> BridgeRequest:
+    try:
+        return await _requests(services).reject(request_id)
+    except RequestConflict as exc:
+        raise HTTPException(409, str(exc)) from None

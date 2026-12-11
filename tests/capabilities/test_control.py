@@ -80,7 +80,9 @@ def test_every_operation_has_a_case():
     # The repos.* and bundles.* operations need a repo and a mirror; tests/repos covers them.
     repos = {op for op in OPERATIONS if op.startswith(("repos.", "bundles."))}
     # tasks.restart and bridges.close are role-gated (no capability); test_roles covers them.
-    repos |= {"tasks.restart", "bridges.close"}
+    repos |= {"tasks.restart"}
+    # The other bridges.* operations need a gateway; tests/bridge/test_requests covers them.
+    repos |= {op for op in OPERATIONS if op.startswith("bridges.")}
     # The board.* operations need task items; tests/board covers them.
     repos |= {op for op in OPERATIONS if op.startswith("board.")}
     assert set(VALID_CALLS) == set(OPERATIONS) - {"control.list"} - repos

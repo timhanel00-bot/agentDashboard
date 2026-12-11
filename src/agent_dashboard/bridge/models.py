@@ -682,3 +682,62 @@ class SharedJobResult(DomainModel):
 
 
 ComputeTopology.model_rebuild()
+
+
+# ---------------------------------------------------------------------- requests of agents
+
+BridgeRequestAction = Literal["open", "create", "delete"]
+# ``approved``: taken by the user's approval and being carried out; ``stale``: the world changed
+# between the request and the approval, so nothing was done.
+BridgeRequestState = Literal["pending", "approved", "done", "failed", "rejected", "stale"]
+
+
+class EnvironmentSpec(DomainModel):
+    """What a request for a new environment asks for: the checked fields of ``NewEnvironment``
+    and nothing else (no host, no SSH option, no free text that reaches a command)."""
+
+    name: str
+    image: str | None = None
+    gpus: list[GpuKind] | None = None
+    idle_stop: int = 0
+
+
+class BridgeRequest(DomainModel):
+    """An agent's request to open, create or delete a bridge; carried out only after the user
+    approved exactly this (PLAN.md 7.2)."""
+
+    id: str
+    project: str
+    # The agent that asked (holds ``bridges.spawn``) and the one the bridge is for.
+    requested_by: str
+    for_agent: str
+    action: BridgeRequestAction
+    # The unit opened, made (``<machine>.<env>``) or removed, and its machine.
+    target: str
+    target_name: str = ""
+    machine: str
+    machine_name: str = ""
+    # create: the new environment.
+    environment: EnvironmentSpec | None = None
+    # delete: the tasks that had the unit open when asked. More of them at approval: stale.
+    closes: list[str] = Field(default_factory=list)
+    # A unit that runs in Slurm jobs: the private jobs a task may submit there (the machine's
+    # limit when asked; another one at approval: stale). Null on the login host.
+    slurm_jobs: int | None = None
+    # The agent's own words, clipped.
+    reason: str = ""
+    state: BridgeRequestState = "pending"
+    created_at: str
+    decided_at: str | None = None
+    # What was done (done), or why not (failed, stale, rejected).
+    result: str = ""
+    error: str | None = None
+    attention: str | None = None
+    # Pending open and create requests: connecting needs the user's second factor now.
+    needs_factor: bool = False
+
+
+class BridgeApproval(DomainModel):
+    """The user's approval; ``factor`` goes once to the gateway's login and is never stored."""
+
+    factor: str | None = Field(default=None, min_length=1, max_length=256)

@@ -34,7 +34,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
@@ -89,6 +89,7 @@ from agent_dashboard.bridge.registry import (
     node_scope,
     project_scope,
 )
+from agent_dashboard.capabilities.registry import effective_capabilities
 from agent_dashboard.domain.graph import LIVE_STATES, AgentNode
 from agent_dashboard.domain.projects import Project
 from agent_dashboard.events import now_iso
@@ -96,6 +97,9 @@ from agent_dashboard.graph.core import GraphState
 from agent_dashboard.runtime.base import RuntimeFailure
 from agent_dashboard.runtime.registry import UnknownRuntime
 from agent_dashboard.services import Services
+
+if TYPE_CHECKING:
+    from agent_dashboard.bridge.requests import BridgeRequests
 
 log = logging.getLogger(__name__)
 
@@ -122,6 +126,36 @@ ENDED_SHOWN_S = 1800.0
 LIKE_MACHINE = "like_machine"
 # computeMCP's rule for target names, which environments (``<machine>.<env>``) are as well.
 TARGET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+SPAWN_CAPABILITY = "bridges.spawn"
+SPAWN_INSTRUCTIONS = """
+
+### Asking the host for bridges (`bridges.spawn`)
+
+You may ask the host to open bridges for yourself and the agents in your scope, and to add or
+remove environments. Every request waits for the user, who sees exactly what would happen and
+approves or rejects it: nothing happens before that.
+
+- `anet ctl bridges.list` shows what you may ask for: the bridges offered to you and to the
+  agents in your scope (open or not), the machines you may ask an environment on, and your
+  pending requests.
+- `anet ctl bridges.open '{"agent": "<name>", "target": "<bridge id>", "reason": "..."}'` asks to
+  open a bridge that is offered to that agent. Only the user offers bridges; you cannot ask for
+  one that is not offered.
+- `anet ctl bridges.create '{"machine": "<id>", "name": "...", "image": "...", "for_agent":
+  "<name>", "reason": "..."}'` (optional `gpus`, `idle_stop`) asks for a new environment on a
+  machine whose bridges that agent is offered. Approved, it is offered to that agent only and
+  opened for it. Not on a Slurm cluster: there only the user adds environments.
+- `anet ctl bridges.delete '{"target": "<machine.env>", "reason": "..."}'` asks to remove an
+  environment that an approved request made.
+- `anet ctl bridges.close '{"agent": "<name>", "target": "<bridge id>"}'` closes a bridge at
+  once, without approval.
+
+Ask for the smallest thing that does the job: open an offered bridge before asking for a new
+environment, one agent and one bridge at a time. The reason is shown to the user in your words:
+say which work needs it, on which machine and for how long. After asking, do not raise a blocker
+and do not ask again; a `[bridges]` message brings the outcome. A rejected request is not asked
+again without new facts. Close bridges when the work is done, and ask to remove environments
+that were made for work that is over."""
 UPDATE_CONFIRM = (
     "This installs the computeMCP the dashboard is tested with and restarts the gateway. Every "
     "open bridge closes, and the containers it runs on Docker and Apptainer hosts stop; their "
@@ -200,6 +234,8 @@ class BridgeService:
         self._routes: dict[str, dict[str, Any]] = {}
         self._routes_at = 0.0
         self._target_locks: dict[str, asyncio.Lock] = {}
+        # Requests of agents holding bridges.spawn (set by the feature).
+        self.requests: BridgeRequests
 
     # ------------------------------------------------------------------ targets
 
@@ -1897,13 +1933,16 @@ class BridgeService:
         ]
 
     async def instructions(self, agent: AgentNode) -> str | None:
-        """What an agent must know about the bridges it sees but may not be able to use."""
-        if agent.runtime != "terok":
+        """What an agent must know about the bridges it sees but may not be able to use, and
+        for holders of ``bridges.spawn`` how to ask the host for them."""
+        spawn = SPAWN_CAPABILITY in effective_capabilities(agent)
+        if agent.runtime != "terok" and not spawn:
             return None
         _, configs = await self._target_info()
         names = self.registry.names()
         lines, shared = [], False
-        for b in self.offers().to_agent(agent.id):
+        offered = self.offers().to_agent(agent.id) if agent.runtime == "terok" else []
+        for b in offered:
             if b not in configs:
                 continue
             cfg = configs[b]
@@ -1914,22 +1953,31 @@ class BridgeService:
                 details.append(f"an environment on the machine {machine}")
                 shared = True
             lines.append(line + (f" ({', '.join(details)})" if details else ""))
-        if not lines:
+        if not lines and not spawn:
             return None
-        text = (
-            "## Compute bridges\n\nThese MCP servers run commands on other machines:\n\n"
-            + "\n".join(lines)
-            + "\n\nOnly the user opens a bridge, for each task, and may close it at any time. "
-            "While it is closed every call to its server fails: do not retry and do not look for "
-            "a way around it. If you need it, ask the user to open it (`anet blocker`); it then "
-            "works at once, without a restart."
-        )
+        text = "## Compute bridges"
+        if lines:
+            ask = (
+                "ask the host for it with `bridges.open` (below)"
+                if spawn
+                else "ask the user to open it (`anet blocker`)"
+            )
+            text += (
+                "\n\nThese MCP servers run commands on other machines:\n\n"
+                + "\n".join(lines)
+                + "\n\nOnly the user opens a bridge, for each task, and may close it at any time. "
+                "While it is closed every call to its server fails: do not retry and do not look "
+                f"for a way around it. If you need it, {ask}; it then works at once, without a "
+                "restart."
+            )
         if shared:
             text += (
                 "\n\nThe environments of one machine are separate containers on the same host: "
                 "they share its CPUs and GPUs with each other and with the machine's default "
                 "container. Keep that in mind for benchmarks and timings."
             )
+        if spawn:
+            text += SPAWN_INSTRUCTIONS
         return text
 
     # ------------------------------------------------------------------ project setup

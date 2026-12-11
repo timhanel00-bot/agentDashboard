@@ -205,6 +205,20 @@ class BridgeRegistry:
         with self.store.tx():
             self.store.execute("DELETE FROM bridge_names WHERE bridge=?", [bridge])
             self.store.execute("DELETE FROM bridge_offers WHERE bridge=?", [bridge])
+            self.store.execute("DELETE FROM bridge_made WHERE unit=?", [bridge])
+
+    def mark_made(self, unit: str, request: str, for_agent: str) -> None:
+        """``unit`` was made by an approved request for ``for_agent``: agents in reach of that
+        agent may ask to remove it again. Forgotten with the unit."""
+        self.store.execute(
+            "INSERT OR REPLACE INTO bridge_made(unit, request, for_agent) VALUES(?,?,?)",
+            [unit, request, for_agent],
+        )
+
+    def made_for(self, unit: str) -> str | None:
+        """The agent a request made ``unit`` for; None for a unit the user made."""
+        row = self.store.query_one("SELECT for_agent FROM bridge_made WHERE unit=?", [unit])
+        return row["for_agent"] if row else None
 
     def migrate(self, state: GraphState, projects: dict[str, str]) -> None:
         """Once: what was ticked for new agents becomes an offer of the dashboard or project,

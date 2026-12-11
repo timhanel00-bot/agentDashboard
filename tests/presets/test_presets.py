@@ -23,6 +23,7 @@ BUILTIN = {
     "reporter",
     "worker",
     "repo-controller",
+    "bridge-operator",
 }
 
 
@@ -60,6 +61,11 @@ def test_builtin_presets_match_the_plan(tmp_path):
     assert "task-board" in presets["reporter"].skills
     assert presets["reporter"].wake_interval_s > 0
     assert presets["repo-controller"].capabilities == ["repos.manage"]
+    # The only preset with bridges.spawn; the user decides on it at creation.
+    assert presets["bridge-operator"].capabilities == ["bridges.spawn", "network.read"]
+    assert [p for p in presets.values() if "bridges.spawn" in p.capabilities] == [
+        presets["bridge-operator"]
+    ]
     # CI fix reads CI and hands work to plain workers. It publishes only without a RepoController.
     assert presets["ci-fix"].capabilities == ["channels.manage", "repos.manage", "tasks.spawn"]
     assert presets["ci-fix"].spawns == ["worker"]
