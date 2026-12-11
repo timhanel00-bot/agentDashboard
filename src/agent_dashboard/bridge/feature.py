@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
+from agent_dashboard.bridge import mounts, relay
 from agent_dashboard.bridge.models import (
     AgentBridge,
     Bridge,
@@ -100,7 +101,18 @@ async def poll_bridges(services: Services) -> None:
             log.exception("bridge poll failed")
 
 
-background_tasks = [poll_bridges]
+async def connect_containers(services: Services) -> None:
+    """The gateway's socket for the containers, and the programs that use it."""
+    kit = bridge(services).kit
+    if mounts.kit_ready(kit):
+        try:
+            mounts.write_scripts(kit)
+        except OSError as exc:
+            log.warning("the client kit at %s: %s", kit, exc)
+    await relay.serve(kit / mounts.SOCKET)
+
+
+background_tasks = [poll_bridges, connect_containers]
 
 
 @router.get("/api/bridge/targets", response_model=BridgeTargets)

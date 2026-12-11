@@ -544,12 +544,16 @@ example gateway configs: `docs/compute-bridge.md`.
   gateway's connect once and stores it nowhere. A `blocker` attention item points to it until
   the route is up or the bridge is closed.
 - Sessions get one stdio MCP server per offered bridge (`compute-<target>`, command
-  `/opt/agentdash-compute/bin/computemcp-mcp`, env `COMPUTEMCP_GATEWAY` and
-  `COMPUTEMCP_TOKEN`): ACP sessions through `new_session(mcp_servers=...)`, Claude API
+  `/opt/agentdash-compute/bin/computemcp-mcp`, env `COMPUTEMCP_TOKEN`): ACP sessions through `new_session(mcp_servers=...)`, Claude API
   sessions through `--mcp-config`. `TerokRuntime.mcp_servers_of` is the seam; a gateway
   outage never fails a session start. A bridge offered after the session started needs one restart
   (`needs_restart`); the panel offers it. The instructions explain that closed bridges refuse calls
   and that only the user opens them.
+- **The way out of the container** is a Unix socket in the mounted kit (`bridge/relay.py`), which the
+  dashboard connects to the gateway's port; `bin/mcp-server.py` offers it to computeMCP as a port
+  on the container's own loopback. terok 0.9 writes the `localhost:<port>` Shield grant into the
+  container's policy, but never into its firewall rules (`localhost_ports` has no caller), so a direct
+  connection is always rejected. Found 2026-12-10, when an "Open" bridge failed inside a task.
 - **Project set-up (WP-E2, kept).** For a terok project the dashboard provisioned itself, the
   panel's button, or offering a bridge to the project after one confirmation, builds the client kit (`<state>/compute-kit`: wheelhouse with computeMCP and pip,
   plus the launcher, which makes an offline venv in the container at first use), adds its

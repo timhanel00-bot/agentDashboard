@@ -56,12 +56,9 @@ def gateway_port() -> int:
         return DEFAULT_PORT
 
 
-def container_url() -> str:
-    """The gateway as seen from inside a terok task (Shield's reserved host grant)."""
-    return os.environ.get(
-        "AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL",
-        f"http://host.containers.internal:{gateway_port()}",
-    )
+def container_url() -> str | None:
+    """Another way for terok tasks to the gateway than the socket in their client kit."""
+    return os.environ.get("AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL")
 
 
 @dataclass(frozen=True)
