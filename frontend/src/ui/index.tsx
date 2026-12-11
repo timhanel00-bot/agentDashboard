@@ -305,12 +305,15 @@ export function Drawer({
   children,
   fullscreen,
   actions,
+  closeLabel = 'Close',
 }: {
   title: ReactNode;
   onClose: () => void;
   children: ReactNode;
   fullscreen?: boolean;
   actions?: ReactNode;
+  /** Name and tooltip of the close button. */
+  closeLabel?: string;
 }) {
   useEscape(onClose);
   return (
@@ -319,7 +322,7 @@ export function Drawer({
         <h2 className="ad-drawer__title">{title}</h2>
         <Spacer />
         {actions}
-        <Button variant="ghost" icon aria-label="Close" onClick={onClose}>
+        <Button variant="ghost" icon aria-label={closeLabel} title={closeLabel} onClick={onClose}>
           ✕
         </Button>
       </div>

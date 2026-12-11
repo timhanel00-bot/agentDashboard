@@ -1,3 +1,4 @@
+import { Settings } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import { isAgent, type Schemas } from '../../api/types';
@@ -184,4 +185,12 @@ export function DashboardSettings() {
   );
 }
 
-registerView({ id: 'dashboard-settings', title: 'Dashboard settings', placement: 'drawer', order: 10, component: DashboardSettings });
+registerView({
+  id: 'dashboard-settings',
+  title: 'Dashboard settings',
+  placement: 'drawer',
+  zone: 'end',
+  icon: Settings,
+  order: 10,
+  component: DashboardSettings,
+});

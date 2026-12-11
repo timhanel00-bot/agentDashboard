@@ -4,6 +4,7 @@
  *
  *   registerInspectorTab({ id: 'chat', title: 'Chat', kinds: ['agent'], component: ChatTab });
  *   registerView({ id: 'messages', title: 'Messages', placement: 'drawer', component: Messages });
+ *   registerView({ id: 'tasks', title: 'Tasks', placement: 'fullscreen', zone: 'area', component: Board });
  *   registerCreateAgentSection({ id: 'bridge', title: 'Bridge', component: BridgeSection });
  *   registerNodeAction({ id: 'open-chat', label: 'Open chat', kinds: ['agent'], run: ... });
  *   registerPaletteSection({ id: 'presets', title: 'Presets', component: PresetPalette });
@@ -79,17 +80,30 @@ export const registerInspectorTab = (tab: InspectorTab) => inspectorTabs.registe
 
 // ---------------------------------------------------------------- views (drawer / full screen)
 
+/**
+ * Where a view belongs in the header (PLAN.md 11.18). `area`: a part of the dashboard beside the
+ * canvas, in the area switch; opening one closes the open tool. `tools` (default): a tool that
+ * shows an aspect of the dashboard; it opens over the current area and closing it returns there.
+ * `end`: about the whole dashboard, a button at the right end of the header (a tool otherwise).
+ */
+export type ViewZone = 'area' | 'tools' | 'end';
+
 export interface ViewDef {
   id: string;
   title: string;
   order?: number;
   placement: 'drawer' | 'fullscreen';
+  zone?: ViewZone;
   /** Show a button in the header nav (default true). Views opened only by actions set false. */
   nav?: boolean;
   /** Optional small component shown inside the header nav button, e.g. a count badge. */
   badge?: ComponentType;
+  /** An icon instead of the title on the header button (the title becomes its name and tooltip). */
+  icon?: ComponentType<{ size?: number }>;
   component: ComponentType<{ params: ViewParams; close: () => void }>;
 }
+
+export const zoneOf = (view: Pick<ViewDef, 'zone'> | undefined): ViewZone => view?.zone ?? 'tools';
 
 export const views = new Registry<ViewDef>();
 export const registerView = (view: ViewDef) => views.register(view);

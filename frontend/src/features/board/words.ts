@@ -55,7 +55,7 @@ export async function openAddAgent(task: TaskView, preset: Preset | null): Promi
 /** Leave the board for a project's canvas (the manual mode), optionally showing a node. */
 export async function showOnCanvas(project: string, node?: { id: string; parent?: string | null }): Promise<void> {
   const store = useDashboard.getState();
-  store.closeView();
+  store.openArea(null);
   await store.setProject(project);
   if (!node) return;
   const parent = node.parent ?? null;

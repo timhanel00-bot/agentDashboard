@@ -10,6 +10,7 @@ import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
 import { api, unwrap } from '../api/client';
 import { connectEvents, type ConnectionState, type EventConnection, type ServerEvent } from '../api/events';
+import { views, zoneOf } from './registry';
 import type {
   Channel,
   Edge,
@@ -24,6 +25,10 @@ import type {
 } from '../api/types';
 
 export type ViewParams = Record<string, string | undefined>;
+export interface OpenView {
+  id: string;
+  params: ViewParams;
+}
 export type Theme = 'light' | 'dark';
 
 export interface DashboardState {
@@ -48,7 +53,10 @@ export interface DashboardState {
   selectedId: string | null;
   /** A tab the inspector should switch to (set by focusSettings, consumed by the inspector). */
   inspectorTab: string | null;
-  view: { id: string; params: ViewParams } | null;
+  /** The open area (PLAN.md 11.18), e.g. the Tasks board; null: the canvas. */
+  area: OpenView | null;
+  /** The open tool view, shown over the area. */
+  view: OpenView | null;
   createAgent: { open: boolean; defaults: Record<string, unknown>; onCreated?: (node: GraphNode) => void };
   theme: Theme;
 
@@ -62,8 +70,13 @@ export interface DashboardState {
   select(id: string | null): void;
   /** Select a node and show its Settings tab (e.g. to choose a missing runtime option). */
   focusSettings(id: string): void;
+  /** Open a view where it belongs: an area replaces the area (and closes the tool), a tool opens
+   * over the area. */
   openView(id: string, params?: ViewParams): void;
+  /** Close the open tool (back to the area), else the area (back to the canvas). */
   closeView(): void;
+  /** Switch the area (null: the canvas); an open tool closes. */
+  openArea(id: string | null, params?: ViewParams): void;
   /** `onCreated` runs after the dialog created the agent (the Tasks board adds it to an item). */
   openCreateAgent(defaults?: Record<string, unknown>, onCreated?: (node: GraphNode) => void): void;
   closeCreateAgent(): void;
@@ -131,6 +144,7 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
   queues: {},
   selectedId: null,
   inspectorTab: null,
+  area: null,
   view: null,
   createAgent: { open: false, defaults: {} },
   theme: initialTheme(),
@@ -153,7 +167,11 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
     set({ projects, projectId });
   },
   async setProject(id) {
-    if (id === get().projectId) return;
+    // A project tab shows that project's canvas.
+    if (id === get().projectId) {
+      set({ area: null, view: null });
+      return;
+    }
     try {
       localStorage.setItem(PROJECT_KEY, id);
     } catch {
@@ -169,6 +187,7 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
       levels: {},
       foreign: {},
       selectedId: null,
+      area: null,
       view: null,
     });
     await get().loadNetwork();
@@ -204,10 +223,14 @@ export const useDashboard = create<DashboardState>()((set, get) => ({
     set({ selectedId: id, inspectorTab: 'settings' });
   },
   openView(id, params = {}) {
-    set({ view: { id, params } });
+    if (zoneOf(views.get(id)) === 'area') get().openArea(id, params);
+    else set({ view: { id, params } });
   },
   closeView() {
-    set({ view: null });
+    set((s) => (s.view ? { view: null } : { area: null }));
+  },
+  openArea(id, params = {}) {
+    set({ area: id === null ? null : { id, params }, view: null });
   },
   openCreateAgent(defaults = {}, onCreated) {
     set({ createAgent: { open: true, defaults, onCreated } });

@@ -30,6 +30,7 @@ registerView({
   id: 'tasks',
   title: 'Tasks',
   placement: 'fullscreen',
+  zone: 'area',
   order: 50,
   badge: TasksBadge,
   component: BoardView,

@@ -1,6 +1,7 @@
 /**
- * App shell. Regions: header (nav to registered views, connection, theme), palette (left),
- * canvas (centre), inspector (right), and the open view as a drawer or full screen.
+ * App shell. Regions: header (area switch, tools, connection, dashboard-wide buttons, theme),
+ * palette (left), canvas (centre), inspector (right), the open area over the canvas and the open
+ * tool view over that, each as a drawer or full screen.
  * Everything inside the regions comes from registries (registry.ts).
  */
 import { useEffect } from 'react';
@@ -9,42 +10,86 @@ import { clampSize, ResizeHandle, useElementWidth, useStoredSize } from '../ui/R
 import { CreateAgentDialog } from './CreateAgentDialog';
 import { Inspector } from './Inspector';
 import { ProjectTabs } from './ProjectTabs';
-import { canvases, paletteSections, useRegistry, views } from './registry';
+import { canvases, paletteSections, useRegistry, views, zoneOf, type ViewDef, type ViewZone } from './registry';
 import { startEvents, useDashboard } from './store';
 import { VaultIndicator } from './vault';
 import './shell.css';
 
-function Header() {
-  const allViews = useRegistry(views);
-  const connection = useDashboard((s) => s.connection);
-  const theme = useDashboard((s) => s.theme);
-  const setTheme = useDashboard((s) => s.setTheme);
+/** Where am I: the canvas or one of the areas (PLAN.md 11.18). Exactly one is active. */
+function AreaSwitch({ areas }: { areas: ViewDef[] }) {
+  const area = useDashboard((s) => s.area);
+  const openArea = useDashboard((s) => s.openArea);
+  const active = areas.some((v) => v.id === area?.id) ? area!.id : null;
+  const items: { id: string | null; title: string; badge?: ViewDef['badge'] }[] = [
+    { id: null, title: 'Canvas' },
+    ...areas.map((v) => ({ id: v.id, title: v.title, badge: v.badge })),
+  ];
+  return (
+    <nav className="ad-areas" aria-label="areas">
+      {items.map(({ id, title, badge: Badge }) => (
+        <button
+          key={id ?? 'canvas'}
+          type="button"
+          className="ad-areas__item"
+          aria-current={id === active ? 'page' : undefined}
+          onClick={() => openArea(id)}
+        >
+          {title}
+          {Badge && <Badge />}
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+/** A tool or end button: opens the view over the area, or closes it when it is open. */
+function ViewButton({ def }: { def: ViewDef }) {
   const view = useDashboard((s) => s.view);
   const openView = useDashboard((s) => s.openView);
   const closeView = useDashboard((s) => s.closeView);
+  const open = view?.id === def.id;
+  const Icon = def.icon;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className={open ? 'ad-shell__tool--open' : undefined}
+      icon={Boolean(Icon)}
+      aria-label={Icon ? def.title : undefined}
+      aria-pressed={open}
+      title={Icon ? def.title : undefined}
+      onClick={() => (open ? closeView() : openView(def.id))}
+    >
+      {Icon ? <Icon size={16} /> : def.title}
+      {def.badge && <def.badge />}
+    </Button>
+  );
+}
+
+function Header() {
+  const allViews = useRegistry(views).filter((v) => v.nav !== false);
+  const connection = useDashboard((s) => s.connection);
+  const theme = useDashboard((s) => s.theme);
+  const setTheme = useDashboard((s) => s.setTheme);
+  const inZone = (zone: ViewZone) => allViews.filter((v) => zoneOf(v) === zone);
   return (
     <header className="ad-shell__header">
       <strong className="ad-shell__title">agentDashboard</strong>
-      <nav className="ad-row">
-        {allViews
-          .filter((v) => v.nav !== false)
-          .map((v) => (
-            <Button
-              key={v.id}
-              size="sm"
-              variant={view?.id === v.id ? 'primary' : 'ghost'}
-              onClick={() => (view?.id === v.id ? closeView() : openView(v.id))}
-            >
-              {v.title}
-              {v.badge && <v.badge />}
-            </Button>
-          ))}
+      <AreaSwitch areas={inZone('area')} />
+      <span className="ad-shell__divider" aria-hidden />
+      <nav className="ad-row" aria-label="tools">
+        {inZone('tools').map((v) => (
+          <ViewButton key={v.id} def={v} />
+        ))}
       </nav>
       <div className="ad-spacer" />
       <VaultIndicator />
       <Badge tone={connection === 'open' ? 'success' : 'warning'} title="event stream">
         {connection === 'open' ? 'live' : connection}
       </Badge>
+      {inZone('end').map((v) => (
+        <ViewButton key={v.id} def={v} />
+      ))}
       <Button
         size="sm"
         variant="ghost"
@@ -77,6 +122,25 @@ function CanvasRegion() {
   return <Canvas />;
 }
 
+/** The open area over the canvas; its close button goes back to the canvas. */
+function OpenArea() {
+  const area = useDashboard((s) => s.area);
+  const openArea = useDashboard((s) => s.openArea);
+  const allViews = useRegistry(views);
+  const def = area && allViews.find((v) => v.id === area.id);
+  if (!area || !def) return null;
+  const Body = def.component;
+  const close = () => openArea(null);
+  return (
+    <Drawer title={def.title} onClose={close} closeLabel="Back to canvas" fullscreen={def.placement === 'fullscreen'}>
+      <ErrorBoundary label={`${def.title} view`} resetKey={area}>
+        <Body params={area.params} close={close} />
+      </ErrorBoundary>
+    </Drawer>
+  );
+}
+
+/** The open tool, over the area; closing it returns to the area. */
 function OpenView() {
   const view = useDashboard((s) => s.view);
   const closeView = useDashboard((s) => s.closeView);
@@ -150,6 +214,9 @@ export function Shell() {
           </ErrorBoundary>
         </aside>
       </div>
+      <ErrorBoundary label="area">
+        <OpenArea />
+      </ErrorBoundary>
       <ErrorBoundary label="view">
         <OpenView />
       </ErrorBoundary>
