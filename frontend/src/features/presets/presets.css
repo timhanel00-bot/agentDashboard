@@ -95,3 +95,37 @@
   white-space: nowrap;
   cursor: pointer;
 }
+
+/* The icons and colours a preset can have. */
+.pr-look {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pr-look__icon,
+.pr-look__colour {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.pr-look__colour {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.pr-look__icon[aria-pressed='true'],
+.pr-look__colour[aria-pressed='true'] {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}

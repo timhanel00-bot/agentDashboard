@@ -36,6 +36,11 @@ class InstantiateRequest(BaseModel):
     project: str | None = None
 
 
+class PresetOrder(BaseModel):
+    # The palette from top to bottom: preset ids, and ":blank" for the blank agent.
+    order: list[str] = Field(max_length=1000)
+
+
 class BootstrapResult(BaseModel):
     # The orchestrator that was created, or null when the network already had nodes.
     created: AgentNode | None
@@ -74,6 +79,17 @@ async def list_presets(services: ServicesDep) -> list[Preset]:
     return _presets(services).all()
 
 
+# Not below /api/presets: "order" could be the id of a preset.
+@router.get("/api/preset-order", response_model=PresetOrder)
+async def preset_order(services: ServicesDep) -> PresetOrder:
+    return PresetOrder(order=_presets(services).order())
+
+
+@router.put("/api/preset-order", response_model=PresetOrder)
+async def set_preset_order(body: PresetOrder, services: ServicesDep) -> PresetOrder:
+    return PresetOrder(order=_presets(services).set_order(body.order))
+
+
 @router.get("/api/presets/{preset_id}", response_model=Preset)
 async def get_preset(preset_id: str, services: ServicesDep) -> Preset:
     return _presets(services).get(preset_id)
@@ -87,7 +103,8 @@ async def create_preset(body: PresetWrite, services: ServicesDep) -> Preset:
 
 @router.put("/api/presets/{preset_id}", response_model=Preset)
 async def update_preset(preset_id: str, body: PresetWrite, services: ServicesDep) -> Preset:
-    """Replace a user preset. Agents made from it before stay as they are."""
+    """Replace a user preset, or save an own version of a built-in one. Agents made from it
+    before stay as they are."""
     return _presets(services).update(preset_id, body)
 
 

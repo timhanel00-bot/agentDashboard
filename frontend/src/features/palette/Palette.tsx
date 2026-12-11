@@ -3,7 +3,7 @@
  * "new group". Clicking an entry adds it beside the current scope's nodes instead.
  */
 import { BookmarkPlus, Bot, FolderPlus, GripVertical, Pencil, Plus } from 'lucide-react';
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { useDashboard, useServerEvent } from '../../app/store';
@@ -12,7 +12,7 @@ import { useCanvas } from '../canvas/canvasStore';
 import { presetColour, PresetIcon } from '../canvas/icons';
 import { childrenOf, freeSlot } from '../canvas/model';
 import { PresetDialog } from '../presets/PresetDialog';
-import { asksAtCreation, BLANK_MIME, instantiatePreset, openCreateFromPreset, PRESET_MIME, usePresets, type Preset } from './presets';
+import { asksAtCreation, BLANK, BLANK_MIME, instantiatePreset, openCreateFromPreset, PRESET_MIME, usePresets, type Preset } from './presets';
 import './palette.css';
 
 /** A free spot to the right of the scope's nodes, for click-to-add. */
@@ -29,7 +29,7 @@ function freeSpot(scope: string | null): { x: number; y: number } {
 export function startDrag(e: DragEvent, mime: string, value: string) {
   e.dataTransfer.setData(mime, value);
   e.dataTransfer.setData('text/plain', value);
-  e.dataTransfer.effectAllowed = 'copy';
+  e.dataTransfer.effectAllowed = 'copyMove'; // onto the canvas, or within the palette's order
 }
 
 /** One draggable entry; the Tasks board lists presets with the same look. */
@@ -71,7 +71,7 @@ export function PaletteItem({
 }
 
 export function AgentPalette() {
-  const { presets, available, loaded, load } = usePresets();
+  const { presets, order, available, loaded, load, move } = usePresets();
   const scope = useCanvas((s) => s.scope);
   const openCreateAgent = useDashboard((s) => s.openCreateAgent);
   const select = useDashboard((s) => s.select);
@@ -79,6 +79,9 @@ export function AgentPalette() {
   const [busy, setBusy] = useState<string | null>(null);
   /** The preset in the dialog; null: a new one, undefined: closed. */
   const [editing, setEditing] = useState<Preset | null>();
+  /** The entry being dragged, and the one it would land in front of (null: at the end). */
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [before, setBefore] = useState<string | null>();
 
   useEffect(() => {
     if (!loaded) void load();
@@ -127,46 +130,100 @@ export function AgentPalette() {
     }
   };
 
-  const presetItems = presets.map((p) => {
-    const item = (
+  const reorder = (id: string, target: string | null) => {
+    setError(null);
+    move(id, target).catch(setError);
+  };
+  const endDrag = () => {
+    setDragged(null);
+    setBefore(undefined);
+  };
+  /** Over the upper half of an entry: in front of it; over the lower half: behind it. */
+  const overEntry = (e: DragEvent, id: string) => {
+    if (!dragged) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const box = e.currentTarget.getBoundingClientRect();
+    setBefore(e.clientY < box.top + box.height / 2 ? id : (order[order.indexOf(id) + 1] ?? null));
+  };
+  /** Alt and an arrow key move the focused entry. */
+  const onKey = (e: KeyboardEvent, id: string) => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const at = order.indexOf(id);
+    if (e.key === 'ArrowUp' && at > 0) reorder(id, order[at - 1]!);
+    if (e.key === 'ArrowDown' && at < order.length - 1) reorder(id, order[at + 2] ?? null);
+  };
+
+  const presetItem = (p: Preset) => (
       <PaletteItem
-        key={p.id}
         title={p.name}
         description={p.description}
         colour={presetColour(p.colour)}
         icon={busy === p.id ? <Spinner /> : <PresetIcon name={p.icon} preset={p.id} logo={p.logo} />}
-        onDragStart={(e) => startDrag(e, PRESET_MIME, p.id)}
+        hint="Drag onto the canvas, or click to add. Drag up or down to change the order."
+        onDragStart={(e) => {
+          startDrag(e, PRESET_MIME, p.id);
+          setDragged(p.id);
+        }}
         onActivate={() => void add(p)}
       />
-    );
-    if (p.source !== 'user') return item;
-    return (
-      <div key={p.id} className="ad-palette__own">
-        {item}
-        <button type="button" className="ad-palette__edit" aria-label={`Edit preset ${p.name}`} title="Edit or delete this preset" onClick={() => setEditing(p)}>
-          <Pencil size={13} aria-hidden />
-        </button>
-      </div>
-    );
-  });
+  );
   const blank = (
     <PaletteItem
-      key="blank"
       title="Blank agent"
       description="Configure everything yourself"
       colour="var(--color-text-muted)"
       icon={<Bot size={16} strokeWidth={1.75} />}
-      onDragStart={(e) => startDrag(e, BLANK_MIME, 'blank')}
+      hint="Drag onto the canvas, or click to add. Drag up or down to change the order."
+      onDragStart={(e) => {
+        startDrag(e, BLANK_MIME, 'blank');
+        setDragged(BLANK);
+      }}
       onActivate={() => openCreateAgent({ parent: scope, position: freeSpot(scope) })}
     />
   );
-  // The general coding agent (Worker, lowest order) first, the blank agent second.
-  const entries = [...presetItems.slice(0, 1), blank, ...presetItems.slice(1)];
+  const byId = new Map(presets.map((p) => [p.id, p]));
+  const entries = order.map((id) => {
+    const preset = byId.get(id);
+    return (
+      <div
+        key={id}
+        role="listitem"
+        className={`ad-palette__entry${preset ? ' ad-palette__entry--preset' : ''}${dragged === id ? ' ad-palette__entry--dragged' : ''}`}
+        data-before={dragged && before === id ? '' : undefined}
+        onDragOver={(e) => overEntry(e, id)}
+        onKeyDown={(e) => onKey(e, id)}
+      >
+        {preset ? presetItem(preset) : blank}
+        {preset && (
+          <button type="button" className="ad-palette__edit" aria-label={`Edit preset ${preset.name}`} title="Edit this preset" onClick={() => setEditing(preset)}>
+            <Pencil size={13} aria-hidden />
+          </button>
+        )}
+      </div>
+    );
+  });
 
   return (
     <div className="ad-palette">
-      <div className="ad-palette__hint">Drag onto the canvas. Drop on an agent to group them.</div>
-      <div className="ad-palette__list" role="list" ref={listRef}>
+      <div className="ad-palette__hint">Drag onto the canvas, or up and down to sort. Drop on an agent to group them.</div>
+      <div
+        className="ad-palette__list"
+        role="list"
+        ref={listRef}
+        data-last={dragged && before === null ? '' : undefined}
+        onDragEnd={endDrag}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setBefore(undefined);
+        }}
+        onDrop={(e) => {
+          if (!dragged || before === undefined) return;
+          e.preventDefault();
+          reorder(dragged, before);
+          endDrag();
+        }}
+      >
         {entries}
       </div>
       {loaded && !available && (

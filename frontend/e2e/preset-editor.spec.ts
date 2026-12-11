@@ -38,7 +38,7 @@ test('a preset with a logo is added, used, changed and deleted', async ({ page, 
 
   const entry = page.getByRole('button', { name: /^Style checker / });
   await entry.scrollIntoViewIfNeeded();
-  await expect.poll(() => drawn('.ad-palette__own .ad-logo')).toBe(true);
+  await expect.poll(() => drawn('.ad-palette__entry .ad-logo')).toBe(true);
   await entry.click(); // a preset with options asks first
   await expect(dialog.getByRole('checkbox', { name: /^repos\.pr/ })).toBeChecked();
   await dialog.getByRole('button', { name: 'Create' }).click();
@@ -73,4 +73,49 @@ test('a preset with a logo is added, used, changed and deleted', async ({ page, 
   await expect(page.getByRole('button', { name: /^Linter / })).toHaveCount(0);
   const after = (await nodes()).find((n: { id: string }) => n.id === made.id);
   expect(after).toEqual(made);
+});
+
+test('presets are sorted by dragging, and a built-in one is changed and reset', async ({ page, request }) => {
+  const order = async () => (await (await request.get('/api/preset-order')).json()).order;
+  // By its name alone: descriptions name other presets.
+  const entry = (name: string) => page.locator('.ad-palette__item').filter({ has: page.getByText(name, { exact: true }) });
+  await page.goto('/');
+  const before = await order();
+  expect(before.slice(0, 2)).toEqual(['worker', ':blank']);
+
+  // Onto the upper half of the first entry. Shown while the mouse is down, kept after a reload.
+  const [from, to] = [await entry('Orchestrator').boundingBox(), await entry('Worker').boundingBox()];
+  await page.mouse.move(from!.x + 60, from!.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(to!.x + 60, to!.y + 20, { steps: 8 });
+  await page.mouse.move(to!.x + 60, to!.y + 6, { steps: 4 });
+  await expect(page.locator('.ad-palette__entry[data-before]')).toHaveCount(1);
+  if (shot('preset-sort')) await page.screenshot({ path: shot('preset-sort') });
+  await page.mouse.up();
+  const sorted = ['orchestrator', ...before.filter((id: string) => id !== 'orchestrator')];
+  await expect.poll(order).toEqual(sorted);
+  await page.reload();
+  await expect(page.locator('.ad-palette__item').first()).toContainText('Orchestrator');
+
+  // A drop on the canvas still makes an agent and leaves the order alone.
+  const agents = async () => (await (await request.get('/api/network')).json()).nodes.length;
+  const had = await agents();
+  await entry('Reviewer').dragTo(page.locator('.react-flow__pane'), { targetPosition: { x: 500, y: 420 } });
+  await expect.poll(agents).toBe(had + 1);
+  expect(await order()).toEqual(sorted);
+
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Edit preset Reviewer' }).click();
+  await dialog.getByLabel('Name', { exact: true }).fill('Strict reviewer');
+  await dialog.getByRole('button', { name: 'amber' }).click();
+  if (shot('preset-built-in')) await page.screenshot({ path: shot('preset-built-in') });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(entry('Strict reviewer')).toBeVisible();
+  expect(await order()).toEqual(sorted);
+
+  await page.getByRole('button', { name: 'Edit preset Strict reviewer' }).click();
+  await dialog.getByRole('button', { name: 'Reset to built-in' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Reset' }).click();
+  await expect(entry('Strict reviewer')).toHaveCount(0);
+  await expect(entry('Reviewer')).toBeVisible();
 });

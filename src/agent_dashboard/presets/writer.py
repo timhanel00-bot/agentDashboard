@@ -1,4 +1,4 @@
-"""Writing user presets (PLAN.md section 6.2). Built-in ones are never touched."""
+"""Writing user presets (PLAN.md section 6.2). The files of built-in ones are never touched."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import yaml
 from pydantic import Field, field_validator
 
-from agent_dashboard.presets.loader import PresetFile
+from agent_dashboard.presets.loader import ORDER_FILE, PresetFile
 from agent_dashboard.presets.logo import MAX_LOGO_BYTES, MEDIA_TYPES, LogoKind
 
 _CLI_FIELDS = ("agent_cli", "model", "effort")
@@ -64,6 +64,11 @@ def create(root: Path, preset_id: str, preset: PresetWrite, logo: tuple[LogoKind
     except BaseException:
         shutil.rmtree(staged, ignore_errors=True)
         raise
+
+
+def save_order(root: Path, order: list[str]) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    _replace(root / ORDER_FILE, yaml.safe_dump(order).encode())
 
 
 def update(directory: Path, preset: PresetWrite, logo: tuple[LogoKind, bytes] | None) -> None:

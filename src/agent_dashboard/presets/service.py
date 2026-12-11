@@ -70,9 +70,30 @@ class PresetService:
         return self._changed(preset_id)
 
     def update(self, preset_id: str, body: PresetWrite) -> Preset:
-        directory = self._user_directory(preset_id)
-        writer.update(directory, body, self._check(body))
+        """Change a user preset, or save the user's own version of a built-in one, which takes
+        its place until it is deleted."""
+        preset, logo = self.get(preset_id), self._check(body)
+        if preset.source == "user":
+            writer.update(self.library.directory(preset), body, logo)
+        else:
+            kept = logo_file(self.library.directory(preset))
+            if kept is not None and "logo" not in body.model_fields_set:
+                data = kept.read_bytes()
+                logo = logo_kind(data), data
+            writer.create(self.library.user_dir, preset_id, body, logo)
         return self._changed(preset_id)
+
+    def order(self) -> list[str]:
+        return self.library.order()
+
+    def set_order(self, order: list[str]) -> list[str]:
+        """Presets the list leaves out (made meanwhile) come last."""
+        known = set(self.library.order())
+        if len(set(order)) != len(order):
+            raise GraphError("the order names an entry twice")
+        writer.save_order(self.library.user_dir, [entry for entry in order if entry in known])
+        self.services.bus.publish("preset.ordered", {})
+        return self.library.order()
 
     def delete(self, preset_id: str) -> None:
         """Agents made from it keep everything: they hold their own copy of its values."""
@@ -92,7 +113,7 @@ class PresetService:
     def _user_directory(self, preset_id: str) -> Path:
         preset = self.get(preset_id)
         if preset.source != "user":
-            raise GraphError(f"{preset.name} is a built-in preset and cannot be changed")
+            raise GraphError(f"{preset.name} is a built-in preset and cannot be deleted")
         return self.library.directory(preset)
 
     def _check(self, body: PresetWrite) -> tuple[LogoKind, bytes] | None:

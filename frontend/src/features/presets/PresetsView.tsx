@@ -32,9 +32,9 @@ function PresetList() {
   return (
     <Stack gap={2}>
       <p className="pr-muted">
-        Drag a preset from the palette onto the canvas to create an agent. Your own presets live in{' '}
-        <code>~/.config/agentDashboard/presets/</code>; a folder there with the id of a built-in one
-        overrides it.
+        Drag a preset from the palette onto the canvas to create an agent, or up and down there to sort
+        them. Your own presets, and your versions of built-in ones, live in{' '}
+        <code>~/.config/agentDashboard/presets/</code>.
       </p>
       <Row>
         <Button size="sm" onClick={() => setEditing(null)}>
@@ -60,11 +60,9 @@ function PresetList() {
               )}
               {p.wake_interval_s > 0 && <Badge>wakes every {Math.round(p.wake_interval_s / 60)} min</Badge>}
               <span className="pr-spacer" />
-              {p.source === 'user' && (
-                <Button size="sm" variant="ghost" aria-label={`Edit preset ${p.name}`} onClick={() => setEditing(p)}>
-                  Edit
-                </Button>
-              )}
+              <Button size="sm" variant="ghost" aria-label={`Edit preset ${p.name}`} onClick={() => setEditing(p)}>
+                Edit
+              </Button>
               <Button size="sm" variant="ghost" onClick={() => setOpen(open === p.id ? null : p.id)}>
                 {open === p.id ? 'Hide instructions' : 'Instructions'}
               </Button>

@@ -32,6 +32,10 @@ from agent_dashboard.presets.logo import logo_file
 log = logging.getLogger(__name__)
 
 BUILTIN_PRESETS = PROJECT_ROOT / "presets"
+# The user's order of the palette, in the directory of the user presets. ``BLANK`` is the entry
+# for an agent without a preset; no preset can have that id.
+ORDER_FILE = "order.yml"
+BLANK = ":blank"
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
@@ -194,7 +198,27 @@ class PresetLibrary:
         for preset_id, preset in self._scan(self.user_dir, "user").items():
             preset.overrides_builtin = preset_id in presets
             presets[preset_id] = preset
-        return sorted(presets.values(), key=lambda p: (p.order, p.name))
+        place = {preset_id: n for n, preset_id in enumerate(self._saved_order())}
+        last = len(place)
+        return sorted(presets.values(), key=lambda p: (place.get(p.id, last), p.order, p.name))
+
+    def _saved_order(self) -> list[str]:
+        try:
+            saved = yaml.safe_load((self.user_dir / ORDER_FILE).read_text("utf-8"))
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            log.warning("the saved order of the presets is not used: %s", exc)
+            return []
+        return [str(entry) for entry in saved] if isinstance(saved, list) else []
+
+    def order(self) -> list[str]:
+        """The palette's entries from top to bottom. Presets the saved order does not name come
+        last; without a saved one the blank agent is second."""
+        ids, saved = [p.id for p in self.all()], self._saved_order()
+        before = saved[: saved.index(BLANK)] if BLANK in saved else ids[:1]
+        ids.insert(len([i for i in before if i in ids]), BLANK)
+        return ids
 
     def get(self, preset_id: str) -> Preset | None:
         return next((p for p in self.all() if p.id == preset_id), None)

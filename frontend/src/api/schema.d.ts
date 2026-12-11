@@ -1962,6 +1962,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/preset-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preset Order */
+        get: operations["preset_order_api_preset_order_get"];
+        /** Set Preset Order */
+        put: operations["set_preset_order_api_preset_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/presets": {
         parameters: {
             query?: never;
@@ -2014,7 +2032,8 @@ export interface paths {
         get: operations["get_preset_api_presets__preset_id__get"];
         /**
          * Update Preset
-         * @description Replace a user preset. Agents made from it before stay as they are.
+         * @description Replace a user preset, or save an own version of a built-in one. Agents made from it
+         *     before stay as they are.
          */
         put: operations["update_preset_api_presets__preset_id__put"];
         post?: never;
@@ -5683,6 +5702,11 @@ export interface components {
             wake_interval_s: number;
             /** Wake Prompt */
             wake_prompt: string;
+        };
+        /** PresetOrder */
+        PresetOrder: {
+            /** Order */
+            order: string[];
         };
         /**
          * PresetWrite
@@ -11280,6 +11304,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StackResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preset_order_api_preset_order_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetOrder"];
+                };
+            };
+        };
+    };
+    set_preset_order_api_preset_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresetOrder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresetOrder"];
                 };
             };
             /** @description Validation Error */

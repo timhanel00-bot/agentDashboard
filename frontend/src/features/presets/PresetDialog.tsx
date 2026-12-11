@@ -1,5 +1,5 @@
 /**
- * Add, change or delete a user preset (PLAN.md 6.2): the create dialog's fields, kept for every
+ * Add, change or delete a preset (PLAN.md 6.2), or save an own version of a built-in one: the create dialog's fields, kept for every
  * project instead of making one agent, plus a description and a logo.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -7,8 +7,8 @@ import { api, unwrap } from '../../api/client';
 import { ModelFields, RuntimeFields } from '../../app/CreateAgentDialog';
 import { createAgentSections, useRegistry, type AgentDraft } from '../../app/registry';
 import { Button, Checkbox, confirmAction, Dialog, ErrorText, Field, Row, Section, Select, Spacer, Stack, TextArea, TextInput } from '../../ui';
-import { PresetIcon } from '../canvas/icons';
-import { BASE_SKILLS, roleOf } from '../inspector/settings';
+import { COLOUR_NAMES, ICON_NAMES, presetColour, PresetIcon } from '../canvas/icons';
+import { BASE_SKILLS, RANKS, roleOf } from '../inspector/settings';
 import { usePresets } from '../palette/presets';
 import { useSkills, wireSkillEvents } from '../skills/api';
 import type { PresetInfo } from './api';
@@ -55,11 +55,11 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
   };
   const remove = async (own: PresetInfo) => {
     const ok = await confirmAction({
-      title: `Delete preset ${own.name}?`,
+      title: own.overrides_builtin ? `Reset ${own.name} to the built-in preset?` : `Delete preset ${own.name}?`,
       body: own.overrides_builtin
-        ? 'The built-in preset of the same id takes its place again. Agents made from it stay as they are.'
+        ? 'Your changes to this preset are lost. Agents made from it stay as they are.'
         : 'It leaves the palette of every project. Agents made from it stay as they are.',
-      confirmLabel: 'Delete',
+      confirmLabel: own.overrides_builtin ? 'Reset' : 'Delete',
       danger: true,
     });
     if (ok) await run(() => unwrap(api.DELETE('/api/presets/{preset_id}', at(own.id))));
@@ -71,9 +71,9 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
       onClose={onClose}
       footer={
         <>
-          {preset && (
+          {preset?.source === 'user' && (
             <Button variant="danger" onClick={() => void remove(preset)} disabled={busy}>
-              Delete preset
+              {preset.overrides_builtin ? 'Reset to built-in' : 'Delete preset'}
             </Button>
           )}
           <ErrorText error={error} />
@@ -89,19 +89,22 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
         <p className="pr-muted">
           Starting values for new agents, in the palette of every project.
           {preset && ' Agents made from it before do not change.'}
+          {preset?.source === 'builtin' &&
+            ' This is a built-in preset: saving keeps your own version of it, which later updates do not change. You can reset it at any time.'}
         </p>
         <Field label="Name">
           {(id) => <TextInput id={id} autoFocus maxLength={100} value={agent.name} onChange={(e) => update({ name: e.target.value })} />}
         </Field>
         <LogoField
           logo={draft.logo === undefined ? (preset?.logo ?? null) : draft.logo}
-          icon={preset?.icon}
+          icon={draft.icon}
           onChange={(logo) => {
             setError(null);
             change({ logo });
           }}
           onError={setError}
         />
+        <LookField icon={draft.icon} colour={draft.colour} onChange={change} />
         <Field label="Description" hint="Shown in the palette">
           {(id) => <TextArea id={id} rows={2} value={description} onChange={(e) => change({ description: e.target.value })} />}
         </Field>
@@ -125,6 +128,9 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
       ))}
       <Section title="Skills">
         <SkillPicker value={agent.skills ?? []} onChange={(skills) => update({ skills })} />
+      </Section>
+      <Section title="Timer and rank">
+        <TimerAndRank draft={draft} onChange={change} />
       </Section>
     </Dialog>
   );
@@ -172,6 +178,77 @@ function LogoField({
         </Row>
       )}
     </Field>
+  );
+}
+
+/** Colour, and the icon shown when there is no logo. */
+function LookField({ icon, colour, onChange }: Pick<PresetDraft, 'icon' | 'colour'> & { onChange: (patch: Partial<PresetDraft>) => void }) {
+  // A name written into the file by hand stays, although it is not offered.
+  const icons = ICON_NAMES.includes(icon) ? ICON_NAMES : [icon, ...ICON_NAMES];
+  const colours = COLOUR_NAMES.includes(colour) ? COLOUR_NAMES : [colour, ...COLOUR_NAMES];
+  return (
+    <>
+      <div className="pr-look" role="group" aria-label="Icon" style={{ color: presetColour(colour) }}>
+        {icons.map((name) => (
+          <button key={name} type="button" className="pr-look__icon" title={name} aria-label={name} aria-pressed={name === icon} onClick={() => onChange({ icon: name })}>
+            <PresetIcon name={name} />
+          </button>
+        ))}
+      </div>
+      <div className="pr-look" role="group" aria-label="Colour">
+        {colours.map((name) => (
+          <button
+            key={name}
+            type="button"
+            className="pr-look__colour"
+            title={name}
+            aria-label={name}
+            aria-pressed={name === colour}
+            style={{ background: presetColour(name) }}
+            onClick={() => onChange({ colour: name })}
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** The same settings as in an agent's "Wake timer" and "Role". */
+function TimerAndRank({ draft, onChange }: { draft: PresetDraft; onChange: (patch: Partial<PresetDraft>) => void }) {
+  return (
+    <Stack>
+      <Field label="Wake interval (seconds)" hint="0 turns the timer off. Wakes only while idle, never stacked.">
+        {(id) => (
+          <TextInput id={id} type="number" min={0} step={1} value={String(draft.wake_interval_s)} onChange={(e) => onChange({ wake_interval_s: Number(e.target.value) })} />
+        )}
+      </Field>
+      {draft.wake_interval_s > 0 && (
+        <Field label="Wake prompt">
+          {(id) => <TextArea id={id} rows={3} value={draft.wake_prompt} onChange={(e) => onChange({ wake_prompt: e.target.value })} />}
+        </Field>
+      )}
+      <Field label="Rank" hint="Its place in the chain of command.">
+        {(id) => (
+          <Select id={id} value={draft.rank ?? ''} onChange={(e) => onChange({ rank: (e.target.value || null) as PresetDraft['rank'] })} options={RANKS} />
+        )}
+      </Field>
+      <Checkbox
+        label="Limit which presets it may create"
+        checked={draft.spawns !== null}
+        onChange={(on) => onChange({ spawns: on ? ['worker'] : null })}
+      />
+      {draft.spawns !== null && (
+        <Field label="May create only these presets" hint="Preset ids, separated by commas.">
+          {(id) => (
+            <TextInput
+              id={id}
+              defaultValue={draft.spawns?.join(', ')}
+              onChange={(e) => onChange({ spawns: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
+            />
+          )}
+        </Field>
+      )}
+    </Stack>
   );
 }
 

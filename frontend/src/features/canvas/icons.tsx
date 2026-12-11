@@ -95,6 +95,15 @@ const ICONS: Record<string, LucideIcon> = {
   zap: Zap,
 };
 
+/** The icons to choose from; other names of the same icon are left out. */
+export const ICON_NAMES = Object.keys(ICONS).filter((name, i, all) => all.findIndex((n) => ICONS[n] === ICONS[name]) === i);
+
+/** The colours tokens.css has for presets. */
+export const COLOUR_NAMES = [
+  'slate', 'gray', 'violet', 'purple', 'indigo', 'blue', 'sky', 'cyan', 'teal', 'green', 'emerald', 'lime', 'yellow', 'amber',
+  'orange', 'red', 'rose', 'pink',
+];
+
 /** Default icons for the built-in presets when a preset does not name one. */
 const BY_PRESET: Record<string, LucideIcon> = {
   orchestrator: Network,

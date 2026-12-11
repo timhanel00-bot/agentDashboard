@@ -16,24 +16,58 @@ export type InstantiateRequest = Schemas['InstantiateRequest'];
 export const PRESET_MIME = 'application/x-agentdashboard-preset';
 /** Palette entry for an agent without preset; dropping it opens the create dialog. */
 export const BLANK_MIME = 'application/x-agentdashboard-blank';
+/** The blank agent in the order of the palette; every other entry is a preset id. */
+export const BLANK = ':blank';
 
 interface PresetState {
   presets: Preset[];
+  /** The palette from top to bottom: preset ids and `BLANK`. */
+  order: string[];
   available: boolean;
   loaded: boolean;
   load(): Promise<void>;
+  /** Put an entry before another one (null: last). */
+  move(id: string, before: string | null): Promise<void>;
 }
 
-export const usePresets = create<PresetState>()((set) => ({
+const defaultOrder = (presets: Preset[]) => [...presets.slice(0, 1).map((p) => p.id), BLANK, ...presets.slice(1).map((p) => p.id)];
+
+/** `order` with `id` in front of `before` (null: at the end). */
+export function moved(order: string[], id: string, before: string | null): string[] {
+  if (id === before || !order.includes(id)) return order;
+  const rest = order.filter((o) => o !== id);
+  const at = before === null ? -1 : rest.indexOf(before);
+  return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+export const usePresets = create<PresetState>()((set, get) => ({
   presets: [],
+  order: [BLANK],
   available: false,
   loaded: false,
   async load() {
     try {
-      const presets = await unwrap(api.GET('/api/presets'));
-      set({ presets: Array.isArray(presets) ? presets : [], available: true, loaded: true });
+      const [found, saved] = await Promise.all([
+        unwrap(api.GET('/api/presets')),
+        unwrap(api.GET('/api/preset-order')).catch(() => null), // the palette works without it
+      ]);
+      const presets = Array.isArray(found) ? found : [];
+      const ids = new Set([BLANK, ...presets.map((p) => p.id)]);
+      const order = (saved?.order ?? []).filter((id) => ids.has(id));
+      set({ presets, order: order.length === ids.size ? order : defaultOrder(presets), available: true, loaded: true });
     } catch {
-      set({ presets: [], available: false, loaded: true });
+      set({ presets: [], order: [BLANK], available: false, loaded: true });
+    }
+  },
+  async move(id, before) {
+    const order = moved(get().order, id, before);
+    if (order.join() === get().order.join()) return;
+    set({ order });
+    try {
+      await unwrap(api.PUT('/api/preset-order', { body: { order } }));
+    } catch (err) {
+      await get().load();
+      throw err;
     }
   },
 }));
