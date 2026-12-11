@@ -23,7 +23,7 @@ import secrets
 import shutil
 from collections.abc import Coroutine
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from agent_dashboard import safefs
 from agent_dashboard.domain.graph import AgentNode, GroupNode
@@ -52,6 +52,10 @@ log = logging.getLogger(__name__)
 MAX_BUNDLE_BYTES = 200 * 1000 * 1000
 MAX_COMMITS = 20
 AGENTS = "agents/"
+# Which rule an agent's repo operation goes by (``RepoService.find``): ``see`` the repos it sees,
+# ``forge`` what it reads or writes on the forge (``reaches``), ``local`` what changes what other
+# agents have in the dashboard (``manages``).
+RepoSide = Literal["see", "forge", "local"]
 BUNDLE_NAME = "repo.bundle"
 
 
@@ -708,21 +712,39 @@ class RepoService:
             return False
         return repo.level == agent.parent or repo.level in state.descendants(agent.parent)
 
-    def find(self, agent: AgentNode, name: str, manage: bool = False) -> Repo:
+    @staticmethod
+    def reaches(agent: AgentNode, repo: Repo) -> bool:
+        """``repos.manage`` reaches the forge side of every repo of the caller's project
+        (fetch, CI, pull requests; publishing with its own option), wherever the caller sits:
+        a task's lead sits in the task's group, below the project's repos."""
+        from agent_dashboard.capabilities.registry import effective_capabilities  # noqa: PLC0415
+
+        return repo.project_id == agent.project and "repos.manage" in effective_capabilities(agent)
+
+    @staticmethod
+    def forge_only(repo: Repo) -> str:
+        """The refusal for a holder of ``repos.manage`` that reaches the repo's forge only."""
+        return (
+            f"repo {repo.name} is not at your level or below: you can still read its CI and "
+            "pull requests, fetch it and publish to its forge; dropping and sharing need an "
+            "agent of that level"
+        )
+
+    def find(self, agent: AgentNode, name: str, side: RepoSide = "see") -> Repo:
         state = self.services.graph.load()
         for repo in self.list(agent.project):
-            if repo.name == name or repo.id == name:
-                if (
-                    self.manages(state, agent, repo)
-                    if manage
-                    else (self.visible(state, agent, repo) or self.manages(state, agent, repo))
-                ):
-                    return repo
-                if manage:
-                    raise PermissionError(
-                        f"repo {repo.name} is above your level; repos.manage covers the repos "
-                        "of your level and below"
-                    )
+            if repo.name != name and repo.id != name:
+                continue
+            if side == "forge" and self.reaches(agent, repo):
+                return repo
+            if side == "local" and self.manages(state, agent, repo):
+                return repo
+            if side == "see" and (
+                self.visible(state, agent, repo) or self.manages(state, agent, repo)
+            ):
+                return repo
+            if side == "local" and self.reaches(agent, repo):
+                raise PermissionError(self.forge_only(repo))
         raise NotFound(f"no repo {name!r} you can see; `anet repo list` shows yours")
 
     def slug(self, repo_id: str, agent: AgentNode) -> str:
@@ -933,6 +955,8 @@ class RepoService:
             )
         if agent.options.manager and self.visible(state, agent, repo):
             return None
+        if self.reaches(agent, repo):
+            return self.forge_only(repo)
         return (
             f"you may not hand repo {repo.name} over: a manager hands over the repos it sees, "
             "repos.manage covers the repos of your level and below"

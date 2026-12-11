@@ -55,10 +55,10 @@ CAPABILITIES: dict[str, str] = {
         "Note task items and their progress on the Tasks board for the agents in your scope."
     ),
     "repos.manage": (
-        "Read the repos of your level and below from their forge (fetch, CI results, pull and "
-        "merge requests, with the user's token), drop handed-in branches, and hand those repos "
-        "(and bundles made by repo commands) over to your level and below. Writes nothing on "
-        "the forge."
+        "Read every repo of your project from its forge (fetch, CI results, pull and merge "
+        "requests, with the user's token). For the repos of your level and below also drop "
+        "handed-in branches and hand them (and bundles made by repo commands) over to your "
+        "level and below. Writes nothing on the forge."
     ),
     "repos.publish": "Push branches to the forge; the user approves each push.",
     "repos.pr": "Open pull or merge requests and edit their title, text and target.",

@@ -354,7 +354,7 @@ instructions and the "holds more than the caller" comparison all use it.
 
 | Capability added in WP-R | Allows |
 |---|---|
-| `repos.manage` | for the repos of the caller's level and below: read from the forge (fetch, CI, pull and merge requests), drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Writes nothing on the forge. Not part of the manager role. |
+| `repos.manage` | read every repo of the caller's project from the forge (fetch, CI, pull and merge requests); for the repos of the caller's level and below drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Writes nothing on the forge. Not part of the manager role. |
 | `repos.publish`, `repos.pr`, `repos.comment`, `repos.approve`, `repos.automerge`, `repos.merge` | options of `repos.manage` (11.16) |
 
 | Capability added with agents' bridge requests (2026-12-11) | Allows |
@@ -1667,7 +1667,7 @@ the same agent overwrites it (a rebase is normal); another agent's ref is never 
 
 | Command | Needs | Does |
 |---|---|---|
-| `anet repo list` | nothing | repos visible to the caller: name, clone path, default branch, last fetch, agent branches |
+| `anet repo list` | nothing | repos visible to the caller (with `repos.manage` also those whose forge it reaches), whether it manages each or reaches its forge only: name, clone path, default branch, last fetch, agent branches |
 | `anet repo submit <repo> [<branch>]` | nothing | hands the branch in (above); prints the ref |
 | `anet repo fetch <repo>` | `repos.manage` | host fetches from the forge into the mirror |
 | `anet repo publish <repo> <branch> [--to <target>] [--force]` | `repos.publish` | asks the host to push a branch of the mirror to the forge; answers `published` or `waiting for the user` |
@@ -1684,8 +1684,15 @@ RepoController. It never publishes while it can reach one; a Reviewer connected 
 RepoController hands them over itself. Only without a RepoController does it publish what the
 Reviewer approved. It never creates more CI fix agents.
 
-**Capability `repos.manage`.** A plain capability, valid for repos at the caller's level and
-below. The manager role does not bring it: publishing leaves the machine, so it is given on
+**Capability `repos.manage`.** A plain capability with two reaches (2026-12-11, the user: "it
+should only be able to read and write the github/gitlab side"). The forge side covers every repo
+of the caller's project, wherever the caller sits (`RepoService.reaches`): `repos.fetch`,
+`repos.ci`, `repos.pr_show`, and with their own options `repos.publish` and the pull request
+requests, each still waiting for the user's approval. What changes what other agents have in the
+dashboard keeps the level rule, the repos of the caller's level and below
+(`RepoService.manages`): `repos.drop`, `repos.bundle`, `repos.share`/`unshare`. Before, all of it
+went by the level rule, which refused a task's lead (inside the task's group) the CI of a
+project-level repo. The manager role does not bring it: publishing leaves the machine, so it is given on
 purpose. The `repo-controller` preset holds it.
 
 **Publishing rules (enforced on the host, not by instructions).**
