@@ -20,6 +20,7 @@ import {
   roleText,
   runtimeLock,
   scopeOf,
+  toggleCapability,
   validate,
   type AgentDraft,
 } from './settings';
@@ -78,8 +79,7 @@ function AgentForm({ node }: { node: AgentNode }) {
     }
   };
 
-  const toggleCap = (cap: string, on: boolean) =>
-    update({ capabilities: on ? [...new Set([...draft.capabilities, cap])] : draft.capabilities.filter((c) => c !== cap) });
+  const toggleCap = (cap: string, on: boolean) => update({ capabilities: toggleCapability(draft.capabilities, cap, on) });
 
   return (
     <form
@@ -277,17 +277,19 @@ function AgentForm({ node }: { node: AgentNode }) {
           )}
           <div className="ad-settings__caps">
             {CAPABILITIES.map((c) => (
-              <Checkbox
-                key={c.id}
-                label={
-                  <span className="ad-settings__cap">
-                    <code>{c.id}</code>
-                    <span className="ad-muted">{c.label}</span>
-                  </span>
-                }
-                checked={draft.capabilities.includes(c.id)}
-                onChange={(on) => toggleCap(c.id, on)}
-              />
+              // One that requires another sits indented below it.
+              <div key={c.id} className={c.requires ? 'ad-settings__needs' : undefined}>
+                <Checkbox
+                  label={
+                    <span className="ad-settings__cap">
+                      <code>{c.id}</code>
+                      <span className="ad-muted">{c.label}</span>
+                    </span>
+                  }
+                  checked={draft.capabilities.includes(c.id)}
+                  onChange={(on) => toggleCap(c.id, on)}
+                />
+              </div>
             ))}
             {extraCaps.map((c) => (
               <Checkbox key={c} label={<code>{c}</code>} checked onChange={(on) => toggleCap(c, on)} />

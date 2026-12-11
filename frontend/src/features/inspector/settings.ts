@@ -1,7 +1,14 @@
 /** Pure helpers for the agent settings form: the editable draft and the PATCH it produces. */
 import type { AgentNode, GraphNode, NodePatch } from '../../api/types';
 
-export const CAPABILITIES: { id: string; label: string }[] = [
+export interface Capability {
+  id: string;
+  label: string;
+  /** The capability it works only with (REQUIRES of the backend): it comes and goes with it. */
+  requires?: string;
+}
+
+export const CAPABILITIES: Capability[] = [
   { id: 'network.read', label: 'Read the network' },
   { id: 'tasks.spawn', label: 'Spawn and delegate to agents' },
   { id: 'channels.manage', label: 'Add and delete edges' },
@@ -10,8 +17,26 @@ export const CAPABILITIES: { id: string; label: string }[] = [
   { id: 'skills.read', label: 'Read skills' },
   { id: 'skills.write', label: 'Write skills' },
   { id: 'transcripts.read', label: "Read others' transcripts" },
+  {
+    id: 'tasks.observe',
+    label: 'Note task items and their progress on the Tasks board for the agents in its scope',
+    requires: 'transcripts.read',
+  },
   { id: 'attention.manage', label: 'Manage attention items' },
 ];
+
+/**
+ * The capability list after ticking or unticking one: a capability that requires another brings
+ * it along, and unticking the base drops what requires it (it would do nothing on its own).
+ */
+export function toggleCapability(held: string[], id: string, on: boolean): string[] {
+  if (on) {
+    const base = CAPABILITIES.find((c) => c.id === id)?.requires;
+    return [...new Set([...held, ...(base ? [base] : []), id])];
+  }
+  const dependents = new Set(CAPABILITIES.filter((c) => c.requires === id).map((c) => c.id));
+  return held.filter((c) => c !== id && !dependents.has(c));
+}
 
 export interface AgentDraft {
   name: string;

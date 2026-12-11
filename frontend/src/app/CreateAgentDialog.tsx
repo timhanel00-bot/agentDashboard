@@ -85,7 +85,9 @@ export function SchemaFields({
 
 function emptyDraft(defaults: Record<string, unknown>): AgentDraft {
   // runtime null: the project's runtime (PLAN.md 11.3); another kind only under "Advanced".
-  const { projectId: project, projects } = useDashboard.getState();
+  // The dialog may create an agent in another project than the one shown (Tasks board).
+  const { projectId, projects } = useDashboard.getState();
+  const project = (defaults.project as string | undefined) ?? projectId;
   const settings = projects.find((p) => p.id === project)?.effective_settings;
   const choice = {
     agent_cli: settings?.agent_cli ?? 'claude',
@@ -99,10 +101,11 @@ export function CreateAgentDialog() {
   const runtimes = useDashboard((s) => s.runtimes);
   const defaults = useDashboard((s) => s.createAgent.defaults);
   const close = useDashboard((s) => s.closeCreateAgent);
+  const onCreated = useDashboard((s) => s.createAgent.onCreated);
   const select = useDashboard((s) => s.select);
   const sections = useRegistry(createAgentSections);
   const [draft, setDraft] = useState<AgentDraft>(() => emptyDraft(defaults));
-  const projectRuntime = useDashboard((s) => s.projects.find((p) => p.id === s.projectId)?.effective_runtime);
+  const projectRuntime = useDashboard((s) => s.projects.find((p) => p.id === (draft.project ?? s.projectId))?.effective_runtime);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const update = (patch: Partial<AgentDraft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -118,8 +121,9 @@ export function CreateAgentDialog() {
     try {
       const body = draft.agent_cli === CLAUDE_API ? { ...draft, runtime: 'terok' } : draft;
       const node = await unwrap(api.POST('/api/nodes', { body }));
-      select(node.id);
+      if (node.project === useDashboard.getState().projectId) select(node.id);
       close();
+      onCreated?.(node);
     } catch (err) {
       setError(err);
     } finally {
