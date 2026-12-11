@@ -16,7 +16,12 @@ from agent_dashboard.bridge.models import (
     Bridge,
     BridgeName,
     BridgeTargets,
+    ComputeTopology,
+    ConnectRequest,
+    EnvironmentChange,
+    EnvironmentChanged,
     FactorRequest,
+    NewEnvironment,
     NewTarget,
     OfferRequest,
     ProjectBridgeRequest,
@@ -24,6 +29,8 @@ from agent_dashboard.bridge.models import (
     ScopeBridges,
     ScopeState,
     SshHosts,
+    StopRequest,
+    UpdateRequest,
 )
 from agent_dashboard.bridge.service import POLL_S, BridgeService
 from agent_dashboard.domain.graph import AgentNode
@@ -126,6 +133,50 @@ async def set_up_gateway(services: ServicesDep) -> BridgeTargets:
     return await bridge(services).set_up_gateway()
 
 
+@router.post("/api/bridge/update", response_model=BridgeTargets)
+async def update_gateway(body: UpdateRequest, services: ServicesDep) -> BridgeTargets:
+    """Install the computeMCP the dashboard is tested with into the gateway it set up, and
+    restart it. Answers 409 with ``needs_confirm`` first (open bridges close, containers stop);
+    a gateway the user runs by hand gets a 409 with the pip command."""
+    return await bridge(services).update_gateway(body.confirm)
+
+
+@router.get("/api/compute/topology", response_model=ComputeTopology)
+async def compute_topology(services: ServicesDep) -> ComputeTopology:
+    """The gateway, every unit (machines and their environments), the scope tree and the stored
+    offer rules: what the Compute view draws."""
+    return await bridge(services).topology()
+
+
+@router.post("/api/bridges/{machine}/environments", response_model=Bridge, status_code=201)
+async def add_environment(machine: str, body: NewEnvironment, services: ServicesDep) -> Bridge:
+    """A further container on a machine, behind its login (``<machine>.<env>``). Refused (409)
+    unless the gateway knows environments and the machine has a file of its own."""
+    return await bridge(services).add_environment(machine, body)
+
+
+@router.patch("/api/bridges/{bridge_id}/environment", response_model=EnvironmentChanged)
+async def change_environment(
+    bridge_id: str, body: EnvironmentChange, services: ServicesDep
+) -> EnvironmentChanged:
+    """Change the image, GPUs or idle stop of an environment the dashboard may edit."""
+    return await bridge(services).change_environment(bridge_id, body)
+
+
+@router.post("/api/bridges/{bridge_id}/connect", response_model=Bridge)
+async def connect_unit(bridge_id: str, body: ConnectRequest, services: ServicesDep) -> Bridge:
+    """One connection attempt of a unit. The factor goes to the gateway for this one login and
+    is never stored."""
+    return await bridge(services).connect_unit(bridge_id, body.factor)
+
+
+@router.post("/api/bridges/{bridge_id}/stop", response_model=Bridge)
+async def stop_unit(bridge_id: str, body: StopRequest, services: ServicesDep) -> Bridge:
+    """Stop a unit's container (files stay). Answers 409 with ``needs_confirm`` first, naming
+    the tasks that have it open."""
+    return await bridge(services).stop_unit(bridge_id, body.confirm)
+
+
 @router.get("/api/bridges", response_model=list[Bridge])
 async def list_bridges(services: ServicesDep) -> list[Bridge]:
     """The registry: every bridge, the scopes it is offered at and the tasks that have it open."""
@@ -149,7 +200,8 @@ async def rename_bridge(bridge_id: str, body: BridgeName, services: ServicesDep)
 
 @router.delete("/api/bridges/{bridge_id}", response_model=list[Bridge])
 async def remove_bridge(bridge_id: str, services: ServicesDep) -> list[Bridge]:
-    """Close a bridge for every task and take it out of the gateway's configuration."""
+    """Close a unit for every task and take it out of the gateway's configuration. A machine
+    takes its environments with it."""
     await bridge(services).remove_bridge(bridge_id)
     return await bridge(services).bridges()
 

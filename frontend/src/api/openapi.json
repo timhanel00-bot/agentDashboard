@@ -1476,12 +1476,38 @@
         "type": "object"
       },
       "Bridge": {
-        "description": "One bridge of the registry.",
+        "description": "One unit of the registry: a machine (its default environment, ``parent`` null) or one of\nits environments. Each is a target of the gateway and is offered and opened on its own.",
         "properties": {
+          "can_have_environments": {
+            "default": false,
+            "title": "Can Have Environments",
+            "type": "boolean"
+          },
           "configured": {
             "default": true,
             "title": "Configured",
             "type": "boolean"
+          },
+          "connected_since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected Since"
+          },
+          "editable": {
+            "default": false,
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "env": {
+            "default": "",
+            "title": "Env",
+            "type": "string"
           },
           "error": {
             "default": "",
@@ -1495,6 +1521,11 @@
             "title": "Gpus",
             "type": "array"
           },
+          "home": {
+            "default": "",
+            "title": "Home",
+            "type": "string"
+          },
           "host": {
             "default": "",
             "title": "Host",
@@ -1504,9 +1535,24 @@
             "title": "Id",
             "type": "string"
           },
+          "idle_stop": {
+            "default": 0,
+            "title": "Idle Stop",
+            "type": "integer"
+          },
           "image": {
             "default": "",
             "title": "Image",
+            "type": "string"
+          },
+          "jobs": {
+            "default": false,
+            "title": "Jobs",
+            "type": "boolean"
+          },
+          "login": {
+            "default": "",
+            "title": "Login",
             "type": "string"
           },
           "name": {
@@ -1527,6 +1573,22 @@
             "title": "Open",
             "type": "array"
           },
+          "own_file": {
+            "default": false,
+            "title": "Own File",
+            "type": "boolean"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
           "route": {
             "default": "",
             "title": "Route",
@@ -1536,11 +1598,39 @@
             "default": "",
             "title": "Runtime",
             "type": "string"
+          },
+          "second_factor": {
+            "default": false,
+            "title": "Second Factor",
+            "type": "boolean"
+          },
+          "server": {
+            "default": "",
+            "title": "Server",
+            "type": "string"
+          },
+          "sessions": {
+            "default": 0,
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "storage": {
+            "default": "",
+            "title": "Storage",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "name",
+          "parent",
+          "env",
+          "editable",
+          "can_have_environments",
+          "idle_stop",
+          "second_factor",
+          "login",
+          "server",
           "host",
           "image",
           "gpus",
@@ -1548,6 +1638,12 @@
           "configured",
           "route",
           "error",
+          "connected_since",
+          "sessions",
+          "storage",
+          "home",
+          "own_file",
+          "jobs",
           "offers",
           "open"
         ],
@@ -1575,6 +1671,11 @@
             "title": "Available",
             "type": "boolean"
           },
+          "can_update": {
+            "default": false,
+            "title": "Can Update",
+            "type": "boolean"
+          },
           "config": {
             "default": "",
             "title": "Config",
@@ -1589,6 +1690,11 @@
             "default": "",
             "title": "Detail",
             "type": "string"
+          },
+          "environments": {
+            "default": false,
+            "title": "Environments",
+            "type": "boolean"
           },
           "gateway": {
             "default": "",
@@ -1606,6 +1712,11 @@
             },
             "title": "Setup Paths",
             "type": "array"
+          },
+          "source": {
+            "default": "",
+            "title": "Source",
+            "type": "string"
           },
           "ssh_config": {
             "default": "",
@@ -1635,7 +1746,10 @@
           "targets",
           "ssh_config",
           "container_key",
-          "setup_paths"
+          "setup_paths",
+          "environments",
+          "can_update",
+          "source"
         ],
         "title": "BridgeTargets",
         "type": "object"
@@ -2285,6 +2399,63 @@
           "api_key"
         ],
         "title": "ClaudeApiUpdate",
+        "type": "object"
+      },
+      "ComputeTopology": {
+        "description": "Everything the Compute view draws: the gateway, the units, the scopes and the stored\noffer rules. What is effective where (nearest entry decides) is derived from these.",
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/OfferEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "gateway": {
+            "$ref": "#/components/schemas/BridgeTargets"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeLine"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/Bridge"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "gateway",
+          "units",
+          "scopes",
+          "entries"
+        ],
+        "title": "ComputeTopology",
+        "type": "object"
+      },
+      "ConnectRequest": {
+        "description": "One connection attempt of a unit; the factor is passed on once and never stored.",
+        "properties": {
+          "factor": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          }
+        },
+        "title": "ConnectRequest",
         "type": "object"
       },
       "Consequence": {
@@ -2956,6 +3127,76 @@
           "source"
         ],
         "title": "EmbedPreviewRequest",
+        "type": "object"
+      },
+      "EnvironmentChange": {
+        "description": "New values of an environment; null fields stay as they are.",
+        "properties": {
+          "gpus": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "nvidia",
+                    "amd",
+                    "intel"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "idle_stop": {
+            "anyOf": [
+              {
+                "maximum": 31536000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idle Stop"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          }
+        },
+        "title": "EnvironmentChange",
+        "type": "object"
+      },
+      "EnvironmentChanged": {
+        "properties": {
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Bridge"
+          }
+        },
+        "required": [
+          "unit",
+          "note"
+        ],
+        "title": "EnvironmentChanged",
         "type": "object"
       },
       "ExportBody": {
@@ -3842,6 +4083,73 @@
         "title": "Network",
         "type": "object"
       },
+      "NewEnvironment": {
+        "description": "A further container on a machine, behind the machine's login.",
+        "properties": {
+          "gpus": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "nvidia",
+                    "amd",
+                    "intel"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "idle_stop": {
+            "default": 0,
+            "maximum": 31536000.0,
+            "minimum": 0.0,
+            "title": "Idle Stop",
+            "type": "integer"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._/:@-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "offer": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "NewEnvironment",
+        "type": "object"
+      },
       "NewTarget": {
         "description": "A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a\nname from the user's SSH configuration, or ``manual``) and builds its container there.\nSlurm targets are configured in the gateway's files.",
         "properties": {
@@ -4115,6 +4423,30 @@
           }
         },
         "title": "NodePatch",
+        "type": "object"
+      },
+      "OfferEntry": {
+        "description": "A stored offer rule: ``unit`` is offered at ``scope`` (or, false, left out there).",
+        "properties": {
+          "offered": {
+            "title": "Offered",
+            "type": "boolean"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "scope",
+          "offered"
+        ],
+        "title": "OfferEntry",
         "type": "object"
       },
       "OfferRequest": {
@@ -5839,11 +6171,23 @@
                 "type": "null"
               }
             ]
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
           }
         },
         "required": [
           "id",
           "name",
+          "parent",
           "host",
           "image",
           "configured",
@@ -5872,6 +6216,48 @@
           "bridges"
         ],
         "title": "ScopeBridges",
+        "type": "object"
+      },
+      "ScopeLine": {
+        "description": "One scope of the tree, in tree order (parents before their children).",
+        "properties": {
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "runtime": {
+            "default": "",
+            "title": "Runtime",
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScopeRef"
+          },
+          "state": {
+            "default": "",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "level",
+          "parent",
+          "state",
+          "runtime"
+        ],
+        "title": "ScopeLine",
         "type": "object"
       },
       "ScopeOffer": {
@@ -7113,6 +7499,17 @@
         "title": "StackResult",
         "type": "object"
       },
+      "StopRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "StopRequest",
+        "type": "object"
+      },
       "SubagentMessage": {
         "properties": {
           "text": {
@@ -7425,6 +7822,17 @@
             "title": "Observed",
             "type": "string"
           },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
           "prompt": {
             "default": "",
             "title": "Prompt",
@@ -7455,6 +7863,7 @@
         "required": [
           "name",
           "label",
+          "parent",
           "state",
           "observed",
           "confirmed_at",
@@ -7530,6 +7939,17 @@
           "data"
         ],
         "title": "TranscriptEntry",
+        "type": "object"
+      },
+      "UpdateRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "UpdateRequest",
         "type": "object"
       },
       "UploadInfo": {
@@ -9515,6 +9935,48 @@
         ]
       }
     },
+    "/api/bridge/update": {
+      "post": {
+        "description": "Install the computeMCP the dashboard is tested with into the gateway it set up, and\nrestart it. Answers 409 with ``needs_confirm`` first (open bridges close, containers stop);\na gateway the user runs by hand gets a 409 with the pip command.",
+        "operationId": "update_gateway_api_bridge_update_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeTargets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Gateway",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridges": {
       "get": {
         "description": "The registry: every bridge, the scopes it is offered at and the tasks that have it open.",
@@ -9583,7 +10045,7 @@
     },
     "/api/bridges/{bridge_id}": {
       "delete": {
-        "description": "Close a bridge for every task and take it out of the gateway's configuration.",
+        "description": "Close a unit for every task and take it out of the gateway's configuration. A machine\ntakes its environments with it.",
         "operationId": "remove_bridge_api_bridges__bridge_id__delete",
         "parameters": [
           {
@@ -9678,6 +10140,112 @@
           }
         },
         "summary": "Rename Bridge",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{bridge_id}/connect": {
+      "post": {
+        "description": "One connection attempt of a unit. The factor goes to the gateway for this one login and\nis never stored.",
+        "operationId": "connect_unit_api_bridges__bridge_id__connect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bridge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect Unit",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{bridge_id}/environment": {
+      "patch": {
+        "description": "Change the image, GPUs or idle stop of an environment the dashboard may edit.",
+        "operationId": "change_environment_api_bridges__bridge_id__environment_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentChanged"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Environment",
         "tags": [
           "bridge"
         ]
@@ -9814,6 +10382,112 @@
           }
         },
         "summary": "Bridge Scopes",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{bridge_id}/stop": {
+      "post": {
+        "description": "Stop a unit's container (files stay). Answers 409 with ``needs_confirm`` first, naming\nthe tasks that have it open.",
+        "operationId": "stop_unit_api_bridges__bridge_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bridge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stop Unit",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{machine}/environments": {
+      "post": {
+        "description": "A further container on a machine, behind its login (``<machine>.<env>``). Refused (409)\nunless the gateway knows environments and the machine has a file of its own.",
+        "operationId": "add_environment_api_bridges__machine__environments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewEnvironment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bridge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Environment",
         "tags": [
           "bridge"
         ]
@@ -10235,6 +10909,28 @@
         "summary": "Merge Channel",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/compute/topology": {
+      "get": {
+        "description": "The gateway, every unit (machines and their environments), the scope tree and the stored\noffer rules: what the Compute view draws.",
+        "operationId": "compute_topology_api_compute_topology_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputeTopology"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Compute Topology",
+        "tags": [
+          "bridge"
         ]
       }
     },

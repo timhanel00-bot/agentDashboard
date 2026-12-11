@@ -116,8 +116,8 @@ class Offers:
             project=self.projects.get(node.project, ""),
         )
 
-    def tree(self, bridge: str) -> list[ScopeState]:
-        """Every scope with whether ``bridge`` is offered there, parents before their children."""
+    def lines(self) -> list[str]:
+        """Every scope, parents before their children (groups before tasks, then by name)."""
         lines = [DASHBOARD]
 
         def add(nodes: list[AnyNode]) -> None:
@@ -128,11 +128,15 @@ class Offers:
         for project in self.projects:
             lines.append(project_scope(project))
             add(self.state.children(None, project))
+        return lines
+
+    def tree(self, bridge: str) -> list[ScopeState]:
+        """Every scope with whether ``bridge`` is offered there, parents before their children."""
         return [
             ScopeState(
                 scope=self.ref(s), level=len(self.chain(s)) - 1, offered=self.offered(bridge, s)
             )
-            for s in lines
+            for s in self.lines()
         ]
 
     def offers_of(self, bridge: str) -> list[ScopeOffer]:
