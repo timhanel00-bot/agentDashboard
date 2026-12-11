@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Checkbox, ErrorText, Spinner } from '../../ui';
 import { AddBridge } from './AddBridge';
 import { GatewaySetupButton, RegistryLink } from './GatewaySetup';
+import { Grouped, UnitDot } from './Grouped';
 import { OpenTasks } from './OpenTasks';
 import { loadScope, setOffer, useBridge, type ScopeBridge, type ScopeRef } from './store';
 
@@ -76,22 +77,28 @@ export function ScopeBridges({ scope, kind }: { scope: string; kind: ScopeRef['k
       )}
       {!loaded.bridges && !loaded.error && <Spinner />}
       {loaded.bridges?.length === 0 && targets?.available && <div className="ad-bridge__note">There are no bridges yet.</div>}
-      {loaded.bridges?.map((bridge) => (
-        <div key={bridge.id} className="ad-bridge__line">
-          <div className="ad-bridge__target">
-            <Checkbox label={bridge.name} checked={bridge.offered} disabled={busy} onChange={(on) => void toggle(bridge, on)} />
-            <span className="ad-bridge__note">{originText(bridge, scope)}</span>
-          </div>
-          <div className="ad-bridge__note ad-bridge__indent">
-            {bridge.configured ? [bridge.host, bridge.image].filter(Boolean).join(' · ') : 'not set up in the gateway'}
-          </div>
-          {kind !== 'task' && (
-            <div className="ad-bridge__indent">
-              <OpenTasks bridge={bridge.id} tasks={bridge.open} />
+      {loaded.bridges && (
+        <Grouped
+          units={loaded.bridges}
+          render={(bridge) => (
+            <div className="ad-bridge__line">
+              <div className="ad-bridge__target">
+                <UnitDot id={bridge.id} />
+                <Checkbox label={bridge.name} checked={bridge.offered} disabled={busy} onChange={(on) => void toggle(bridge, on)} />
+                <span className="ad-bridge__note">{originText(bridge, scope)}</span>
+              </div>
+              <div className="ad-bridge__note ad-bridge__indent">
+                {bridge.configured ? [bridge.host, bridge.image].filter(Boolean).join(' · ') : 'not set up in the gateway'}
+              </div>
+              {kind !== 'task' && (
+                <div className="ad-bridge__indent">
+                  <OpenTasks bridge={bridge.id} tasks={bridge.open} />
+                </div>
+              )}
             </div>
           )}
-        </div>
-      ))}
+        />
+      )}
       <ErrorText error={loaded.error ?? error} />
       {adding && targets ? (
         <AddBridge info={targets} scope={scope} onClose={() => setAdding(false)} />

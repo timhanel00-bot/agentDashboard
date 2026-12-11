@@ -42,6 +42,10 @@ export default defineConfig({
       // sharing.spec.ts shares files it creates under <home>/sources; the home directory stays
       // allowed for the path picker as before.
       AGENT_DASHBOARD_FS_ROOTS: [path.join(home, 'sources'), os.homedir()].join(path.delimiter),
+      // Never the computeMCP gateway of this computer: an empty configuration path and a port
+      // nothing listens on (compute.spec.ts answers the bridge API from a fixture).
+      AGENT_DASHBOARD_COMPUTEMCP_CONFIG: path.join(home, 'no-computemcp'),
+      AGENT_DASHBOARD_COMPUTEMCP_URL: 'http://127.0.0.1:9',
     },
     stdout: 'ignore',
     stderr: 'pipe',

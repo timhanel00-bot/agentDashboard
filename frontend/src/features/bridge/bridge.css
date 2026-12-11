@@ -80,3 +80,82 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/*
+ * Unit palette: one colour per machine or environment (units.ts), the colour-blind safe
+ * Okabe-Ito set. Slightly deeper in the light theme, lighter in the dark one. Colour is never the
+ * only sign: names and initials go with it.
+ */
+:root {
+  --unit-1: #d98e00;
+  --unit-2: #2f8fd0;
+  --unit-3: #009e73;
+  --unit-4: #b3a000;
+  --unit-5: #0072b2;
+  --unit-6: #d55e00;
+  --unit-7: #c0679a;
+  --unit-8: #4a5260;
+}
+
+[data-theme='dark'] {
+  --unit-1: #e69f00;
+  --unit-2: #56b4e9;
+  --unit-3: #1fc08e;
+  --unit-4: #f0e442;
+  --unit-5: #4a9fe0;
+  --unit-6: #f07a2a;
+  --unit-7: #dd8cb8;
+  --unit-8: #c9ced6;
+}
+
+/* Units grouped by machine in lists: a colour dot, environments indented below their machine. */
+.ad-unit-dot {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ad-unit, var(--color-text-faint));
+}
+
+.ad-bridge__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ad-bridge__env {
+  margin-left: var(--space-5);
+  padding-left: var(--space-2);
+  border-left: 2px solid var(--color-border);
+}
+
+.ad-bridge__machine-label {
+  color: var(--color-text-faint);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* What GPU access does, under every GPU choice. */
+.ad-gpu-note {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+}
+
+.ad-gpu-note__hint {
+  margin-top: 2px;
+  padding: 3px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+}
+
+.ad-bridge__gpus {
+  display: flex;
+  gap: var(--space-3);
+}

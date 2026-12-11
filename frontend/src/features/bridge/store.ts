@@ -1,9 +1,11 @@
 /** Bridges: the registry, what each scope is offered, and what each agent has open (PLAN.md 7.2). */
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api, ApiError, unwrap } from '../../api/client';
 import type { Schemas } from '../../api/types';
 import { confirmed } from '../../app/confirmed';
 import { onEvent } from '../../app/store';
+import { unitColours } from './units';
 
 export type AgentBridge = Schemas['AgentBridge'];
 export type BridgeTargets = Schemas['BridgeTargets'];
@@ -19,6 +21,10 @@ interface BridgeStore {
   targets: BridgeTargets | null;
   /** Grows whenever offers, names or open bridges changed: what is shown loads again. */
   revision: number;
+  /** Palette slot of every unit (machines and environments), the same everywhere. */
+  colours: Record<string, number>;
+  /** The revision `colours` belongs to. */
+  coloursAt: number;
   load(agentId: string): Promise<void>;
   loadTargets(): Promise<void>;
   set(status: AgentBridge): void;
@@ -28,6 +34,8 @@ export const useBridge = create<BridgeStore>()((set) => ({
   byAgent: {},
   targets: null,
   revision: 0,
+  colours: {},
+  coloursAt: -1,
   async load(agentId) {
     const status = await unwrap(api.GET('/api/agents/{agent_id}/bridge', { params: { path: { agent_id: agentId } } }));
     set((s) => ({ byAgent: { ...s.byAgent, [agentId]: status } }));
@@ -113,9 +121,40 @@ export async function addBridge(target: NewTarget): Promise<{ needsRestart: bool
 
 const bridge = (id: string) => ({ params: { path: { bridge_id: id } } });
 
-export const loadBridges = () => unwrap(api.GET('/api/bridges'));
+export async function loadBridges(): Promise<Bridge[]> {
+  const bridges = await unwrap(api.GET('/api/bridges'));
+  noteUnits(bridges.map((b) => b.id));
+  return bridges;
+}
 
-export const loadScope = (scope: string) => unwrap(api.GET('/api/bridge/scope', { params: { query: { scope } } }));
+/** Every unit id is known from a full list (the registry, a scope, the topology): colours follow. */
+export function noteUnits(ids: string[]): void {
+  const revision = useBridge.getState().revision;
+  useBridge.setState({ colours: unitColours(ids), coloursAt: revision });
+}
+
+let fetchingColours: Promise<unknown> | null = null;
+
+/** The palette slot of a unit; loads the list of units once per change when nothing did. */
+export function useUnitColour(id: string): number | undefined {
+  const colour = useBridge((s) => s.colours[id]);
+  const stale = useBridge((s) => s.coloursAt !== s.revision);
+  useEffect(() => {
+    if (!stale || fetchingColours) return;
+    fetchingColours = loadBridges()
+      .catch(() => undefined)
+      .finally(() => {
+        fetchingColours = null;
+      });
+  }, [stale]);
+  return colour;
+}
+
+export async function loadScope(scope: string) {
+  const data = await unwrap(api.GET('/api/bridge/scope', { params: { query: { scope } } }));
+  noteUnits(data.bridges.map((b) => b.id));
+  return data;
+}
 
 export const loadScopeTree = (id: string) => unwrap(api.GET('/api/bridges/{bridge_id}/scopes', bridge(id)));
 
