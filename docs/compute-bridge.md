@@ -213,7 +213,7 @@ HAL to a project does not offer HAL's ROCm environment.
   [Updating the gateway](#updating-the-gateway)); until then the dashboard writes none. The machine
   needs `[container]` and `[bundle]` (machines added by the dashboard have both) and a file of its
   own, `systems/<machine>.toml`, listed in `config.toml`'s `include`. The dashboard edits only that
-  file: it appends `[targets.<machine>.environments.<name>]` with `image`, `gpus` and `idle_stop`,
+  file: it appends `[targets.<machine>.environments.<name>]` with the settings you chose,
   parses the result, and replaces the file only if it reads back exactly as intended. Keys written
   there by hand stay.
 - **One login.** All units of a machine share its SSH login. The first one to connect logs in
@@ -228,6 +228,10 @@ HAL to a project does not offer HAL's ROCm environment.
   applies, since when it runs and how many sessions use it now.
 - **Idle stop.** An environment can stop its container after it was unused for a while (never,
   1 hour, 8 hours, 1 day). Its files are kept; the next call starts it again.
+- **CPUs and memory** (Docker): see [below](#cpus-and-memory).
+- **Advanced**: a home folder on the host (`host-home`, instead of one of its own), connecting when
+  the gateway starts (`auto_connect`), and for Apptainer a writable copy of the image (`sandbox`)
+  and where it is built (`build-location`).
 - **Image changes** take effect only after the old container was removed on the host. The
   dashboard does not remove containers or their files.
 - **First environment of a connected machine.** When a machine that is connected gets its first
@@ -238,6 +242,28 @@ HAL to a project does not offer HAL's ROCm environment.
   environment created again under the same name uses them again.
 - Environments of one machine share its CPUs and GPUs. Agents are told so, since it matters for
   benchmarks.
+
+### CPUs and memory
+
+A Docker container without any setting gets **1 core and 20 GB**: computeMCP's default. The form for
+a new environment or machine starts with **no limit** instead, and the side sheet of every container
+shows what it may use and changes it. Choose a step or type an exact value (`24`, `96G`). On a
+machine you share, a limit keeps the container from taking what others need.
+
+| In the view | In the file |
+| --- | --- |
+| cores | `cpus = 16`, `cpus = 0` for no limit |
+| memory | `memory = "64G"`, `memory = "0"` for no limit |
+
+The values of the machine's default container are in `[targets.<id>.container]`. An environment has
+the same ones unless it sets its own; when the machine has limits, the form for a new environment
+therefore starts with **as the machine**. A running container keeps its old limits until its next
+start: the view says so and offers **Stop and connect**. The container is changed, not created again,
+so what is installed in it stays.
+
+This needs a gateway that knows the two keys; an older one would refuse the whole file, so until
+the [update](#updating-the-gateway) the view shows why and writes none. Apptainer containers have no
+limits, and in Slurm jobs the job's request decides.
 
 ## Agents that ask for bridges
 
@@ -269,7 +295,6 @@ create one or give an agent this capability; no agent hands it out.
   shown again for an hour unless its reason changed.
 - **Closing** needs no approval. A new bridge offered to a running agent may need one restart of
   its session before the agent sees it; the Bridge menu offers it.
-
 ## The Compute view
 
 The **Compute** view has two modes: **Map** and **List**.
@@ -295,10 +320,11 @@ Gestures, each with a click in the side sheet that does the same:
 - **New environment**: drag an image from the shelf at the bottom onto a machine (or click the
   machine's free slot). While an image is dragged every machine shows whether it takes it. A short
   form asks for the name, GPUs and idle stop; **Offer it where the machine is offered** copies the
-  machine's scopes. Dropping an image on **+ machine** opens the form for a new machine with that
-  image. A machine that cannot take an environment says why, with what helps: the computeMCP
+  machine's scopes. A machine that cannot take an environment says why, with what helps: the computeMCP
   update, adding it by hand to a configuration the dashboard does not edit, or forgetting a
   machine the gateway does not have any more.
+- **New machine**: **+ machine** is the free place under the last machine, where the new one will
+  appear. Click it, or drop an image on it to start the form with that image.
 - **Rename**: the pencil next to a name (or double-click it). That changes the display name only;
   the id and the server name agents see stay. The gear on a machine opens its settings: host,
   runtime, storage root, login, its file, the default container's image and GPUs, its
@@ -308,6 +334,59 @@ Gestures, each with a click in the side sheet that does the same:
 - **Hover** a module, a machine or a task to see only what belongs to it; **click** one for the
   side sheet: state, the server name agents see, connect (with the second factor), stop the
   container, open a terminal, scopes, edit and remove.
+
+### Setup lines
+
+Every machine the gateway sets up has **Setup lines** in its settings (`provision-env` in
+`[targets.<id>.bundle]`): shell commands that run on the host, or on the cluster for Slurm jobs,
+before the container runtime is used. Normally there are none, because computeMCP finds Apptainer
+modules by itself. When a connect fails with "apptainer not found", the side sheet says so and
+**Open setup lines** leads there, for a site where Apptainer has to be loaded or added to the `PATH`
+in another way. With an older computeMCP, updating it may be enough.
+
+## Gateway settings and files
+
+The gear on the gateway card opens the settings of the gateway itself.
+
+**Terminal sessions** (`[sessions]` in `config.toml`): how many the agents of one task can hold at a
+time in one container (`max_per_client`), and after how long without reading or writing one is closed
+(`idle_timeout`). computeMCP's defaults are 16 and one hour. A configuration the dashboard creates
+starts with 64; an existing one changes only when you save.
+
+**Configuration files**: `config.toml` and the files it includes, edited in place. **Edit file** in
+the settings of a machine or an environment opens the same editor at its table. It covers every
+setting of computeMCP, also ones this dashboard does not know.
+
+- **Check** asks the gateway's own computeMCP whether it loads the text and saves nothing.
+  **Review changes** (Ctrl+S) checks and shows what changes; **Save and reload** (Ctrl+S again)
+  writes the file and reloads the gateway. When the gateway refuses, the old text comes back.
+  Errors are marked at their line where the message names one. computeMCP ignores unknown keys in
+  `[server]`, `[ssh]` and `[sessions]`, so a typing error there is not reported.
+- **Commands.** `provision-env`, `provision_command`, `connect_command` and `close_command` run on
+  the machine with your account there. The review lists new and changed ones.
+- **A file that changed** since you opened it is not overwritten: the editor shows what changed and
+  lets you keep your text or take the file's.
+- **What is left out.** The clients the dashboard adds for open bridges (`[clients."agentdash-…"]`)
+  are not in the text. They stay in the file as they are when you save, also when a task opened a
+  bridge meanwhile. Tokens of other clients show as `"<hidden …>"`: leave the mark, and the value
+  stays.
+- **Which files.** Only `.toml` files inside the gateway's configuration folder that are part of
+  its configuration. `tokens.toml`, `operator.token` and key files never open, and neither does a
+  link or an `include` that leads to one of them or out of the folder.
+
+| Changed | Counts |
+| --- | --- |
+| machines, environments, clients, `[server] exec_timeout` | after the reload; for a connected container at its next connect |
+| the rest of `[server]`, `[ssh]`, `[sessions]`, `[auth]` | after a restart of the gateway |
+
+When a saved setting waits for a restart, the gateway's settings say which and offer **Restart the
+gateway**. It asks first: a restart closes every open bridge and stops the containers on Docker and
+Apptainer hosts.
+
+**Who can use this.** The routes have the protection of every other route of the dashboard: it
+listens on this computer only and refuses pages of other sites. There is no password, so any program
+that runs with access to this computer's loopback address can use them. Agents in terok containers
+cannot, as long as their Shield is on: both its modes block the address of the host.
 
 ## Slurm clusters
 
@@ -325,7 +404,7 @@ The settings are written into the machine's own file `systems/<id>.toml`:
 | One compute node: CPUs, GPUs, memory | `[targets.<id>.node]` |
 | What a job asks for: the modes, most nodes | `[targets.<id>.allocation]` |
 | Advanced: how values reach sbatch and srun, srun options | `[...slurm.sbatch.mapping]`, `[...slurm.srun]`, `[...slurm.srun.mapping]` |
-| On the cluster: deploy directory, lines before the container starts | `deploy-dir` and `provision-env` in `[targets.<id>.bundle]` |
+| On the cluster: deploy directory; [Setup lines](#setup-lines) | `deploy-dir` and `provision-env` in `[targets.<id>.bundle]` |
 | Private jobs per task | `job_limits` of each task's client in `config.toml` |
 
 Only these are changed; comments and other keys stay, and when the gateway refuses the new
@@ -344,8 +423,7 @@ bundle and the login. It cannot check these, and says so:
   have that by itself, and without it every job fails to open (`registry_unreadable`).
 - **The deploy directory** must be on storage that the login and compute nodes share. Without one
   it is `bundle` in the storage folder.
-- **The container runtime** must be on the compute nodes; a line like `module load apptainer` can
-  put it there.
+- **The container runtime** must be on the compute nodes (see [Setup lines](#setup-lines)).
 
 **What Slurm gets.** Choose GPUs, CPUs, memory or a mode, and the node fills with what one job
 takes. The lines below are the gateway's own rendering of the `sbatch` and `srun` options for the
