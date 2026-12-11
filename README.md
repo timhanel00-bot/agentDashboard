@@ -74,6 +74,10 @@ in a terminal and press Start again. Without terok, everything runs on the fake 
   level and below (`anet repo share --at`, `anet bundle place --at`), never above it.
   A top-level agent with "Reaches other projects" may also message agents of other projects
   (off by default; such agents carry a "cross-project" marker).
+- **Tasks.** The automatic mode on top of the canvas. Write a to-do, drag it onto a project
+  (or use its menu) and a group is made for it; drop presets on the card and the work starts:
+  the highest-ranking member leads and gets the brief. Cards grow with the work, a side sheet
+  shows the team, milestones and messages, and the reporter notes progress for you.
 - **Skill upkeep.** The Skills view shows each skill's size and growth and marks skills above
   600 words; the skill manager both improves skills and trims them back.
 - **Chat.** "Open chat" shows the transcript with tool calls, permission requests to answer,

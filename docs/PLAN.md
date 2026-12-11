@@ -314,6 +314,7 @@ capability set, and every control request is written to an audit table.
 | `skills.write` | add and edit skills (each change is a recorded revision) |
 | `transcripts.read` | read other agents' transcripts and event logs |
 | `attention.manage` | list and resolve attention items |
+| `tasks.observe` | note task items and their progress on the Tasks board for the agents in its scope (`board.list`, `board.raise`, `board.describe`, `board.progress`, 11.16); works only together with `transcripts.read` |
 
 An agent can never grant a capability it does not hold, and `agents.configure` cannot be used on
 the caller itself. The exception is an orchestrator (a manager at level 0): it may grant any
@@ -370,7 +371,7 @@ User presets in `~/.config/agentDashboard/presets/` override built-ins by id.
 | `reviewer` | none | Distilled from `terokReview.prompt.md`: reviews work of connected agents, sends concrete findings, never pushes without the user; sends passed work to a connected RepoController as a push request. |
 | `ci-fix` | none | Distilled from `gitlabFix.prompt.md`: reads failed CI jobs, fixes root causes, push gated. |
 | `benchmark` | none | Runs and compares benchmarks, reports revision, command, device and numbers. |
-| `reporter` | `network.read`, `attention.manage`, `transcripts.read` | Wake timer on. Summarises blockers that need the user. |
+| `reporter` | `network.read`, `attention.manage`, `transcripts.read`, `tasks.observe` | Wake timer on. Summarises blockers that need the user, and keeps the Tasks board current: notes milestones, raises work started without the board, describes items that lack a text (skill `task-board`, 11.16). |
 | `worker` | none | Generic coding agent. |
 
 Preset instructions keep the hard rules of the originals: no merge, no push to protected
@@ -1905,3 +1906,56 @@ its provider. A preset that names any of the three keeps its own.
   never following a link an agent planted (7.1).
 - Containers are not part of a backup. An agent that still has one keeps it; otherwise its next
   start creates one and fills the workspace before the session opens.
+
+### 11.16 Tasks: the automatic mode (2026-12-11)
+
+The canvas is the manual mode: the user places agents, draws channels and prompts them. The
+Tasks view (`board/`, `features/board/`) puts an automatic mode on top: the user writes a
+to-do, assigns it to a project and drops presets on it, and the work starts by itself.
+
+- **A task item** (`TaskItem`, table `board_tasks`, backed up per project, To do items with the
+  dashboard) has title, description, difficulty 1-5, an agent limit, autostart, a lead, a pinned
+  lead, progress, milestones and timestamps. `origin` is `user` or `observed` (raised by an agent).
+  States: `todo` (no group) → `staffing` (group, nobody started) → `running` → `review` (the lead
+  said done) → `done`. Reopen goes back to `running`.
+- **Assign** to a project creates a group named after the title (40 characters, cut at a word)
+  to the right of the canvas's top-level nodes; assign to a free top-level group adopts it.
+  Back to To do (from `staffing`) removes a group the board created while it is empty.
+- **The team** is every agent inside the group plus agents that joined from elsewhere in the
+  project (`agents`). A preset dropped on a card (or picked in its menu) creates the agent in the
+  group at once, as a drop on the canvas does; a blank agent opens the create dialog. The new
+  agent is reported with `/joined`.
+- **Start** starts every member and gives the brief to the lead only, once. The lead is the
+  pinned agent while it is a member, else the highest rank (`domain/ranks`), then role, then name
+  and id. The brief names the item, the team with tiers, the agent limit and the three
+  `board.progress` commands. A joining agent that strictly outranks the lead takes over (no pin):
+  the old lead gets a handover note, the new one the brief. Autostart starts an item as soon as it
+  has a member; without it the user presses Start.
+- **The agent limit** (`max_agents`) is checked in `tasks.spawn`: a spawn into the item's group
+  past the limit is refused with a reason that tells the lead to reuse a member or raise a blocker.
+- **Close** moves to `done`; optionally stops members that are in no other open item. Delete asks
+  first (409 `needs_confirm`) and may take the group and everything inside with it.
+- **Group or project deleted**: an open item goes back to To do (the project is kept as "was in";
+  when the project is gone, it is cleared); a done item keeps its history without a group.
+- **Warnings**: `no_agents`, `no_lead` (nobody started can lead), `over_limit`,
+  `lead_stopped` (user items only).
+- **Metrics** per item: agents, messages sent by members (the `messages` table) and an estimate of
+  tokens read: the sum of a member's context readings that differ from its previous reading. It
+  counts what an agent read, not what it was billed; agents in several items count in each.
+- **Agents' side**: `tasks.observe` needs `transcripts.read` (`REQUIRES` in the registry; without
+  it the capability does nothing). The reporter holds both.
+
+| Operation | Needs | Does |
+|---|---|---|
+| `board.list` | `tasks.observe` | the open items of the caller's project in its scope |
+| `board.raise` | `tasks.observe` | adds an observed, running item for work started without the board; at most 6 per caller per hour, 20 open observed items per project, no duplicate title or team |
+| `board.describe` | `tasks.observe` | fills a missing description or difficulty; never overwrites what the user wrote |
+| `board.progress` | the item's lead, or `tasks.observe` | milestone (280 characters, one per item per caller per 10 minutes, the last 20 kept), percent, difficulty unless the user set it, `state: done` (the lead; an observer only on observed items) |
+
+- **Views**: lanes per project in tab order, cards in a dense grid sized by `size.ts`
+  (difficulty, agents, messages, tokens: s, m, l, xl), a side sheet per item, a Done row per lane.
+  Every drag has a menu or button alternative. The canvas shows a "Task" fold-out on a group
+  that carries an open item and node actions "Track as task" / "Open task".
+- **API**: `GET /api/board`; `POST|PATCH|DELETE /api/board/tasks[/{id}]`; `POST
+  /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|reopen`; `POST /api/board/track`.
+  Events `board.updated` (the item's view) and `board.deleted`, debounced.
