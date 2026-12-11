@@ -123,7 +123,7 @@ runpy.run_module("compute_mcp.mcp_server", run_name="__main__", alter_sys=True)
 # keys are offered to route hosts and containers) of psychocoderHPC-bot/computeMCP on top. The
 # branch must be rebuilt and the ref must follow when one of them is amended, and the pin goes
 # back to psychocoderHPC-bot/computeMCP once all are merged.
-COMPUTEMCP_REF = "7239f513da4733e95e0f4496785dedcbd5992903"
+COMPUTEMCP_REF = "fdbe40619d6903681db7b607b82d7bd40360aa2c"
 DEFAULT_SOURCE = f"git+https://github.com/timhanel00-bot/computeMCP@{COMPUTEMCP_REF}"
 
 

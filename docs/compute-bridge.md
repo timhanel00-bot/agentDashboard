@@ -153,7 +153,7 @@ and time limit your site wants. Everything else is in the machine's settings aft
 ### By hand
 
 1. Install computeMCP 0.2.0+ (Python 3.11+), for example
-   `pipx install git+https://github.com/timhanel00-bot/computeMCP@7239f513da4733e95e0f4496785dedcbd5992903`
+   `pipx install git+https://github.com/timhanel00-bot/computeMCP@fdbe40619d6903681db7b607b82d7bd40360aa2c`
    (0.2.0 with environments, PR #30 of computeMCP: the commit the dashboard is tested against).
 2. Run `computeMCP-gateway --bootstrap` once. It writes `config.toml`, `tokens.toml` and
    `operator.token` to `~/.config/computeMCP-gateway/`. Or start from
