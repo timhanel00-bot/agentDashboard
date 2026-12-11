@@ -41,6 +41,11 @@ wizard = Wizard(input_fn=lambda _: next(answers), print_fn=lambda *_: None, term
 sys.exit(run_bootstrap(a["config"], wizard=wizard))
 """
 
+# The account computeMCP makes in a Docker container for the gateway, with the user's id on that
+# host. computeMCP's default is ``ubuntu``, which Ubuntu images already have with id 1000: for
+# everybody with another id the container refuses to start.
+CONTAINER_USER = "computemcp"
+
 ADD_TARGET_SCRIPT = """
 import json, sys
 from compute_mcp import setup
@@ -64,11 +69,15 @@ answers = setup.TargetAnswers(
     bundle=True,
 )
 setup.collect_target = lambda wizard, existing: answers
+# Settings the wizard does not ask for; the loader knows them. The gateway would reconnect a
+# dropped route by itself, and cannot be told not to: it waits a year first. The user reconnects.
+more = "connect_backoff_initial = 31536000\\n"
+if a["container_user"]:
+    more += f'container_user = "{a["container_user"]}"\\n'
 if a["route_pin"]:
-    # The wizard does not ask for the login host's key; the loader knows the setting.
-    render, head = setup.render_target_file, f"[targets.{a['name']}]\\n"
-    pin = f'route_host_key_sha256 = "{a["route_pin"]}"\\n'
-    setup.render_target_file = lambda t: render(t).replace(head, head + pin, 1)
+    more += f'route_host_key_sha256 = "{a["route_pin"]}"\\n'
+render, head = setup.render_target_file, f"[targets.{a['name']}]\\n"
+setup.render_target_file = lambda t: render(t).replace(head, head + more, 1)
 wizard = setup.Wizard(print_fn=lambda *_: None, terminal=True)
 sys.exit(setup.run_add_target(a["config"], wizard=wizard))
 """
@@ -188,6 +197,7 @@ class HostSetup:
                     "key": str(key),
                     "route_pin": target.get("host_key_sha256") or "",
                     "ssh_host": ssh_host,
+                    "container_user": CONTAINER_USER if target["runtime"] == "docker" else "",
                     **{
                         k: target[k]
                         for k in ("name", "runtime", "image", "gpus", "storage", "second_factor")
