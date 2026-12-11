@@ -285,6 +285,29 @@ class GatewayClient:
     async def cancel_job(self, job_id: str) -> None:
         await self.call("POST", f"/v1/jobs/{_q(job_id)}/cancel", {})
 
+    async def open(self, target: str, factor: str | None = None) -> dict[str, Any]:
+        """Open a multi-job target's login only: no job, no container."""
+        body = {"factor": factor} if factor else {}
+        return await self.call(
+            "POST", f"/v1/targets/{_q(target)}/open", body, timeout=CONNECT_TIMEOUT_S
+        )
+
+    async def preview(self, target: str, overrides: dict[str, Any]) -> dict[str, Any]:
+        """What sbatch and srun would receive; computed by the gateway without a login."""
+        body = {"set": overrides} if overrides else {}
+        return await self.call("POST", f"/v1/targets/{_q(target)}/preview", body)
+
+    async def shared(
+        self, target: str, overrides: dict[str, Any], factor: str | None = None
+    ) -> dict[str, Any]:
+        """Open the login and start (or reuse) the target's shared job."""
+        body: dict[str, Any] = {"set": overrides} if overrides else {}
+        if factor:
+            body["factor"] = factor
+        return await self.call(
+            "POST", f"/v1/targets/{_q(target)}/shared", body, timeout=CONNECT_TIMEOUT_S
+        )
+
     async def reload(self) -> None:
         await self.call("POST", "/v1/reload", {})
 

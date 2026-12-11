@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 from agent_dashboard.bridge import mounts, relay
 from agent_dashboard.bridge.models import (
     AgentBridge,
+    AllocationRequest,
     Bridge,
     BridgeName,
     BridgeTargets,
@@ -28,6 +29,11 @@ from agent_dashboard.bridge.models import (
     ProjectBridgeResult,
     ScopeBridges,
     ScopeState,
+    SharedJobRequest,
+    SharedJobResult,
+    SlurmConfig,
+    SlurmPreview,
+    SlurmSettings,
     SshHosts,
     StopRequest,
     UpdateRequest,
@@ -161,6 +167,53 @@ async def change_environment(
 ) -> EnvironmentChanged:
     """Change the image, GPUs or idle stop of an environment the dashboard may edit."""
     return await bridge(services).change_environment(bridge_id, body)
+
+
+@router.get("/api/bridges/{machine}/slurm", response_model=SlurmConfig)
+async def slurm_settings(machine: str, services: ServicesDep) -> SlurmConfig:
+    """Where the machine's containers run, its Slurm settings and what must be true before
+    jobs work."""
+    return await bridge(services).slurm_config(machine)
+
+
+@router.put("/api/bridges/{machine}/slurm", response_model=SlurmConfig)
+async def save_slurm_settings(
+    machine: str, body: SlurmSettings, services: ServicesDep, confirm: bool = False
+) -> SlurmConfig:
+    """Write them into the machine's own file and reload the gateway; refused (409) for a
+    machine without one, and the file is put back when the gateway refuses the result. Moving a
+    connected machine between the login host and Slurm jobs answers 409 with
+    ``needs_confirm`` first."""
+    return await bridge(services).set_slurm(machine, body, confirm)
+
+
+@router.post("/api/bridges/{bridge_id}/preview", response_model=SlurmPreview)
+async def preview_allocation(
+    bridge_id: str, body: AllocationRequest, services: ServicesDep
+) -> SlurmPreview:
+    """What sbatch and srun receive for a request, rendered by the gateway from the saved
+    settings. A refusal answers 409 with ``message`` and the ``field`` it is about."""
+    return await bridge(services).preview(bridge_id, body)
+
+
+@router.post("/api/bridges/{bridge_id}/login", response_model=Bridge)
+async def open_login(bridge_id: str, body: ConnectRequest, services: ServicesDep) -> Bridge:
+    """Log in to a multi-job unit's machine without starting a job."""
+    return await bridge(services).open_login(bridge_id, body.factor)
+
+
+@router.post("/api/bridges/{bridge_id}/shared", response_model=SharedJobResult)
+async def start_shared_job(
+    bridge_id: str, body: SharedJobRequest, services: ServicesDep
+) -> SharedJobResult:
+    """Start the unit's shared job with the request (a running one is kept)."""
+    return await bridge(services).start_shared(bridge_id, body)
+
+
+@router.post("/api/compute/jobs/{job_id}/cancel", status_code=204)
+async def cancel_job(job_id: str, services: ServicesDep) -> None:
+    """Cancel a Slurm job (scancel) of a multi-job unit."""
+    await bridge(services).cancel_job(job_id)
 
 
 @router.post("/api/bridges/{bridge_id}/connect", response_model=Bridge)

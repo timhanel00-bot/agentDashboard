@@ -52,7 +52,7 @@ one restart of the agent; the Bridge menu says so and offers it.
 - **Open**: the dashboard adds a client named `agentdash-<agent>-<bridge>-<random>`, allowed
   exactly that bridge, to the gateway's `config.toml`, reloads the gateway and connects the route
   unless it is up. The client belongs to a token the session already has. Multi-job Slurm targets
-  give the client one private job (`job_limits`).
+  give the client the private jobs set for the machine (`job_limits`, one by default).
 - **Close**: the dashboard removes the client's `[clients.*]` block, ends its sessions, cancels its
   own private jobs and reloads the gateway. The same token is refused from then on. The route stays
   up for other agents.
@@ -141,9 +141,9 @@ neither stores them nor gives them to agents. The gateway, a separate local prog
 your `ssh` would: it reads your SSH configuration and uses the host's `IdentityFile` or your SSH
 agent. Agents get only a gateway token, never a key.
 
-Slurm clusters need site settings (partition, account, node sizes). Start from
-[examples/computemcp](examples/computemcp)/systems/rosi.toml, include the file in `config.toml`
-and run `systemctl --user reload agentdash-compute-gateway`.
+A Slurm cluster is added in the same form: tick **Slurm cluster** and give the partition, account
+and time limit your site wants. Everything else is in the machine's settings afterwards, see
+[Slurm clusters](#slurm-clusters).
 
 `systemctl --user disable --now agentdash-compute-gateway` turns the gateway off;
 `journalctl --user -u agentdash-compute-gateway` shows its log.
@@ -276,6 +276,66 @@ Gestures, each with a click in the side sheet that does the same:
   side sheet: state, the server name agents see, connect (with the second factor), stop the
   container, open a terminal, scopes, edit and remove.
 
+## Slurm clusters
+
+By default a machine's container runs on the host the gateway logs in to. On a cluster that is the
+login node; its containers belong into Slurm jobs. The gear of a machine in the Compute view has
+**Where containers run** for that. With **In Slurm jobs** every unit of the machine (its default
+container and each environment) has one **shared job** that all its tasks use, and the tasks may
+submit **private jobs** of their own.
+
+The settings are written into the machine's own file `systems/<id>.toml`:
+
+| In the view | In the file |
+| --- | --- |
+| Site: partition, account, time limit, more sbatch options | `[targets.<id>.slurm.sbatch]` |
+| One compute node: CPUs, GPUs, memory | `[targets.<id>.node]` |
+| What a job asks for: the modes, most nodes | `[targets.<id>.allocation]` |
+| Advanced: how values reach sbatch and srun, srun options | `[...slurm.sbatch.mapping]`, `[...slurm.srun]`, `[...slurm.srun.mapping]` |
+| On the cluster: deploy directory, lines before the container starts | `deploy-dir` and `provision-env` in `[targets.<id>.bundle]` |
+| Private jobs per task | `job_limits` of each task's client in `config.toml` |
+
+Only these are changed; comments and other keys stay, and when the gateway refuses the new
+configuration the file gets its old text back. Combinations computeMCP refuses (the same resource
+as an option and through the mapping, for example) are marked at the control and cannot be saved.
+A machine without a file of its own shows its settings but has to be changed by hand;
+[rosi.toml](examples/computemcp/systems/rosi.toml) is a complete example with every table.
+Moving a connected machine between the login host and Slurm jobs closes it first, after asking.
+Jobs that run when you move it back go on in Slurm, but the view no longer shows them.
+
+**Before jobs work.** The settings list what has to be true. The dashboard checks the gateway, the
+bundle and the login. It cannot check these, and says so:
+
+- **The gateway's state root** must be at the same absolute path on this computer and on the
+  cluster's login and compute nodes ([Known limits](#known-limits)). A gateway on a laptop does not
+  have that by itself, and without it every job fails to open (`registry_unreadable`).
+- **The deploy directory** must be on storage that the login and compute nodes share. Without one
+  it is `bundle` in the storage folder.
+- **The container runtime** must be on the compute nodes; a line like `module load apptainer` can
+  put it there.
+
+**What Slurm gets.** Choose GPUs, CPUs, memory or a mode, and the node fills with what one job
+takes. The lines below are the gateway's own rendering of the `sbatch` and `srun` options for the
+saved settings. This needs no login and submits nothing. A request the gateway refuses is marked at
+the control it is about. Jobs on several nodes can be previewed, but computeMCP cannot run them yet.
+
+**Jobs on the Map.** A unit that runs in Slurm has a lane with its jobs: the shared one in the
+unit's colour, private ones in the colour of their task, with a line to it. Click one for its
+details and **Cancel job**.
+
+| State | Meaning |
+| --- | --- |
+| queued | Slurm has the job and waits for a free node. |
+| a time | Its container runs that long. |
+| unknown | The gateway sent the job but got no answer, so nobody knows whether Slurm has it. It keeps its slot, is never sent again and cannot be cancelled. The gateway looks for it when the login opens, once per start of the gateway. |
+| ended | Shown for half an hour. |
+
+In the panel of a unit, **Open login only** logs in without starting anything and finds running jobs
+again; **Start shared job** submits it with the request you chose. Opening a bridge for a task logs
+in and starts the shared job with the defaults. Closing the login, a lost connection or a restart of
+the gateway never ends a job; **Cancel job**, the time limit and Slurm do. Closing a bridge for a
+task cancels that task's private jobs.
+
 ## Updating the gateway
 
 Environments need computeMCP from the environments pull request, pinned by commit in
@@ -318,4 +378,5 @@ dashboard did not install is never changed: the card shows the `pip` command to 
 - **Environments of hand-written machines**: a machine defined outside a `systems/<machine>.toml`
   of its own gets environments only by hand.
 - **Quota**: a job in `submission_unknown` keeps its slot until the operator resolves it.
-- **Multi-node** Slurm jobs are not supported by computeMCP yet.
+- **Multi-node** Slurm jobs are not supported by computeMCP yet: it plans and previews them, and its
+  helper on the cluster refuses to submit them.

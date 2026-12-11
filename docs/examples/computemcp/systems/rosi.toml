@@ -1,6 +1,6 @@
 # A Slurm cluster with Apptainer, a second factor at login and multi-job support (computeMCP
 # 0.2.0): one shared job plus private jobs per client. The dashboard gives every agent's
-# client one private job (job_limits) on such a target.
+# client one private job (job_limits) by default; the machine settings change that.
 #
 # Blocker for multi-job: the gateway's durable state root (COMPUTEMCP_STATE_DIR) must be at
 # the same absolute path on the gateway host and on the cluster's login and compute nodes.

@@ -812,6 +812,82 @@
         "title": "AgentWorkspace",
         "type": "object"
       },
+      "AllocationRequest": {
+        "description": "What-if values for one allocation (computeMCP's ``--set``); null: the defaults.",
+        "properties": {
+          "cpus_per_node": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus Per Node"
+          },
+          "gpus_per_node": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus Per Node"
+          },
+          "mem_per_node": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "pattern": "^$|^[0-9]+(?:[KMGTkmgt]i?B?)?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mem Per Node"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gpu-proportional",
+                  "cpu-proportional",
+                  "full",
+                  "exclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "nodes": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nodes"
+          }
+        },
+        "title": "AllocationRequest",
+        "type": "object"
+      },
       "Attachment": {
         "description": "A file sent with a message (PLAN.md 11.9).",
         "properties": {
@@ -2414,6 +2490,13 @@
           "gateway": {
             "$ref": "#/components/schemas/BridgeTargets"
           },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/SlurmJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          },
           "scopes": {
             "items": {
               "$ref": "#/components/schemas/ScopeLine"
@@ -2433,7 +2516,8 @@
           "gateway",
           "units",
           "scopes",
-          "entries"
+          "entries",
+          "jobs"
         ],
         "title": "ComputeTopology",
         "type": "object"
@@ -4151,7 +4235,7 @@
         "type": "object"
       },
       "NewTarget": {
-        "description": "A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a\nname from the user's SSH configuration, or ``manual``) and builds its container there.\nSlurm targets are configured in the gateway's files.",
+        "description": "A new bridge: the gateway logs in to the host (``ssh_host``, a name from the user's SSH\nconfiguration, or ``manual``) and builds its container there, or with ``slurm`` in Slurm\njobs of the cluster.",
         "properties": {
           "container_key": {
             "default": "",
@@ -4231,6 +4315,16 @@
             "default": false,
             "title": "Second Factor",
             "type": "boolean"
+          },
+          "slurm": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlurmStart"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "ssh_host": {
             "anyOf": [
@@ -7114,6 +7208,53 @@
         "title": "SharePreview",
         "type": "object"
       },
+      "SharedJobRequest": {
+        "properties": {
+          "factor": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          },
+          "request": {
+            "$ref": "#/components/schemas/AllocationRequest"
+          }
+        },
+        "title": "SharedJobRequest",
+        "type": "object"
+      },
+      "SharedJobResult": {
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlurmJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job",
+          "note"
+        ],
+        "title": "SharedJobResult",
+        "type": "object"
+      },
       "Skill": {
         "properties": {
           "description": {
@@ -7439,6 +7580,845 @@
           "direct"
         ],
         "title": "SkillUser",
+        "type": "object"
+      },
+      "SlurmAllocation-Input": {
+        "description": "How a request becomes an allocation (computeMCP 10); null: computeMCP's default.",
+        "properties": {
+          "default_cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Cpus"
+          },
+          "max_nodes": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Nodes"
+          },
+          "multi_node": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "exclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multi Node"
+          },
+          "single_node": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gpu-proportional",
+                  "cpu-proportional",
+                  "full",
+                  "exclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Single Node"
+          }
+        },
+        "title": "SlurmAllocation",
+        "type": "object"
+      },
+      "SlurmAllocation-Output": {
+        "description": "How a request becomes an allocation (computeMCP 10); null: computeMCP's default.",
+        "properties": {
+          "default_cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Cpus"
+          },
+          "max_nodes": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Nodes"
+          },
+          "multi_node": {
+            "anyOf": [
+              {
+                "enum": [
+                  "full",
+                  "exclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multi Node"
+          },
+          "single_node": {
+            "anyOf": [
+              {
+                "enum": [
+                  "gpu-proportional",
+                  "cpu-proportional",
+                  "full",
+                  "exclusive"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Single Node"
+          }
+        },
+        "required": [
+          "single_node",
+          "multi_node",
+          "max_nodes",
+          "default_cpus"
+        ],
+        "title": "SlurmAllocation",
+        "type": "object"
+      },
+      "SlurmBundle-Input": {
+        "description": "Where the gateway deploys its helper on the cluster, and lines run before the runtime.",
+        "properties": {
+          "deploy_dir": {
+            "default": "",
+            "maxLength": 500,
+            "pattern": "^$|^(/|~/|\\$HOME/)[A-Za-z0-9_./${}-]*$",
+            "title": "Deploy Dir",
+            "type": "string"
+          },
+          "provision_env": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Provision Env",
+            "type": "array"
+          }
+        },
+        "title": "SlurmBundle",
+        "type": "object"
+      },
+      "SlurmBundle-Output": {
+        "description": "Where the gateway deploys its helper on the cluster, and lines run before the runtime.",
+        "properties": {
+          "deploy_dir": {
+            "default": "",
+            "maxLength": 500,
+            "pattern": "^$|^(/|~/|\\$HOME/)[A-Za-z0-9_./${}-]*$",
+            "title": "Deploy Dir",
+            "type": "string"
+          },
+          "provision_env": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Provision Env",
+            "type": "array"
+          }
+        },
+        "required": [
+          "deploy_dir",
+          "provision_env"
+        ],
+        "title": "SlurmBundle",
+        "type": "object"
+      },
+      "SlurmCheck": {
+        "description": "One thing that must be true before jobs work.",
+        "properties": {
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "missing",
+              "unknown",
+              "info"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "state",
+          "detail"
+        ],
+        "title": "SlurmCheck",
+        "type": "object"
+      },
+      "SlurmConfig": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/SlurmCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "editable": {
+            "default": false,
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "file": {
+            "default": "",
+            "title": "File",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/SlurmSettings-Output"
+          }
+        },
+        "required": [
+          "machine",
+          "settings",
+          "editable",
+          "reason",
+          "file",
+          "checks"
+        ],
+        "title": "SlurmConfig",
+        "type": "object"
+      },
+      "SlurmJob": {
+        "description": "A job of a multi-job unit: the shared one or a task's private one.",
+        "properties": {
+          "created": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created"
+          },
+          "ended": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "shared",
+              "private"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "node": {
+            "default": "",
+            "title": "Node",
+            "type": "string"
+          },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
+          "ready": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ready"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Request",
+            "type": "object"
+          },
+          "scheduler_state": {
+            "default": "",
+            "title": "Scheduler State",
+            "type": "string"
+          },
+          "slurm_id": {
+            "default": "",
+            "title": "Slurm Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task": {
+            "default": "",
+            "title": "Task",
+            "type": "string"
+          },
+          "task_name": {
+            "default": "",
+            "title": "Task Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "unit",
+          "kind",
+          "state",
+          "scheduler_state",
+          "slurm_id",
+          "node",
+          "created",
+          "ready",
+          "ended",
+          "reason",
+          "task",
+          "task_name",
+          "owner",
+          "request"
+        ],
+        "title": "SlurmJob",
+        "type": "object"
+      },
+      "SlurmNode-Input": {
+        "description": "One compute node as Slurm allocates it; null: not described.",
+        "properties": {
+          "cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "gpus": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "memory": {
+            "default": "",
+            "maxLength": 20,
+            "pattern": "^$|^[0-9]+(?:[KMGTkmgt]i?B?)?$",
+            "title": "Memory",
+            "type": "string"
+          }
+        },
+        "title": "SlurmNode",
+        "type": "object"
+      },
+      "SlurmNode-Output": {
+        "description": "One compute node as Slurm allocates it; null: not described.",
+        "properties": {
+          "cpus": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "gpus": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus"
+          },
+          "memory": {
+            "default": "",
+            "maxLength": 20,
+            "pattern": "^$|^[0-9]+(?:[KMGTkmgt]i?B?)?$",
+            "title": "Memory",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cpus",
+          "gpus",
+          "memory"
+        ],
+        "title": "SlurmNode",
+        "type": "object"
+      },
+      "SlurmOption": {
+        "description": "One manual option of a stage, without the leading ``--``. A string or number renders as\n``--key=value`` (an empty string as ``--key``), true as ``--key``, false not at all, a list\nas one ``--key=item`` per item.",
+        "properties": {
+          "key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "SlurmOption",
+        "type": "object"
+      },
+      "SlurmPlan": {
+        "properties": {
+          "cpus_per_node": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus Per Node"
+          },
+          "exclusive": {
+            "default": false,
+            "title": "Exclusive",
+            "type": "boolean"
+          },
+          "gpus_per_node": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gpus Per Node"
+          },
+          "memory_per_node_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Per Node Mib"
+          },
+          "mode": {
+            "default": "",
+            "title": "Mode",
+            "type": "string"
+          },
+          "nodes": {
+            "default": 1,
+            "title": "Nodes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "nodes",
+          "cpus_per_node",
+          "gpus_per_node",
+          "memory_per_node_mib",
+          "exclusive",
+          "mode"
+        ],
+        "title": "SlurmPlan",
+        "type": "object"
+      },
+      "SlurmPreview": {
+        "description": "What sbatch and srun receive, as the gateway renders it.",
+        "properties": {
+          "connected": {
+            "default": false,
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/SlurmPlan"
+          },
+          "quota_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Available"
+          },
+          "sbatch": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sbatch",
+            "type": "array"
+          },
+          "settings_conflict": {
+            "default": false,
+            "title": "Settings Conflict",
+            "type": "boolean"
+          },
+          "shared_reuse": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared Reuse"
+          },
+          "srun": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Srun",
+            "type": "array"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "warning": {
+            "default": "",
+            "title": "Warning",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "plan",
+          "sbatch",
+          "srun",
+          "connected",
+          "shared_reuse",
+          "settings_conflict",
+          "quota_available",
+          "warning"
+        ],
+        "title": "SlurmPreview",
+        "type": "object"
+      },
+      "SlurmSettings-Input": {
+        "description": "Where a machine's containers run and, for Slurm jobs, the site settings.",
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/SlurmAllocation-Input"
+          },
+          "bundle": {
+            "$ref": "#/components/schemas/SlurmBundle-Input"
+          },
+          "job_limit": {
+            "default": 1,
+            "maximum": 16.0,
+            "minimum": 0.0,
+            "title": "Job Limit",
+            "type": "integer"
+          },
+          "jobs": {
+            "default": false,
+            "title": "Jobs",
+            "type": "boolean"
+          },
+          "node": {
+            "$ref": "#/components/schemas/SlurmNode-Input"
+          },
+          "sbatch": {
+            "$ref": "#/components/schemas/SlurmStage-Input"
+          },
+          "srun": {
+            "$ref": "#/components/schemas/SlurmStage-Input"
+          }
+        },
+        "title": "SlurmSettings",
+        "type": "object"
+      },
+      "SlurmSettings-Output": {
+        "description": "Where a machine's containers run and, for Slurm jobs, the site settings.",
+        "properties": {
+          "allocation": {
+            "$ref": "#/components/schemas/SlurmAllocation-Output"
+          },
+          "bundle": {
+            "$ref": "#/components/schemas/SlurmBundle-Output"
+          },
+          "job_limit": {
+            "default": 1,
+            "maximum": 16.0,
+            "minimum": 0.0,
+            "title": "Job Limit",
+            "type": "integer"
+          },
+          "jobs": {
+            "default": false,
+            "title": "Jobs",
+            "type": "boolean"
+          },
+          "node": {
+            "$ref": "#/components/schemas/SlurmNode-Output"
+          },
+          "sbatch": {
+            "$ref": "#/components/schemas/SlurmStage-Output"
+          },
+          "srun": {
+            "$ref": "#/components/schemas/SlurmStage-Output"
+          }
+        },
+        "required": [
+          "jobs",
+          "node",
+          "allocation",
+          "sbatch",
+          "srun",
+          "bundle",
+          "job_limit"
+        ],
+        "title": "SlurmSettings",
+        "type": "object"
+      },
+      "SlurmStage-Input": {
+        "description": "What ``sbatch`` (or ``srun`` inside the job) receives besides the calculated request.",
+        "properties": {
+          "account": {
+            "default": "",
+            "maxLength": 200,
+            "pattern": "^[^\\s]*$",
+            "title": "Account",
+            "type": "string"
+          },
+          "mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "nodes",
+                "gpus-per-node",
+                "cpus-per-node",
+                "memory-per-node",
+                "exclusive"
+              ]
+            },
+            "title": "Mapping",
+            "type": "object"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/SlurmOption"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "title": "SlurmStage",
+        "type": "object"
+      },
+      "SlurmStage-Output": {
+        "description": "What ``sbatch`` (or ``srun`` inside the job) receives besides the calculated request.",
+        "properties": {
+          "account": {
+            "default": "",
+            "maxLength": 200,
+            "pattern": "^[^\\s]*$",
+            "title": "Account",
+            "type": "string"
+          },
+          "mapping": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "enum": [
+                "nodes",
+                "gpus-per-node",
+                "cpus-per-node",
+                "memory-per-node",
+                "exclusive"
+              ]
+            },
+            "title": "Mapping",
+            "type": "object"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/SlurmOption"
+            },
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account",
+          "options",
+          "mapping"
+        ],
+        "title": "SlurmStage",
+        "type": "object"
+      },
+      "SlurmStart": {
+        "description": "The few site settings a new Slurm cluster starts with.",
+        "properties": {
+          "account": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^[^\\s]*$",
+            "title": "Account",
+            "type": "string"
+          },
+          "partition": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.,-]*$",
+            "title": "Partition",
+            "type": "string"
+          },
+          "time": {
+            "default": "",
+            "maxLength": 20,
+            "pattern": "^$|^(\\d+-)?\\d+(:\\d{1,2}){0,2}$",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "title": "SlurmStart",
         "type": "object"
       },
       "SshHosts": {
@@ -10251,6 +11231,59 @@
         ]
       }
     },
+    "/api/bridges/{bridge_id}/login": {
+      "post": {
+        "description": "Log in to a multi-job unit's machine without starting a job.",
+        "operationId": "open_login_api_bridges__bridge_id__login_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bridge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Open Login",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridges/{bridge_id}/offer": {
       "put": {
         "description": "Offer a bridge at a scope or leave the scope out. Opening stays a step of its own for\neach task. Answers 409 with ``needs_confirm`` when this closes bridges or changes containers;\n``confirm`` goes ahead.",
@@ -10340,6 +11373,59 @@
         ]
       }
     },
+    "/api/bridges/{bridge_id}/preview": {
+      "post": {
+        "description": "What sbatch and srun receive for a request, rendered by the gateway from the saved\nsettings. A refusal answers 409 with ``message`` and the ``field`` it is about.",
+        "operationId": "preview_allocation_api_bridges__bridge_id__preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlurmPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Allocation",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridges/{bridge_id}/scopes": {
       "get": {
         "description": "The tree of all scopes with whether the bridge is offered there.",
@@ -10382,6 +11468,59 @@
           }
         },
         "summary": "Bridge Scopes",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{bridge_id}/shared": {
+      "post": {
+        "description": "Start the unit's shared job with the request (a running one is kept).",
+        "operationId": "start_shared_job_api_bridges__bridge_id__shared_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharedJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedJobResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Shared Job",
         "tags": [
           "bridge"
         ]
@@ -10488,6 +11627,110 @@
           }
         },
         "summary": "Add Environment",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{machine}/slurm": {
+      "get": {
+        "description": "Where the machine's containers run, its Slurm settings and what must be true before\njobs work.",
+        "operationId": "slurm_settings_api_bridges__machine__slurm_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlurmConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Slurm Settings",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "put": {
+        "description": "Write them into the machine's own file and reload the gateway; refused (409) for a\nmachine without one, and the file is put back when the gateway refuses the result. Moving a\nconnected machine between the login host and Slurm jobs answers 409 with\n``needs_confirm`` first.",
+        "operationId": "save_slurm_settings_api_bridges__machine__slurm_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SlurmSettings-Input"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlurmConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Slurm Settings",
         "tags": [
           "bridge"
         ]
@@ -10909,6 +12152,42 @@
         "summary": "Merge Channel",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/compute/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cancel a Slurm job (scancel) of a multi-job unit.",
+        "operationId": "cancel_job_api_compute_jobs__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Job",
+        "tags": [
+          "bridge"
         ]
       }
     },

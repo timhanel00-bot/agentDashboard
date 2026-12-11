@@ -30,7 +30,7 @@ const gateway = {
   source: 'git+https://github.com/timhanel00-bot/computeMCP@7239f51',
 };
 
-type Scenario = 'new' | 'old';
+type Scenario = 'new' | 'old' | 'slurm';
 
 /** When the connected containers came up: 1 h 12 min before the page loads. */
 const since = () => new Date(Date.now() - 72 * 60_000).toISOString();
@@ -174,7 +174,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
       { unit: 'hal', scope: 'dashboard', offered: true },
       { unit: 'rosi', scope: A, offered: true },
     ];
-    return { gateway: { ...gateway, environments: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries };
+    return { gateway: { ...gateway, environments: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries, jobs: [] };
   }
   const entries = [
     { unit: 'hal', scope: 'dashboard', offered: true },
@@ -196,7 +196,95 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
       .filter((e) => e.offered)
       .map((e) => ({ scope: refOf(e.scope), excluded: own.filter((x) => !x.offered && below(x.scope, e.scope)).map((x) => refOf(x.scope)) }));
   }
-  return { gateway, units, scopes, entries };
+  let jobs: Record<string, unknown>[] = [];
+  if (scenario === 'slurm') {
+    const rosi = units.find((u) => u.id === 'rosi')!;
+    Object.assign(rosi, { jobs: true, own_file: true, can_have_environments: true, login: 'connected', route: 'connected', connected_since: since(), gpus: ['nvidia'] });
+    jobs = [
+      job('job-shared', 'shared', 'ready', { ready: new Date(Date.now() - 47 * 60_000).toISOString(), slurm_id: '48213', node: 'gpu017', request: { 'gpus-per-node': 1 } }),
+      job('job-t5', 'private', 'pending', { task: 't5', task_name: 'crawler', slurm_id: '48301', request: { 'gpus-per-node': 4, mode: 'full' } }),
+      job('job-t7', 'private', 'submission_unknown', { task: 't7', task_name: 'deploy', request: {} }),
+    ];
+  }
+  return { gateway, units, scopes, entries, jobs };
+}
+
+function job(id: string, kind: 'shared' | 'private', state: string, over: Record<string, unknown>) {
+  return {
+    id,
+    unit: 'rosi',
+    kind,
+    state,
+    scheduler_state: state === 'pending' ? 'PENDING' : '',
+    slurm_id: '',
+    node: '',
+    created: new Date(Date.now() - 52 * 60_000).toISOString(),
+    ready: null,
+    ended: null,
+    reason: '',
+    task: '',
+    task_name: '',
+    owner: '',
+    ...over,
+  };
+}
+
+/** Rosi's settings as the dashboard's backend reads them, and a renderer like the gateway's. */
+const slurm = {
+  machine: 'rosi',
+  settings: {
+    jobs: true,
+    node: { cpus: 24, gpus: 4, memory: '378000M' },
+    allocation: { single_node: 'gpu-proportional', multi_node: 'exclusive', max_nodes: 2, default_cpus: null },
+    sbatch: {
+      account: 'proj-42',
+      options: [
+        { key: 'partition', value: 'gpu' },
+        { key: 'time', value: '01:00:00' },
+        { key: 'ntasks-per-node', value: 1 },
+      ],
+      mapping: { 'gpus-per-node': 'gres' },
+    },
+    srun: { account: '', options: [{ key: 'cpu-bind', value: 'none' }], mapping: {} },
+    bundle: { deploy_dir: '/scratch/me/computemcp/bundle', provision_env: ['export PATH=/opt/apptainer/bin:$PATH'] },
+    job_limit: 1,
+  },
+  editable: true,
+  reason: '',
+  file: '/home/me/.config/computeMCP-gateway/systems/rosi.toml',
+  checks: [
+    { id: 'gateway', label: 'The gateway runs multi-job Slurm targets', state: 'ok', detail: 'computeMCP 0.2.0' },
+    { id: 'bundle', label: 'The gateway deploys its helper (bundle)', state: 'ok', detail: 'It submits the jobs and starts the containers on the compute nodes.' },
+    { id: 'deploy', label: 'The deploy directory is on storage the login and compute nodes share', state: 'unknown', detail: '/scratch/me/computemcp/bundle: cannot be checked from here.' },
+    { id: 'state_root', label: 'The gateway’s state root is at the same path on the cluster', state: 'unknown', detail: 'Cannot be checked from here; without it every job fails to open (registry_unreadable).' },
+    { id: 'factor', label: 'The login asks for a one-time code', state: 'info', detail: 'Open the login with it; jobs keep running when the login drops.' },
+  ],
+};
+
+function render(request: { nodes?: number; gpus_per_node?: number; cpus_per_node?: number; mem_per_node?: string; mode?: string }, settings: typeof slurm.settings) {
+  const nodes = request.nodes ?? 1;
+  const asked = Number((request.mem_per_node ?? '0').replace('M', ''));
+  if (asked > 300_000) return { status: 409, json: { detail: { message: `target 'rosi': requested ${asked} MiB per node exceed the node capacity`, field: 'mem_per_node' } } };
+  const whole = nodes > 1 || request.mode === 'full' || request.mode === 'exclusive';
+  const gpus = whole ? 4 : (request.gpus_per_node ?? 1);
+  const cpus = request.cpus_per_node ?? gpus * 6;
+  const memory = request.mem_per_node ? Number(request.mem_per_node.replace('M', '')) : gpus * 94500;
+  const exclusive = nodes > 1 || request.mode === 'exclusive';
+  const manual = settings.sbatch.options.map((o) => `--${o.key}=${String(o.value)}`);
+  return {
+    status: 200,
+    json: {
+      unit: 'rosi',
+      plan: { nodes, cpus_per_node: cpus, gpus_per_node: gpus, memory_per_node_mib: memory, exclusive, mode: request.mode ?? (nodes > 1 ? 'exclusive' : 'gpu-proportional') },
+      sbatch: ['--account=proj-42', ...manual, `--gres=gpu:${gpus}`, `--nodes=${nodes}`, `--cpus-per-task=${cpus}`, `--mem=${memory}M`, ...(exclusive ? ['--exclusive'] : [])],
+      srun: ['--cpu-bind=none'],
+      connected: true,
+      shared_reuse: 'job-shared',
+      settings_conflict: false,
+      quota_available: true,
+      warning: '',
+    },
+  };
 }
 
 async function serve(page: Page, projectA: string, scenario: Scenario = 'new') {
@@ -207,6 +295,41 @@ async function serve(page: Page, projectA: string, scenario: Scenario = 'new') {
   await page.route('**/api/bridges/*/environments', (route) => {
     sent.push({ url: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
     return route.fulfill({ status: 201, json: { ...topology.units[0], id: 'hal.cuda-2', parent: 'hal', name: 'cuda' } });
+  });
+  let current = slurm;
+  // HAL runs its container on the login host; its settings hold nothing for Slurm yet.
+  await page.route('**/api/bridges/hal/slurm', (route) =>
+    route.fulfill({
+      json: {
+        ...slurm,
+        machine: 'hal',
+        file: '/home/me/.config/computeMCP-gateway/systems/hal.toml',
+        settings: {
+          jobs: false,
+          node: { cpus: null, gpus: null, memory: '' },
+          allocation: { single_node: null, multi_node: null, max_nodes: null, default_cpus: null },
+          sbatch: { account: '', options: [], mapping: {} },
+          srun: { account: '', options: [], mapping: {} },
+          bundle: { deploy_dir: '', provision_env: [] },
+          job_limit: 1,
+        },
+      },
+    }),
+  );
+  await page.route('**/api/bridges/rosi/slurm*', (route) => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as typeof slurm.settings;
+      sent.push({ url: new URL(route.request().url()).pathname, body });
+      current = { ...current, settings: body };
+    }
+    return route.fulfill({ json: current });
+  });
+  await page.route('**/api/bridges/*/preview', (route) => route.fulfill(render(route.request().postDataJSON(), current.settings)));
+  await page.route('**/api/compute/jobs/*/cancel', (route) => {
+    sent.push({ url: new URL(route.request().url()).pathname, body: null });
+    const id = new URL(route.request().url()).pathname.split('/').at(-2);
+    Object.assign(topology.jobs.find((j) => j.id === id)!, { state: 'stopping' });
+    return route.fulfill({ status: 204 });
   });
   await page.route('**/api/bridges', (route) => route.fulfill({ json: topology.units }));
   await page.route('**/api/bridges/*/scopes', (route) =>
@@ -349,4 +472,91 @@ test('the Compute map shows machines, environments and who may use them', async 
   await page.waitForTimeout(500);
   if (shot('list')) await page.screenshot({ path: shot('list') });
   await page.getByRole('radio', { name: 'Map' }).click();
+});
+
+test('a Slurm cluster is set up, previewed and its jobs steered from the map', async ({ page, request }) => {
+  const sent = await openMap(page, request, 'slurm');
+  const lane = page.getByLabel('Jobs of Rosi cluster');
+  await expect(lane.getByRole('button', { name: /crawler/ })).toContainText('queued');
+  await expect(lane.getByRole('button', { name: /deploy/ })).toContainText('unknown');
+  await page.waitForTimeout(600);
+  if (shot('slurm-map')) await page.screenshot({ path: shot('slurm-map') });
+
+  const sheet = page.getByRole('complementary', { name: 'details' });
+  await page.getByRole('button', { name: 'Machine Rosi cluster' }).click();
+  await expect(sheet.getByRole('radio', { name: /In Slurm jobs/ })).toBeChecked();
+  await sheet.getByText('What Slurm gets').scrollIntoViewIfNeeded();
+  if (shot('slurm-machine')) await page.screenshot({ path: shot('slurm-machine') });
+  await expect(sheet.locator('.cx-arg', { hasText: '--gres=gpu:1' })).toBeVisible();
+  // What if: two GPUs, drawn into the node and rendered; three nodes are refused at the control.
+  const what = sheet.locator('.cx-whatif');
+  await what.getByRole('button', { name: '2 GPUs per node' }).click();
+  await expect(sheet.locator('.cx-arg', { hasText: '--gres=gpu:2' })).toBeVisible();
+  await page.waitForTimeout(500);
+  if (shot('slurm-preview')) await page.screenshot({ path: shot('slurm-preview') });
+  await what.getByLabel('Memory', { exact: true }).focus();
+  await page.keyboard.press('End');
+  await expect(what.locator('.cx-whatif__line--refused')).toContainText('Memory');
+  await expect(what).toContainText('exceed the node capacity');
+  if (shot('slurm-refused')) await page.screenshot({ path: shot('slurm-refused') });
+  await what.getByRole('button', { name: 'Back to the defaults' }).click();
+
+  // The settings: a longer time limit, an option that clashes with the mapping, two private jobs.
+  await sheet.getByRole('button', { name: '4 h' }).click();
+  await sheet.getByRole('button', { name: 'Add an option' }).first().click();
+  await sheet.getByLabel('Option 2').fill('gres');
+  await sheet.getByLabel('Value of gres').fill('gpu:2');
+  await expect(sheet).toContainText('Conflicts with passing gpus per node as --gres');
+  await expect(sheet.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.waitForTimeout(500);
+  if (shot('slurm-conflict')) await page.screenshot({ path: shot('slurm-conflict') });
+  await sheet.getByRole('button', { name: 'Remove gres' }).click();
+  await sheet.getByRole('button', { name: 'Private jobs per task: more' }).click();
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(sheet).toContainText('Saved to');
+  const put = sent.find((x) => x.url === '/api/bridges/rosi/slurm')!.body as typeof slurm.settings;
+  expect(put.job_limit).toBe(2);
+  expect(put.sbatch.options).toContainEqual({ key: 'time', value: '04:00:00' });
+  expect(put.sbatch.options).not.toContainEqual(expect.objectContaining({ key: 'gres' }));
+  await sheet.evaluate((el) => (el.scrollTop = 0));
+  await page.waitForTimeout(500);
+  if (shot('slurm-settings')) await page.screenshot({ path: shot('slurm-settings') });
+
+  // A job from its tile: what it is, and Cancel.
+  await lane.getByRole('button', { name: /deploy/ }).click();
+  await expect(sheet).toContainText('nobody knows whether it runs');
+  await expect(sheet.getByRole('button', { name: 'Cancel job' })).toBeDisabled();
+  await lane.getByRole('button', { name: /crawler/ }).click();
+  await expect(sheet).toContainText('4 GPUs per node, mode full');
+  await page.waitForTimeout(400);
+  if (shot('slurm-job')) await page.screenshot({ path: shot('slurm-job') });
+  await sheet.getByRole('button', { name: 'Cancel job' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel job' }).click();
+  await expect.poll(() => sent.some((x) => x.url === '/api/compute/jobs/job-t5/cancel')).toBe(true);
+  await expect(sheet).toContainText('cancelling');
+
+  await page.getByRole('button', { name: 'Environment Rosi cluster' }).click();
+  await expect(sheet.getByRole('button', { name: 'Shared job exists' })).toBeDisabled();
+  await page.waitForTimeout(400);
+  if (shot('slurm-unit')) await page.screenshot({ path: shot('slurm-unit') });
+
+  // A machine that runs on its login host becomes a Slurm one; what it starts with.
+  await page.getByRole('button', { name: 'Settings of HAL' }).click();
+  await sheet.getByRole('radio', { name: /In Slurm jobs/ }).click();
+  await expect(sheet).toContainText('Before jobs work');
+  await expect(sheet).toContainText('--time=01:00:00');
+  await expect(sheet.getByLabel('Option 1')).toHaveValue('ntasks-per-node');
+  await page.waitForTimeout(500);
+  if (shot('slurm-first')) await page.screenshot({ path: shot('slurm-first') });
+
+  await page.getByRole('button', { name: 'machine', exact: true }).click();
+  await sheet.getByRole('checkbox', { name: /Slurm cluster/ }).check();
+  await expect(sheet.getByLabel('Partition')).toBeVisible();
+  await sheet.getByLabel('Partition').scrollIntoViewIfNeeded();
+  await page.getByRole('button', { name: 'toggle theme' }).click();
+  await page.waitForTimeout(400);
+  if (shot('slurm-add-dark')) await page.screenshot({ path: shot('slurm-add-dark') });
+  await page.getByRole('button', { name: 'Machine Rosi cluster' }).click();
+  await page.waitForTimeout(700);
+  if (shot('slurm-dark')) await page.screenshot({ path: shot('slurm-dark') });
 });

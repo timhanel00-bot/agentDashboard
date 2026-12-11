@@ -53,6 +53,15 @@ export function ComputeView() {
       if (timer) clearTimeout(timer);
     };
   }, []);
+  // Jobs change without an event: ask again while there are units that run jobs, more often
+  // while one is on its way.
+  const jobs = topology?.units.some((u) => u.jobs && u.configured) ?? false;
+  const moving = topology?.jobs.some((j) => ['submitting', 'pending', 'starting', 'stopping'].includes(j.state)) ?? false;
+  useEffect(() => {
+    if (!jobs) return;
+    const timer = setInterval(() => document.visibilityState === 'visible' && void useCompute.getState().load(), moving ? 5_000 : 20_000);
+    return () => clearInterval(timer);
+  }, [jobs, moving]);
   useEffect(() => () => useCompute.setState({ selection: null, hover: null, form: null }), []);
 
   return (

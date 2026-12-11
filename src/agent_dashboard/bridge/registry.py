@@ -22,6 +22,7 @@ from agent_dashboard.store import Store
 
 DASHBOARD = "dashboard"
 _MIGRATED = "bridge-registry"
+_JOB_LIMITS = "bridge-job-limits"
 
 
 def project_scope(project_id: str) -> str:
@@ -186,6 +187,18 @@ class BridgeRegistry:
     def rename(self, bridge: str, name: str) -> None:
         self.store.execute(
             "INSERT OR REPLACE INTO bridge_names(bridge, name) VALUES(?,?)", [bridge, name]
+        )
+
+    def job_limits(self) -> dict[str, int]:
+        """Private jobs a task may hold on each unit of a machine, by machine (default 1)."""
+        row = self.store.query_one("SELECT data FROM settings WHERE key=?", [_JOB_LIMITS])
+        return dict(json.loads(row["data"])) if row else {}
+
+    def set_job_limit(self, machine: str, limit: int) -> None:
+        limits = {**self.job_limits(), machine: limit}
+        self.store.execute(
+            "INSERT OR REPLACE INTO settings(key, data) VALUES(?, ?)",
+            [_JOB_LIMITS, json.dumps(limits)],
         )
 
     def forget(self, bridge: str) -> None:

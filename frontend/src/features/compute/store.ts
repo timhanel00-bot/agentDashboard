@@ -6,6 +6,7 @@ import type { Schemas } from '../../api/types';
 import { confirmed } from '../../app/confirmed';
 import { noteUnits, useBridge } from '../bridge/store';
 import type { Hover, Topology } from './derive';
+import type { Job, Preview, Request, Settings, SlurmConfig } from './slurm';
 
 export type Mode = 'map' | 'list';
 export type Layers = 'rules' | 'live' | 'both';
@@ -17,6 +18,7 @@ export type Selection =
   | { kind: 'machine'; id: string }
   | { kind: 'task'; id: string }
   | { kind: 'scope'; id: string }
+  | { kind: 'job'; id: string }
   /** The form for a new machine, with the image dropped on "+ machine". */
   | { kind: 'add-machine'; id: string; image: string };
 
@@ -44,6 +46,8 @@ interface ComputeStore {
   shake: { machine: string; n: number } | null;
   /** The computeMCP update, wherever it was started. */
   update: UpdateState;
+  /** The what-if request per unit: the preview shows it, "Start shared job" sends it. */
+  whatIf: Record<string, Request>;
   load(): Promise<void>;
   setMode(mode: Mode): void;
   setLayers(layers: Layers): void;
@@ -54,6 +58,7 @@ interface ComputeStore {
   closeForm(): void;
   refuse(machine: string): void;
   runUpdate(): Promise<void>;
+  setWhatIf(unit: string, request: Request): void;
 }
 
 export interface UpdateState {
@@ -77,6 +82,7 @@ export const useCompute = create<ComputeStore>()((set, get) => ({
   form: null,
   shake: null,
   update: { phase: 'idle', since: 0, error: null },
+  whatIf: {},
   async load() {
     // One request at a time; a change meanwhile loads once more afterwards.
     if (loading) {
@@ -117,6 +123,7 @@ export const useCompute = create<ComputeStore>()((set, get) => ({
   toggle: (scope, collapsed) => set((s) => ({ collapsed: { ...s.collapsed, [scope]: collapsed } })),
   openForm: (machine, image) => set({ form: { machine, image } }),
   closeForm: () => set({ form: null }),
+  setWhatIf: (unit, request) => set((s) => ({ whatIf: { ...s.whatIf, [unit]: request } })),
   refuse: (machine) => set((s) => ({ shake: { machine, n: (s.shake?.n ?? 0) + 1 } })),
   async runUpdate() {
     if (get().update.phase === 'running') return;
@@ -203,4 +210,48 @@ export async function updateGateway(onStart?: () => void) {
   if (info) useBridge.setState({ targets: info });
   bump();
   return info;
+}
+
+// ------------------------------------------------------------------------------- Slurm
+
+export function loadSlurm(machine: string): Promise<SlurmConfig> {
+  return unwrap(api.GET('/api/bridges/{machine}/slurm', machinePath(machine)));
+}
+
+/** Write where the machine's containers run and its Slurm settings; the gateway reloads. Null
+ * when the user did not agree to what moving the containers ends. */
+export async function saveSlurm(machine: string, name: string, settings: Settings): Promise<SlurmConfig | null> {
+  const title = settings.jobs ? `Run the containers of ${name} in Slurm jobs?` : `Run the containers of ${name} on its login host?`;
+  const config = await confirmed(title, 'Move them', (confirm) =>
+    unwrap(
+      api.PUT('/api/bridges/{machine}/slurm', {
+        params: { path: { machine }, query: { confirm } },
+        body: settings,
+      }),
+    ),
+  );
+  bump();
+  return config ?? null;
+}
+
+export function previewAllocation(id: string, request: Request): Promise<Preview> {
+  return unwrap(api.POST('/api/bridges/{bridge_id}/preview', { ...unitPath(id), body: request }));
+}
+
+/** Log in to the cluster without starting a job. */
+export async function openLogin(id: string, factor?: string) {
+  const unit = await unwrap(api.POST('/api/bridges/{bridge_id}/login', { ...unitPath(id), body: { factor: factor || null } }));
+  bump();
+  return unit;
+}
+
+export async function startSharedJob(id: string, request: Request, factor?: string): Promise<{ job: Job | null; note: string }> {
+  const result = await unwrap(api.POST('/api/bridges/{bridge_id}/shared', { ...unitPath(id), body: { request, factor: factor || null } }));
+  bump();
+  return { job: result.job ?? null, note: result.note ?? '' };
+}
+
+export async function cancelJob(id: string) {
+  await unwrap(api.POST('/api/compute/jobs/{job_id}/cancel', { params: { path: { job_id: id } } }));
+  bump();
 }

@@ -222,8 +222,109 @@ class FakeComputeGateway:
         self.calls.append(("close_sessions", client_id))
 
     async def cancel_job(self, job_id: str) -> None:
+        from agent_dashboard.bridge.gateway import GatewayError
+
         self._check()
         self.calls.append(("cancel_job", job_id))
+        for job in self.jobs_:
+            if job.get("job_id") == job_id:
+                if job["state"] in ("submitting", "submission_unknown"):
+                    raise GatewayError(
+                        409, f"illegal job transition '{job['state']}' -> 'stopping'"
+                    )
+                if job["state"] != "terminal":
+                    job.update(state="stopping", scheduler_state="CANCELLING")
+
+    def _slurm(self, target: str) -> dict:
+        """The raw target table of ``target`` (an environment: its machine's)."""
+        from agent_dashboard.bridge.gateway import _load_merged
+
+        cfg = self._units()[target]
+        return _load_merged(self.files.config)["targets"][cfg.environment_of or target]
+
+    async def open(self, target: str, factor: str | None = None) -> dict:
+        self._check()
+        self.calls.append(("open", target, factor))
+        return await self.connect(target, factor)
+
+    async def preview(self, target: str, overrides: dict) -> dict:
+        """A small stand-in for computeMCP's renderer: manual options, then the request."""
+        from agent_dashboard.bridge.gateway import GatewayError
+
+        self._check()
+        self.calls.append(("preview", target, dict(overrides)))
+        raw = self._slurm(target)
+        sbatch = (raw.get("slurm") or {}).get("sbatch") or {}
+        node, alloc = raw.get("node") or {}, raw.get("allocation") or {}
+        nodes = int(overrides.get("nodes", 1))
+        if nodes > int(alloc.get("max-nodes", 1 << 30)):
+            raise GatewayError(
+                400,
+                f"target '{target}': requested {nodes} nodes exceed max-nodes = "
+                f"{alloc['max-nodes']}",
+            )
+        gpus = int(overrides.get("gpus-per-node", 1 if node.get("gpus") else 0))
+        if node.get("gpus") and gpus > node["gpus"]:
+            raise GatewayError(
+                400,
+                f"target '{target}': requested {gpus} GPUs per node exceed the node "
+                f"capacity of {node['gpus']}",
+            )
+        args = [f"--account={sbatch['account']}"] if sbatch.get("account") else []
+        args += [f"--{k}={v}" for k, v in sbatch.items() if k not in ("account", "mapping")]
+        args += [f"--nodes={nodes}"] + ([f"--gpus-per-node={gpus}"] if gpus else [])
+        shared = next(
+            (
+                j["job_id"]
+                for j in self.jobs_
+                if j["target"] == target and j["kind"] == "shared" and j["state"] != "terminal"
+            ),
+            False,
+        )
+        plan = {
+            "nodes": nodes,
+            "gpus_per_node": gpus or None,
+            "cpus_per_node": None,
+            "memory_per_node_mib": None,
+            "exclusive": False,
+            "mode": "gpu-proportional",
+        }
+        return {
+            "target": target,
+            "connected": self.routes[target]["state"] == "connected",
+            "planned": {"plan": plan},
+            "sbatch_args": args,
+            "srun_args": [],
+            "shared_reuse": shared,
+            "settings_conflict": False,
+            "quota_available": True,
+        }
+
+    async def shared(self, target: str, overrides: dict, factor: str | None = None) -> dict:
+        self._check()
+        self.calls.append(("shared", target, dict(overrides)))
+        route = await self.connect(target, factor)
+        job = next(
+            (
+                j
+                for j in self.jobs_
+                if j["target"] == target and j["kind"] == "shared" and j["state"] != "terminal"
+            ),
+            None,
+        )
+        if job is None:
+            job = {
+                "job_id": f"job-{len(self.jobs_) + 1:032x}",
+                "target": target,
+                "kind": "shared",
+                "state": "pending",
+                "scheduler_state": "PENDING",
+                "slurm_job_id": str(4711 + len(self.jobs_)),
+                "parameters": {"set": dict(overrides)} if overrides else {},
+                "created_at": 1767261600.0,
+            }
+            self.jobs_.append(job)
+        return {**route, "job": dict(job), "job_id": job["job_id"]}
 
     async def reload(self) -> None:
         """Takes over the targets and clients of the configuration (with its includes);

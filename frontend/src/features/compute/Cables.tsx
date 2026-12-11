@@ -6,6 +6,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Fragment, type PointerEvent as ReactPointerEvent } from 'react';
 import { initials, unitColour } from '../bridge/units';
+import { taskColour } from './slurm';
 import type { Focus, Model } from './derive';
 import { SPRING } from './Hub';
 import type { CableLayout, Layout, Point } from './layout';
@@ -145,6 +146,21 @@ export function Wires({
                 <motion.path className="cx-live__glow" initial={false} animate={{ d: line.d }} transition={SPRING} />
                 <motion.path className="cx-live__line" initial={false} animate={{ d: line.d }} transition={SPRING} />
               </motion.g>
+            );
+          })}
+        {live &&
+          layout.jobLines.map((line) => {
+            const dim = focus !== null && !focus.scopes.has(`node:${line.task}`);
+            return (
+              <motion.path
+                key={`job:${line.id}`}
+                className={`cx-job-line${line.waiting ? ' cx-job-line--waiting' : ''}${dim ? ' cx-dim' : ''}`}
+                style={{ ['--cx-job' as string]: taskColour(line.task) }}
+                initial={{ opacity: 0, pathLength: 0, d: line.d }}
+                animate={{ opacity: 1, pathLength: 1, d: line.d }}
+                exit={{ opacity: 0 }}
+                transition={{ ...SPRING, pathLength: DRAW }}
+              />
             );
           })}
       </AnimatePresence>

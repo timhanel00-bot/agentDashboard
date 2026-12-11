@@ -32,11 +32,11 @@ export function stateOf(unit: Unit, now: number): { led: string; text: string } 
   const led = ledOf(unit);
   const since = unit.connected_since ? Date.parse(unit.connected_since) : NaN;
   const text = {
-    connected: Number.isNaN(since) ? 'running' : `running · ${duration(now - since)}`,
+    connected: `${unit.jobs ? 'logged in' : 'running'}${Number.isNaN(since) ? '' : ` · ${duration(now - since)}`}`,
     connecting: 'connecting',
     waiting: 'needs your code',
     failed: 'failed',
-    off: 'stopped or not created yet',
+    off: unit.jobs ? 'not logged in' : 'stopped or not created yet',
     missing: 'not set up',
   }[led]!;
   return { led, text };

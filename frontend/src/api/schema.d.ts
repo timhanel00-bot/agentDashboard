@@ -796,6 +796,26 @@ export interface paths {
         patch: operations["change_environment_api_bridges__bridge_id__environment_patch"];
         trace?: never;
     };
+    "/api/bridges/{bridge_id}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Login
+         * @description Log in to a multi-job unit's machine without starting a job.
+         */
+        post: operations["open_login_api_bridges__bridge_id__login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridges/{bridge_id}/offer": {
         parameters: {
             query?: never;
@@ -838,6 +858,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridges/{bridge_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Allocation
+         * @description What sbatch and srun receive for a request, rendered by the gateway from the saved
+         *     settings. A refusal answers 409 with ``message`` and the ``field`` it is about.
+         */
+        post: operations["preview_allocation_api_bridges__bridge_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridges/{bridge_id}/scopes": {
         parameters: {
             query?: never;
@@ -852,6 +893,26 @@ export interface paths {
         get: operations["bridge_scopes_api_bridges__bridge_id__scopes_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{bridge_id}/shared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Shared Job
+         * @description Start the unit's shared job with the request (a running one is kept).
+         */
+        post: operations["start_shared_job_api_bridges__bridge_id__shared_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -894,6 +955,34 @@ export interface paths {
          *     unless the gateway knows environments and the machine has a file of its own.
          */
         post: operations["add_environment_api_bridges__machine__environments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{machine}/slurm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Slurm Settings
+         * @description Where the machine's containers run, its Slurm settings and what must be true before
+         *     jobs work.
+         */
+        get: operations["slurm_settings_api_bridges__machine__slurm_get"];
+        /**
+         * Save Slurm Settings
+         * @description Write them into the machine's own file and reload the gateway; refused (409) for a
+         *     machine without one, and the file is put back when the gateway refuses the result. Moving a
+         *     connected machine between the login host and Slurm jobs answers 409 with
+         *     ``needs_confirm`` first.
+         */
+        put: operations["save_slurm_settings_api_bridges__machine__slurm_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1026,6 +1115,26 @@ export interface paths {
          *     and message history), so one channel and one port remain.
          */
         post: operations["merge_channel_api_channels__channel_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Job
+         * @description Cancel a Slurm job (scancel) of a multi-job unit.
+         */
+        post: operations["cancel_job_api_compute_jobs__job_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2822,6 +2931,22 @@ export interface components {
             workspace: string;
         };
         /**
+         * AllocationRequest
+         * @description What-if values for one allocation (computeMCP's ``--set``); null: the defaults.
+         */
+        AllocationRequest: {
+            /** Cpus Per Node */
+            cpus_per_node?: number | null;
+            /** Gpus Per Node */
+            gpus_per_node?: number | null;
+            /** Mem Per Node */
+            mem_per_node?: string | null;
+            /** Mode */
+            mode?: ("gpu-proportional" | "cpu-proportional" | "full" | "exclusive") | null;
+            /** Nodes */
+            nodes?: number | null;
+        };
+        /**
          * Attachment
          * @description A file sent with a message (PLAN.md 11.9).
          */
@@ -3548,6 +3673,8 @@ export interface components {
             /** Entries */
             entries: components["schemas"]["OfferEntry"][];
             gateway: components["schemas"]["BridgeTargets"];
+            /** Jobs */
+            jobs: components["schemas"]["SlurmJob"][];
             /** Scopes */
             scopes: components["schemas"]["ScopeLine"][];
             /** Units */
@@ -4244,9 +4371,9 @@ export interface components {
         };
         /**
          * NewTarget
-         * @description A new bridge to a host without a scheduler: the gateway logs in to the host (``ssh_host``, a
-         *     name from the user's SSH configuration, or ``manual``) and builds its container there.
-         *     Slurm targets are configured in the gateway's files.
+         * @description A new bridge: the gateway logs in to the host (``ssh_host``, a name from the user's SSH
+         *     configuration, or ``manual``) and builds its container there, or with ``slurm`` in Slurm
+         *     jobs of the cluster.
          */
         NewTarget: {
             /**
@@ -4287,6 +4414,7 @@ export interface components {
              * @default false
              */
             second_factor?: boolean;
+            slurm?: components["schemas"]["SlurmStart"] | null;
             /** Ssh Host */
             ssh_host?: string | null;
             /**
@@ -5403,6 +5531,21 @@ export interface components {
             /** Target Name */
             target_name: string;
         };
+        /** SharedJobRequest */
+        SharedJobRequest: {
+            /** Factor */
+            factor?: string | null;
+            request?: components["schemas"]["AllocationRequest"];
+        };
+        /** SharedJobResult */
+        SharedJobResult: {
+            job: components["schemas"]["SlurmJob"] | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** Skill */
         Skill: {
             /** Description */
@@ -5529,6 +5672,360 @@ export interface components {
             kind: "agent" | "group" | "preset" | "project" | "shared";
             /** Name */
             name: string;
+        };
+        /**
+         * SlurmAllocation
+         * @description How a request becomes an allocation (computeMCP 10); null: computeMCP's default.
+         */
+        "SlurmAllocation-Input": {
+            /** Default Cpus */
+            default_cpus?: number | null;
+            /** Max Nodes */
+            max_nodes?: number | null;
+            /** Multi Node */
+            multi_node?: ("full" | "exclusive") | null;
+            /** Single Node */
+            single_node?: ("gpu-proportional" | "cpu-proportional" | "full" | "exclusive") | null;
+        };
+        /**
+         * SlurmAllocation
+         * @description How a request becomes an allocation (computeMCP 10); null: computeMCP's default.
+         */
+        "SlurmAllocation-Output": {
+            /** Default Cpus */
+            default_cpus: number | null;
+            /** Max Nodes */
+            max_nodes: number | null;
+            /** Multi Node */
+            multi_node: ("full" | "exclusive") | null;
+            /** Single Node */
+            single_node: ("gpu-proportional" | "cpu-proportional" | "full" | "exclusive") | null;
+        };
+        /**
+         * SlurmBundle
+         * @description Where the gateway deploys its helper on the cluster, and lines run before the runtime.
+         */
+        "SlurmBundle-Input": {
+            /**
+             * Deploy Dir
+             * @default
+             */
+            deploy_dir?: string;
+            /** Provision Env */
+            provision_env?: string[];
+        };
+        /**
+         * SlurmBundle
+         * @description Where the gateway deploys its helper on the cluster, and lines run before the runtime.
+         */
+        "SlurmBundle-Output": {
+            /**
+             * Deploy Dir
+             * @default
+             */
+            deploy_dir: string;
+            /** Provision Env */
+            provision_env: string[];
+        };
+        /**
+         * SlurmCheck
+         * @description One thing that must be true before jobs work.
+         */
+        SlurmCheck: {
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "missing" | "unknown" | "info";
+        };
+        /** SlurmConfig */
+        SlurmConfig: {
+            /** Checks */
+            checks: components["schemas"]["SlurmCheck"][];
+            /**
+             * Editable
+             * @default false
+             */
+            editable: boolean;
+            /**
+             * File
+             * @default
+             */
+            file: string;
+            /** Machine */
+            machine: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            settings: components["schemas"]["SlurmSettings-Output"];
+        };
+        /**
+         * SlurmJob
+         * @description A job of a multi-job unit: the shared one or a task's private one.
+         */
+        SlurmJob: {
+            /** Created */
+            created: string | null;
+            /** Ended */
+            ended: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "shared" | "private";
+            /**
+             * Node
+             * @default
+             */
+            node: string;
+            /**
+             * Owner
+             * @default
+             */
+            owner: string;
+            /** Ready */
+            ready: string | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Request */
+            request: {
+                [key: string]: number | string;
+            };
+            /**
+             * Scheduler State
+             * @default
+             */
+            scheduler_state: string;
+            /**
+             * Slurm Id
+             * @default
+             */
+            slurm_id: string;
+            /** State */
+            state: string;
+            /**
+             * Task
+             * @default
+             */
+            task: string;
+            /**
+             * Task Name
+             * @default
+             */
+            task_name: string;
+            /** Unit */
+            unit: string;
+        };
+        /**
+         * SlurmNode
+         * @description One compute node as Slurm allocates it; null: not described.
+         */
+        "SlurmNode-Input": {
+            /** Cpus */
+            cpus?: number | null;
+            /** Gpus */
+            gpus?: number | null;
+            /**
+             * Memory
+             * @default
+             */
+            memory?: string;
+        };
+        /**
+         * SlurmNode
+         * @description One compute node as Slurm allocates it; null: not described.
+         */
+        "SlurmNode-Output": {
+            /** Cpus */
+            cpus: number | null;
+            /** Gpus */
+            gpus: number | null;
+            /**
+             * Memory
+             * @default
+             */
+            memory: string;
+        };
+        /**
+         * SlurmOption
+         * @description One manual option of a stage, without the leading ``--``. A string or number renders as
+         *     ``--key=value`` (an empty string as ``--key``), true as ``--key``, false not at all, a list
+         *     as one ``--key=item`` per item.
+         */
+        SlurmOption: {
+            /** Key */
+            key: string;
+            /** Value */
+            value: boolean | number | string | (number | string)[];
+        };
+        /** SlurmPlan */
+        SlurmPlan: {
+            /** Cpus Per Node */
+            cpus_per_node: number | null;
+            /**
+             * Exclusive
+             * @default false
+             */
+            exclusive: boolean;
+            /** Gpus Per Node */
+            gpus_per_node: number | null;
+            /** Memory Per Node Mib */
+            memory_per_node_mib: number | null;
+            /**
+             * Mode
+             * @default
+             */
+            mode: string;
+            /**
+             * Nodes
+             * @default 1
+             */
+            nodes: number;
+        };
+        /**
+         * SlurmPreview
+         * @description What sbatch and srun receive, as the gateway renders it.
+         */
+        SlurmPreview: {
+            /**
+             * Connected
+             * @default false
+             */
+            connected: boolean;
+            plan: components["schemas"]["SlurmPlan"];
+            /** Quota Available */
+            quota_available: boolean | null;
+            /** Sbatch */
+            sbatch: string[];
+            /**
+             * Settings Conflict
+             * @default false
+             */
+            settings_conflict: boolean;
+            /** Shared Reuse */
+            shared_reuse: string | null;
+            /** Srun */
+            srun: string[];
+            /** Unit */
+            unit: string;
+            /**
+             * Warning
+             * @default
+             */
+            warning: string;
+        };
+        /**
+         * SlurmSettings
+         * @description Where a machine's containers run and, for Slurm jobs, the site settings.
+         */
+        "SlurmSettings-Input": {
+            allocation?: components["schemas"]["SlurmAllocation-Input"];
+            bundle?: components["schemas"]["SlurmBundle-Input"];
+            /**
+             * Job Limit
+             * @default 1
+             */
+            job_limit?: number;
+            /**
+             * Jobs
+             * @default false
+             */
+            jobs?: boolean;
+            node?: components["schemas"]["SlurmNode-Input"];
+            sbatch?: components["schemas"]["SlurmStage-Input"];
+            srun?: components["schemas"]["SlurmStage-Input"];
+        };
+        /**
+         * SlurmSettings
+         * @description Where a machine's containers run and, for Slurm jobs, the site settings.
+         */
+        "SlurmSettings-Output": {
+            allocation: components["schemas"]["SlurmAllocation-Output"];
+            bundle: components["schemas"]["SlurmBundle-Output"];
+            /**
+             * Job Limit
+             * @default 1
+             */
+            job_limit: number;
+            /**
+             * Jobs
+             * @default false
+             */
+            jobs: boolean;
+            node: components["schemas"]["SlurmNode-Output"];
+            sbatch: components["schemas"]["SlurmStage-Output"];
+            srun: components["schemas"]["SlurmStage-Output"];
+        };
+        /**
+         * SlurmStage
+         * @description What ``sbatch`` (or ``srun`` inside the job) receives besides the calculated request.
+         */
+        "SlurmStage-Input": {
+            /**
+             * Account
+             * @default
+             */
+            account?: string;
+            /** Mapping */
+            mapping?: {
+                [key: string]: string;
+            };
+            /** Options */
+            options?: components["schemas"]["SlurmOption"][];
+        };
+        /**
+         * SlurmStage
+         * @description What ``sbatch`` (or ``srun`` inside the job) receives besides the calculated request.
+         */
+        "SlurmStage-Output": {
+            /**
+             * Account
+             * @default
+             */
+            account: string;
+            /** Mapping */
+            mapping: {
+                [key: string]: string;
+            };
+            /** Options */
+            options: components["schemas"]["SlurmOption"][];
+        };
+        /**
+         * SlurmStart
+         * @description The few site settings a new Slurm cluster starts with.
+         */
+        SlurmStart: {
+            /**
+             * Account
+             * @default
+             */
+            account?: string;
+            /**
+             * Partition
+             * @default
+             */
+            partition?: string;
+            /**
+             * Time
+             * @default
+             */
+            time?: string;
         };
         /**
          * SshHosts
@@ -7286,6 +7783,41 @@ export interface operations {
             };
         };
     };
+    open_login_api_bridges__bridge_id__login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     offer_bridge_api_bridges__bridge_id__offer_put: {
         parameters: {
             query?: never;
@@ -7350,6 +7882,41 @@ export interface operations {
             };
         };
     };
+    preview_allocation_api_bridges__bridge_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AllocationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlurmPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bridge_scopes_api_bridges__bridge_id__scopes_get: {
         parameters: {
             query?: never;
@@ -7368,6 +7935,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScopeState"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_shared_job_api_bridges__bridge_id__shared_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedJobRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharedJobResult"];
                 };
             };
             /** @description Validation Error */
@@ -7438,6 +8040,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Bridge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    slurm_settings_api_bridges__machine__slurm_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlurmConfig"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_slurm_settings_api_bridges__machine__slurm_put: {
+        parameters: {
+            query?: {
+                confirm?: boolean;
+            };
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SlurmSettings-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlurmConfig"];
                 };
             };
             /** @description Validation Error */
@@ -7743,6 +8413,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Channel"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_job_api_compute_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

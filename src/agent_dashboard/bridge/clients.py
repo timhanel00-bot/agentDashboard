@@ -142,6 +142,38 @@ def activate(
     return True
 
 
+def set_job_limits(config: Path, client: str, job_limits: dict[str, int]) -> bool:
+    """Set the ``job_limits`` of the dashboard's client ``client`` in ``config``. Returns whether
+    the file changed. Raises ``ValueError`` and leaves the file alone when the client is not
+    there or the result would be anything else."""
+    _check_id(client)
+    text = config.read_text()
+    before = tomllib.loads(text)
+    if client not in (before.get("clients") or {}):
+        raise ValueError(f"{client} is not in {config}")
+    if before["clients"][client].get("job_limits") == job_limits:
+        return False
+    lines = text.splitlines()
+    headers = {f"[clients.{client}]", f'[clients."{client}"]'}
+    start = next(i for i, line in enumerate(lines) if line.strip() in headers)
+    end = next((i for i in range(start + 1, len(lines)) if _HEADER.match(lines[i])), len(lines))
+    body = [
+        line for line in lines[start + 1 : end] if line.split("=", 1)[0].strip() != "job_limits"
+    ]
+    tail = len(body)
+    while tail and not body[tail - 1].strip():
+        tail -= 1
+    limits = ", ".join(f"{json.dumps(k)} = {int(v)}" for k, v in job_limits.items())
+    body[tail:tail] = [f"job_limits = {{ {limits} }}"]
+    new = "\n".join([*lines[: start + 1], *body, *lines[end:]]) + "\n"
+    expected = before
+    expected["clients"][client]["job_limits"] = dict(job_limits)
+    if tomllib.loads(new) != expected:
+        raise ValueError(f"{config} could not be edited safely")
+    _write(config, new)
+    return True
+
+
 def _check_id(client: str) -> None:
     if not client.startswith(PREFIX) or _ID_OK.search(client):
         raise ValueError(f"not a dashboard client id: {client!r}")
