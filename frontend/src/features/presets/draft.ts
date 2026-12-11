@@ -12,6 +12,13 @@ export interface PresetDraft {
   description: string;
   /** Name no CLI, model or effort: new agents get the project's. */
   projectModel: boolean;
+  icon: string;
+  colour: string;
+  wake_interval_s: number;
+  wake_prompt: string;
+  rank: PresetInfo['rank'];
+  /** Null: no limit. */
+  spawns: string[] | null;
   /** A new logo as a data URL, null: none; undefined: as saved. */
   logo?: string | null;
 }
@@ -20,7 +27,17 @@ export const MAX_LOGO_BYTES = 512 * 1024;
 
 export function presetDraft(preset: PresetInfo | null): PresetDraft {
   const agent = emptyDraft(preset ? { ...draftFromPreset(preset), name: preset.name, bundles: preset.bundles } : {});
-  return { agent, description: preset?.description ?? '', projectModel: preset?.default_cli ?? true };
+  return {
+    agent,
+    description: preset?.description ?? '',
+    projectModel: preset?.default_cli ?? true,
+    icon: preset?.icon ?? 'bot',
+    colour: preset?.colour ?? 'slate',
+    wake_interval_s: preset?.wake_interval_s ?? 0,
+    wake_prompt: preset?.wake_prompt ?? '',
+    rank: preset?.rank ?? null,
+    spawns: preset?.spawns ?? null,
+  };
 }
 
 /** Put the description above the role instructions, unless they already hold it. */
@@ -34,15 +51,13 @@ export function withDescription(instructions: string, description: string): stri
 export function presetBody({ agent, ...draft }: PresetDraft, preset: PresetInfo | null): Schemas['PresetWrite'] {
   const claudeApi = !draft.projectModel && agent.agent_cli === CLAUDE_API;
   return {
-    ...(preset && {
-      icon: preset.icon,
-      colour: preset.colour,
-      order: preset.order,
-      wake_interval_s: preset.wake_interval_s,
-      wake_prompt: preset.wake_prompt,
-      rank: preset.rank,
-      spawns: preset.spawns,
-    }),
+    ...(preset && { order: preset.order }),
+    icon: draft.icon,
+    colour: draft.colour,
+    wake_interval_s: Math.max(0, Math.round(draft.wake_interval_s) || 0),
+    wake_prompt: draft.wake_prompt,
+    rank: draft.rank,
+    spawns: draft.spawns,
     name: agent.name.trim(),
     description: draft.description.trim(),
     instructions: agent.role_instructions ?? '',

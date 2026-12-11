@@ -79,9 +79,8 @@ describe('preset dialog', () => {
     expect(sent[0].body).not.toHaveProperty('agent_cli'); // the project's model
   });
 
-  it('changes a user preset, keeps what it does not show, and offers no edit for built-ins', async () => {
-    expect(screen.queryByRole('button', { name: 'Edit preset Worker' })).toBeNull();
-    expect(document.querySelector<HTMLImageElement>('.ad-palette__own img')!.getAttribute('src')).toBe(SAVED.logo);
+  it('changes a user preset, and keeps what was not touched', async () => {
+    expect(document.querySelector<HTMLImageElement>('.ad-palette__entry img')!.getAttribute('src')).toBe(SAVED.logo);
     await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Edit preset Linter' })));
     type('Name', 'Style');
     fireEvent.click(screen.getByRole('checkbox', { name: /old-skill.*no longer exists/ }));
@@ -94,6 +93,23 @@ describe('preset dialog', () => {
       body: { name: 'Style', icon: 'bug', colour: 'teal', wake_interval_s: 600, rank: 'mid', spawns: ['worker'], skills: [], manager: true },
     });
     expect(sent[0].body).not.toHaveProperty('logo'); // stays as saved
+  });
+
+  it('saves an own version of a built-in preset, with its look and timer', async () => {
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Edit preset Worker' })));
+    expect(screen.getByText(/saving keeps your own version/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Delete preset|Reset/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'rocket' }));
+    fireEvent.click(screen.getByRole('button', { name: 'amber' }));
+    type('Wake interval (seconds)', '300');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Limit which presets it may create' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: 'PUT',
+      path: '/api/presets/worker',
+      body: { name: 'Worker', icon: 'rocket', colour: 'amber', wake_interval_s: 300, wake_prompt: 'look', rank: 'mid', spawns: null, order: 100 },
+    });
   });
 
   it('deletes a user preset after asking', async () => {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDashboard } from '../../app/store';
 import { AgentPalette } from './Palette';
@@ -8,6 +8,7 @@ function stubFetch(presets: unknown, status = 200) {
   const fetch = vi.fn(async (req: Request) => {
     const path = new URL(req.url).pathname;
     if (path === '/api/presets') return new Response(JSON.stringify(presets), { status });
+    if (req.method === 'PUT') return new Response('{}');
     if (path.endsWith('/instantiate'))
       return new Response(JSON.stringify({ id: 'n1', kind: 'agent', name: 'Reviewer' }), { status: 201 });
     return new Response('{}', { status: 404 });
@@ -58,6 +59,34 @@ describe('AgentPalette', () => {
     expect(new URL(post.url).pathname).toBe('/api/presets/reviewer/instantiate');
     expect(await post.json()).toEqual({ parent: null, position: { x: 0, y: 0 }, project: 'p1' });
     expect(useDashboard.getState().selectedId).toBe('n1');
+  });
+
+  it('sorts its entries by drag and by keyboard, and saves the order', async () => {
+    const fetch = stubFetch(['worker', 'reviewer'].map((id) => ({ id, name: id, description: '', icon: 'bot', colour: 'blue' })));
+    await act(async () => {
+      render(<AgentPalette />);
+    });
+    const shown = () => usePresets.getState().order;
+    const entry = (name: string) => screen.getByText(name).closest<HTMLElement>('[role=listitem]')!;
+    expect(shown()).toEqual(['worker', ':blank', 'reviewer']);
+    const dt = { ...dataTransfer(), dropEffect: '' };
+    fireEvent.dragStart(screen.getByText('reviewer').closest('button')!, { dataTransfer: dt });
+    entry('worker').getBoundingClientRect = () => ({ top: 0, height: 40 }) as DOMRect;
+    const over = createEvent.dragOver(entry('worker'), { dataTransfer: dt });
+    Object.defineProperty(over, 'clientY', { value: 5 }); // jsdom's drag events have no position
+    fireEvent(entry('worker'), over);
+    expect(entry('worker').dataset.before).toBe('');
+    await act(async () => {
+      fireEvent.drop(entry('worker'), { dataTransfer: dt });
+    });
+    const put = fetch.mock.calls.map((c) => c[0] as Request).find((r) => r.method === 'PUT')!;
+    expect(new URL(put.url).pathname).toBe('/api/preset-order');
+    expect(await put.json()).toEqual({ order: ['reviewer', 'worker', ':blank'] });
+    expect(entry('worker').dataset.before).toBeUndefined();
+    await act(async () => {
+      fireEvent.keyDown(screen.getByText('reviewer').closest('button')!, { key: 'ArrowDown', altKey: true });
+    });
+    expect(shown()).toEqual(['worker', 'reviewer', ':blank']);
   });
 
   it('opens the create dialog for a preset whose capabilities have options', async () => {

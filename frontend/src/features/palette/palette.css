@@ -21,6 +21,7 @@
   gap: 4px;
   max-height: max(150px, calc(100vh - 430px));
   margin-right: calc(-1 * var(--space-1));
+  padding-top: 3px; /* room for the line above the first entry */
   padding-right: var(--space-1);
   overflow-y: scroll;
   overscroll-behavior: contain;
@@ -99,16 +100,40 @@
 .ad-palette__item:hover .ad-palette__grip {
   opacity: 1;
 }
-/* A user preset: the item and, where others have the grip, its edit button. */
-.ad-palette__own {
+/* A preset: the item and, where the blank agent has the grip, its edit button. */
+.ad-palette__entry {
   position: relative;
 }
-.ad-palette__own .ad-palette__item {
+
+.ad-palette__entry--dragged {
+  opacity: 0.45;
+}
+
+/* Where a dragged entry would land. */
+.ad-palette__entry[data-before]::before,
+.ad-palette__list[data-last]::after {
+  content: '';
+  flex: none;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+}
+
+.ad-palette__entry[data-before]::before {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  left: 0;
+}
+
+.ad-palette__entry--preset .ad-palette__item {
   padding-right: 30px;
 }
-.ad-palette__own .ad-palette__grip {
+
+.ad-palette__entry--preset .ad-palette__grip {
   display: none;
 }
+
 .ad-palette__edit {
   position: absolute;
   top: 50%;

@@ -116,14 +116,39 @@ async def test_agents_cannot_spawn_options_the_user_put_into_a_preset(services):
         )
 
 
-def test_built_in_presets_cannot_be_changed(client):
+def test_a_changed_built_in_preset_is_an_own_version_until_it_is_reset(client, user_dir):
     before = client.get("/api/presets/worker").json()
-    for response in (
-        client.put("/api/presets/worker", json={"name": "Mine"}),
-        client.delete("/api/presets/worker"),
-    ):
-        assert response.status_code == 400 and "built-in" in response.json()["detail"]
+    mine = client.put("/api/presets/worker", json={"name": "Mine", "wake_interval_s": 60}).json()
+    assert (mine["id"], mine["source"], mine["overrides_builtin"]) == ("worker", "user", True)
+    assert client.post("/api/presets/worker/instantiate", json={}).json()["name"] == "Mine"
+    assert client.put("/api/presets/worker", json={"name": "Again"}).json()["name"] == "Again"
+    assert client.delete("/api/presets/worker").status_code == 204
     assert client.get("/api/presets/worker").json() == before
+    refused = client.delete("/api/presets/worker")
+    assert refused.status_code == 400 and "built-in" in refused.json()["detail"]
+
+
+def test_the_palette_keeps_the_users_order(client, user_dir):
+    def order():
+        return client.get("/api/preset-order").json()["order"]
+
+    start = order()
+    assert start[:2] == ["worker", ":blank"]
+    wanted = ["reviewer", ":blank", *[i for i in start if i not in ("reviewer", ":blank")]]
+    saved = client.put("/api/preset-order", json={"order": [*wanted, "gone"]})
+    assert saved.json()["order"] == order() == wanted
+    assert [p["id"] for p in client.get("/api/presets").json()] == [
+        i for i in wanted if i != ":blank"
+    ]
+    save(client)  # new ones come last, and a changed built-in one keeps its place
+    client.put("/api/presets/reviewer", json={"name": "Mine", "order": 500})
+    assert order() == [*wanted, "linter"]
+    assert client.put("/api/preset-order", json={"order": ["a", "a"]}).status_code == 400
+    (user_dir / "order.yml").write_text("{broken")
+    assert order()[:2] == ["worker", ":blank"]
+
+
+def test_unknown_presets_are_not_found(client):
     assert client.put("/api/presets/nope", json={"name": "Mine"}).status_code == 404
     assert client.delete("/api/presets/nope").status_code == 404
 

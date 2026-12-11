@@ -390,8 +390,14 @@ User presets in `~/.config/agentDashboard/presets/` override built-ins by id.
 **User presets from the dashboard (2026-12-10).** "Add preset" in the palette opens the create
 dialog's fields (sections registered with `presets: true`), plus description, logo, role and
 skills, and saves them as a user preset for every project. "Copy description to role
-instructions" puts the description above what is written there. The pencil on a user preset, or
-"Edit" in the Roles view, changes or deletes it; built-ins are refused.
+instructions" puts the description above what is written there. The pencil on a preset, or "Edit"
+in the Roles view, changes it, with its icon, colour, wake timer, rank and creation limit.
+- A changed built-in preset is saved as the user's own version under the same id and takes its
+  place, also for agents that spawn it; later updates of the built-in one do not reach it.
+  "Reset to built-in" deletes that version. The files of built-ins are never written.
+- The palette is sorted by dragging an entry up or down (Alt and an arrow key with the keyboard),
+  for every project. `GET/PUT /api/preset-order` is the list of ids with `:blank` for the blank
+  agent, kept in `order.yml` beside the user presets. Presets it does not name come last.
 - `POST /api/presets`, `PUT` and `DELETE /api/presets/{id}`, `GET /api/presets/{id}/logo`. The id
   is made from the name once, avoiding every id in use, also those agents of a deleted preset
   still carry. Unknown skills, capabilities and runtimes are refused. Files are written beside
@@ -736,6 +742,7 @@ as `{type, ts, data}`.
   `POST /api/agents/{id}/compact`
 - Messages: `GET /api/messages` (filter by agent or channel), `POST /api/messages` (user sends)
 - Presets and skills: `GET/POST /api/presets`, `PUT/DELETE /api/presets/{id}`,
+  `GET/PUT /api/preset-order`,
   `GET/POST/PUT/DELETE /api/skills`,
   `GET /api/skills/{name}/history`, `POST /api/skills/{name}/revert`, `POST /api/skills/import`
 - Files: `GET /api/fs` (path picker), `GET/POST/DELETE /api/agents/{id}/embeds`,

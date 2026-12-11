@@ -6471,6 +6471,23 @@
         "title": "Preset",
         "type": "object"
       },
+      "PresetOrder": {
+        "properties": {
+          "order": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Order",
+            "type": "array"
+          }
+        },
+        "required": [
+          "order"
+        ],
+        "title": "PresetOrder",
+        "type": "object"
+      },
       "PresetWrite": {
         "additionalProperties": false,
         "description": "A user preset as the dashboard saves it. Leave out ``agent_cli``, ``model`` and\n``effort`` to give new agents the project's.",
@@ -16795,6 +16812,66 @@
         ]
       }
     },
+    "/api/preset-order": {
+      "get": {
+        "operationId": "preset_order_api_preset_order_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Preset Order",
+        "tags": [
+          "presets"
+        ]
+      },
+      "put": {
+        "operationId": "set_preset_order_api_preset_order_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresetOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetOrder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Preset Order",
+        "tags": [
+          "presets"
+        ]
+      }
+    },
     "/api/presets": {
       "get": {
         "operationId": "list_presets_api_presets_get",
@@ -16985,7 +17062,7 @@
         ]
       },
       "put": {
-        "description": "Replace a user preset. Agents made from it before stay as they are.",
+        "description": "Replace a user preset, or save an own version of a built-in one. Agents made from it\nbefore stay as they are.",
         "operationId": "update_preset_api_presets__preset_id__put",
         "parameters": [
           {
