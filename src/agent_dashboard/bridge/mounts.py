@@ -8,8 +8,9 @@ venv in the agent's home at first use (``python3 -m venv --without-pip``, pip fr
 wheelhouse, no network) and then runs the MCP server on stdio.
 
 A project with the bridge switch on gets that one mount and Terok Shield's reserved host grant
-``localhost:<gateway port>`` (a plain allow for ``host.containers.internal`` does not open a
-host port). Both apply only to containers created afterwards.
+``localhost:<gateway port>``. Both apply only to containers created afterwards. terok 0.9 writes
+the grant down but never opens the port, so the way to the gateway is a socket in the mounted kit
+(``relay.py``); ``SERVER_SCRIPT`` gives it to computeMCP as a port inside the container.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from pathlib import Path
 
 KIT_TARGET = "/opt/agentdash-compute"
 LAUNCHER = f"{KIT_TARGET}/bin/computemcp-mcp"
+# The gateway's socket in the kit; the dashboard listens there (``relay.py``).
+SOCKET = "gateway.sock"
 # Mounts of the replaced terok-slurm-bridge: removed when the switch is applied again.
 LEGACY_TARGETS = frozenset(
     {
@@ -58,8 +61,59 @@ if ! cmp -s "$kit/wheelhouse/STAMP" "$venv/.agentdash-stamp" 2>/dev/null; then
     cp "$kit/wheelhouse/STAMP" "$venv/.agentdash-stamp"
 fi
 exec 9>&-
-exec "$venv/bin/python" -B -m compute_mcp.mcp_server
+exec "$venv/bin/python" -B "$kit/bin/mcp-server.py"
 """
+
+SERVER_SCRIPT = r'''"""computeMCP's MCP server, with the gateway socket as a port of the container.
+Written by the dashboard; do not edit."""
+import os
+import runpy
+import socket
+import sys
+import threading
+
+SOCKET = "/opt/agentdash-compute/gateway.sock"
+
+
+def copy(source, target):
+    try:
+        while data := source.recv(65536):
+            target.sendall(data)
+        target.shutdown(socket.SHUT_WR)
+    except OSError:
+        for end in (source, target):
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+
+def pass_on(client):
+    gateway = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    with client, gateway:
+        try:
+            gateway.connect(SOCKET)
+        except OSError as exc:
+            print(f"the dashboard does not answer at {SOCKET}: {exc}", file=sys.stderr)
+            return
+        back = threading.Thread(target=copy, args=(gateway, client), daemon=True)
+        back.start()
+        copy(client, gateway)
+        back.join()
+
+
+def accept(server):
+    while True:
+        client, _ = server.accept()
+        threading.Thread(target=pass_on, args=(client,), daemon=True).start()
+
+
+if not os.environ.get("COMPUTEMCP_GATEWAY"):
+    server = socket.create_server(("127.0.0.1", 0))
+    os.environ["COMPUTEMCP_GATEWAY"] = f"http://127.0.0.1:{server.getsockname()[1]}"
+    threading.Thread(target=accept, args=(server,), daemon=True).start()
+runpy.run_module("compute_mcp.mcp_server", run_name="__main__", alter_sys=True)
+'''
 
 
 # What the kit is built from when ``AGENT_DASHBOARD_COMPUTEMCP_SRC`` is not set: computeMCP is
@@ -118,11 +172,26 @@ def build_kit(kit: Path, source: Path | str | None = None, python: str | None = 
             raise RuntimeError(f"pip {args[0]} failed: {done.stderr.strip()[-600:]}")
     names = sorted(p.name for p in wheels.glob("*.whl"))
     (wheels / "STAMP").write_text(hashlib.sha256("\n".join(names).encode()).hexdigest() + "\n")
-    launcher = kit / "bin" / "computemcp-mcp"
-    launcher.parent.mkdir(parents=True, exist_ok=True)
-    launcher.write_text(LAUNCHER_SCRIPT)
-    launcher.chmod(0o755)
+    write_scripts(kit)
     return kit
+
+
+def write_scripts(kit: Path) -> None:
+    """The kit's own programs, also into a kit an older dashboard built. Replaced in one step:
+    a container may be starting one right now."""
+    folder = kit / "bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, text, mode in (
+        ("mcp-server.py", SERVER_SCRIPT, 0o644),
+        ("computemcp-mcp", LAUNCHER_SCRIPT, 0o755),
+    ):
+        path = folder / name
+        if path.is_file() and path.read_text() == text:
+            continue
+        new = folder / f".{name}.new"
+        new.write_text(text)
+        new.chmod(mode)
+        new.replace(path)
 
 
 def volume_specs(kit: Path) -> list[str]:

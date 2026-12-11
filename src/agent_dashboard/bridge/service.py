@@ -1028,15 +1028,14 @@ class BridgeService:
         except GatewayError as exc:  # the next refresh tries again
             log.warning("compute MCP servers for %s: %s", agent.id, exc)
         self._sessions[agent.id] = set(offered)
+        url = container_url()
+        way = {"COMPUTEMCP_GATEWAY": url} if url else {}
         return [
             {
                 "name": f"compute-{target}",
                 "command": mounts.LAUNCHER,
                 "args": [],
-                "env": {
-                    "COMPUTEMCP_GATEWAY": container_url(),
-                    "COMPUTEMCP_TOKEN": self.store.ensure(agent.id, target).token,
-                },
+                "env": {**way, "COMPUTEMCP_TOKEN": self.store.ensure(agent.id, target).token},
             }
             for target in offered
         ]
