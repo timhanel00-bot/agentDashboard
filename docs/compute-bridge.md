@@ -137,8 +137,8 @@ and run `systemctl --user reload agentdash-compute-gateway`.
 ### By hand
 
 1. Install computeMCP 0.2.0+ (Python 3.11+), for example
-   `pipx install git+https://github.com/psychocoderHPC-bot/computeMCP@23713eac276e335bba89dc87d209079f8cb758a0`
-   (0.2.0, the commit the dashboard is tested against).
+   `pipx install git+https://github.com/timhanel00-bot/computeMCP@7239f513da4733e95e0f4496785dedcbd5992903`
+   (0.2.0 with environments, PR #30 of computeMCP: the commit the dashboard is tested against).
 2. Run `computeMCP-gateway --bootstrap` once. It writes `config.toml`, `tokens.toml` and
    `operator.token` to `~/.config/computeMCP-gateway/`. Or start from
    [examples/computemcp](examples/computemcp) (hal: a GPU host with Docker; rosi: a Slurm
@@ -158,7 +158,7 @@ and run `systemctl --user reload agentdash-compute-gateway`.
 | `AGENT_DASHBOARD_COMPUTEMCP_URL` | `http://127.0.0.1:2222` | The gateway as the dashboard reaches it. |
 | `AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL` | unset: the socket in the client kit | Another address at which task containers reach the gateway. |
 | `AGENT_DASHBOARD_COMPUTEMCP_TOKEN` | contents of `operator.token` | The operator token. |
-| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/psychocoderHPC-bot/computeMCP@23713ea…` (0.2.0) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
+| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/timhanel00-bot/computeMCP@7239f51…` (0.2.0 with environments, PR #30, and the SSH agent fixes, PRs #31 to #33) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
 
 ## Set up a project
 
