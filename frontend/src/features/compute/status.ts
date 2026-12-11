@@ -101,3 +101,12 @@ export function containerText(unit: Unit, host: string): string[] {
   }
   return out;
 }
+
+/** What helps when a connect error says that the host has no Apptainer; null for other errors.
+ * computeMCP names the host since it looks for Apptainer's module itself; an older one does not. */
+export function runtimeHint(error: string): string | null {
+  const at = /apptainer not found(\s+on\s+\S)?/i.exec(error);
+  if (!at) return null;
+  const lines = 'If Apptainer has to be loaded or added to the PATH first, put the command into the setup lines of the machine.';
+  return at[1] ? lines : `${lines} A newer computeMCP finds Apptainer modules by itself: updating it may be enough.`;
+}

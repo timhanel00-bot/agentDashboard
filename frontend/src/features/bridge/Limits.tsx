@@ -41,6 +41,7 @@ export function Limits({
       />
       <Ladder
         label="Memory"
+        unit="in GB"
         steps={MEMORY_STEPS.map((m) => ({ key: m, number: (memoryMib(m) ?? 0) / GIB, text: m.replace('G', '') }))}
         value={value.memory}
         number={value.memory === null ? null : (memoryMib(value.memory) ?? 0) / GIB}
@@ -65,6 +66,7 @@ interface Step {
 
 function Ladder({
   label,
+  unit,
   steps,
   value,
   number,
@@ -77,6 +79,8 @@ function Ladder({
   onChange,
 }: {
   label: string;
+  /** Of the numbers on the steps. */
+  unit?: string;
   steps: Step[];
   value: string | null;
   number: number | null;
@@ -101,11 +105,20 @@ function Ladder({
   return (
     <div className={`ad-ladder${value === null ? ' ad-ladder--unset' : ''}`}>
       <div className="ad-ladder__head">
-        <span className="ad-ladder__label">{label}</span>
+        <span className="ad-ladder__label">
+          {label} {unit && <span className="ad-ladder__unset">{unit}</span>}
+        </span>
         {value === null ? (
           <span className="ad-ladder__unset">{unset}</span>
         ) : (
-          <button type="button" className="ad-ladder__reset" disabled={disabled} title={`Back to: ${unset}`} aria-label={`${label}: ${unset}`} onClick={() => onChange(null)}>
+          <button
+            type="button"
+            className="ad-ladder__reset"
+            disabled={disabled}
+            title={`Back to: ${unset}`}
+            aria-label={`${label}: ${unset}`}
+            onClick={() => onChange(null)}
+          >
             <RotateCcw size={11} />
           </button>
         )}

@@ -9,7 +9,7 @@ describe('the layout of the map', () => {
     const t = topology();
     const l = layout(t, ui);
     const parent = (scope: string) => t.scopes.find((s) => s.scope.scope === scope)!.parent;
-    const racks = l.racks.map((r) => r.rect);
+    const racks = [...l.racks.map((r) => r.rect), l.add];
     const tasks = l.tasks.map((t) => t.rect);
     for (const list of [racks, tasks]) {
       list.forEach((a, i) => list.slice(i + 1).forEach((b) => expect(overlaps(a, b)).toBe(false)));
@@ -41,5 +41,8 @@ describe('the layout of the map', () => {
     const form = layout(topology(), { ...ui, form: 'hal' });
     expect(form.racks[0].rect.h).toBeGreaterThan(wide.racks[0].rect.h);
     expect(form.racks[1].rect.y).toBeGreaterThan(wide.racks[1].rect.y);
+    const taller = layout(topology(), { ...ui, form: 'hal', formH: 640 });
+    expect(taller.racks[0].slot.h).toBe(640);
+    expect(taller.add.y).toBeGreaterThan(form.add.y);
   });
 });

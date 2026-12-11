@@ -1,57 +1,44 @@
 /**
  * The image shelf: one cartridge per image preset. Drag one into a rack's free slot to make an
- * environment from it, or onto "+ machine" to add a machine with it.
+ * environment from it, or onto "+ machine" below the racks to add a machine with it.
  */
-import { Disc, Plus } from 'lucide-react';
+import { Disc } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { IMAGES } from '../bridge/AddBridge';
-import { useCompute } from './store';
 
 export type Cartridge = (typeof IMAGES)[number];
 
 export function Shelf({
-  available,
   empty,
-  over,
+  away,
   onPick,
 }: {
-  available: boolean;
   /** No machine yet: the shelf says how to add the first one. */
   empty: boolean;
-  over: string | null;
+  /** A form is open in a rack: the image is chosen, and the shelf would cover the form. */
+  away: boolean;
   onPick: (image: Cartridge, e: ReactPointerEvent) => void;
 }) {
-  const select = useCompute((s) => s.select);
   return (
     <motion.div
       className="cx-shelf"
       initial={{ y: 40, opacity: 0 }}
-      animate={{ y: 0, opacity: 1 }}
-      transition={{ delay: 0.1, type: 'spring', stiffness: 220, damping: 26 }}
+      animate={{ y: away ? 130 : 0, opacity: away ? 0 : 1, visibility: away ? 'hidden' : 'visible' }}
+      transition={{ delay: away ? 0 : 0.1, type: 'spring', stiffness: 220, damping: 26 }}
     >
       <div className="cx-shelf__label">
         Images{' '}
         <span className="cx-shelf__hint">
           {empty
-            ? '· drag one onto + machine, or click it, to add your first machine'
-            : '· drag an image onto a machine to add an environment there, or onto + machine for a new machine'}
+            ? '· what a container starts from; add your first machine above, or drag an image onto it'
+            : '· drag one onto a machine to add an environment there'}
         </span>
       </div>
       <div className="cx-shelf__row">
         {IMAGES.map((image) => (
           <CartridgeView key={image.short} image={image} onPick={onPick} />
         ))}
-        <button
-          type="button"
-          className={`cx-shelf__machine${over === 'machine' ? ' cx-shelf__machine--over' : ''}${empty ? ' cx-shelf__machine--first' : ''}`}
-          data-drop={available ? 'machine' : undefined}
-          disabled={!available}
-          title={available ? 'Add a machine' : 'Set up computeMCP first'}
-          onClick={() => select({ kind: 'add-machine', id: 'new', image: IMAGES[0].value })}
-        >
-          <Plus size={16} /> machine
-        </button>
       </div>
     </motion.div>
   );

@@ -11,6 +11,8 @@ import { setOffer } from '../bridge/store';
 import { unitColour } from '../bridge/units';
 import { CordLabels, Cords, LineCounts, Plugs, Wires } from './Cables';
 import { dropEffect, focusOf, model, taskDots, within, type Topology } from './derive';
+import { AddMachine } from './AddMachine';
+import { FileEditor } from './FileEditor';
 import { Hub } from './Hub';
 import { cablePath, layout as computeLayout, type CableLayout, type Point } from './layout';
 import { Rack } from './Machine';
@@ -56,6 +58,8 @@ export function ComputeMap({ topology }: { topology: Topology }) {
   const projectId = useDashboard((s) => s.projectId);
   const collapsed = useCompute((s) => s.collapsed);
   const form = useCompute((s) => s.form);
+  const formH = useCompute((s) => s.formH);
+  const editor = useCompute((s) => s.editor);
   const hover = useCompute((s) => s.hover);
   const layers = useCompute((s) => s.layers);
   const selection = useCompute((s) => s.selection);
@@ -84,11 +88,12 @@ export function ComputeMap({ topology }: { topology: Topology }) {
           collapsed,
           currentProject: projectId ? `project:${projectId}` : null,
           form: form?.machine ?? null,
+          formH,
           width: room,
         },
         m,
       ),
-    [topology, collapsed, projectId, form, m, room],
+    [topology, collapsed, projectId, form, formH, m, room],
   );
   const focus = useMemo(() => (drag ? null : focusOf(m, hover)), [m, hover, drag]);
   const dots = useMemo(() => Object.fromEntries(layout.tasks.map((t) => [t.id, taskDots(m, t.id)])), [layout, m]);
@@ -214,7 +219,7 @@ export function ComputeMap({ topology }: { topology: Topology }) {
         return;
       }
       if (over?.startsWith('rack:')) place(over.slice(5));
-      else if (over === 'machine') store.select({ kind: 'add-machine', id: 'new', image });
+      else if (over === 'machine' && topology.gateway.available) store.select({ kind: 'add-machine', id: 'new', image });
       return;
     }
     const unit = m.units[done.unit];
@@ -328,6 +333,14 @@ export function ComputeMap({ topology }: { topology: Topology }) {
               ) : null;
             })}
           </AnimatePresence>
+          <AddMachine
+            rect={layout.add}
+            hub={layout.hub}
+            first={!m.groups.length}
+            available={topology.gateway.available}
+            dragging={drag?.kind === 'image' && drag.moved}
+            over={imageOver === 'machine'}
+          />
           <CordLabels layout={layout} focus={focus} />
           <Plugs layout={layout} m={m} focus={focus} layers={layers} dragging={cableDrag?.cable?.id ?? null} onPlug={onPlug} />
           <LineCounts layout={layout} layers={layers} />
@@ -355,7 +368,7 @@ export function ComputeMap({ topology }: { topology: Topology }) {
           )}
         </div>
       </div>
-      <Shelf available={topology.gateway.available} empty={!m.groups.length} over={imageOver} onPick={onPick} />
+      <Shelf empty={!m.groups.length} away={form !== null} onPick={onPick} />
       {drag?.kind === 'image' && drag.moved && <CartridgeGhost image={drag.image} x={drag.client.x} y={drag.client.y} />}
       <AnimatePresence>
         {notice && (
@@ -371,6 +384,7 @@ export function ComputeMap({ topology }: { topology: Topology }) {
         )}
       </AnimatePresence>
       <AnimatePresence>{selection && <Sheet key="sheet" m={m} selection={selection} />}</AnimatePresence>
+      <AnimatePresence>{editor && <FileEditor key="file" open={editor} />}</AnimatePresence>
     </div>
   );
 }

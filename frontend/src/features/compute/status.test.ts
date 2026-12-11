@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { missingSoftware } from '../bridge/GpuNote';
 import { unit, topology } from './fixture';
-import { blockOf, containerText, duration, stateOf } from './status';
+import { blockOf, containerText, duration, runtimeHint, stateOf } from './status';
 
 describe('the words of the Map', () => {
   it('says how long a container runs, and never more than it knows', () => {
@@ -13,6 +13,13 @@ describe('the words of the Map', () => {
     expect(stateOf(unit({ id: 'a' }), now).text).toBe('stopped or not created yet');
     expect(stateOf(unit({ id: 'a', second_factor: true, login: 'waiting' }), now).text).toBe('needs your code');
     expect(stateOf(unit({ id: 'a', configured: false }), now).text).toBe('not set up');
+  });
+
+  it('helps when a host has no Apptainer, and only then', () => {
+    expect(runtimeHint('connect failed: apptainer not found on login1: no module provides it; see provision-env')).toMatch(/setup lines/);
+    expect(runtimeHint('apptainer not found on login1: none')).not.toMatch(/newer computeMCP/);
+    expect(runtimeHint('exit 1: apptainer not found.')).toMatch(/setup lines.*newer computeMCP/);
+    expect(runtimeHint('Permission denied (publickey)')).toBeNull();
   });
 
   it('names why a machine takes no environment', () => {

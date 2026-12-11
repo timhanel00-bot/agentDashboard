@@ -65,6 +65,8 @@ const siteRows = (d: Draft): Row[] => [
 
 const settingsOf = (d: Draft): Settings => ({
   ...d.settings,
+  // A line that is still empty is not one yet.
+  bundle: { ...d.settings.bundle, provision_env: d.settings.bundle.provision_env.filter((l) => l.trim()) },
   sbatch: { ...d.settings.sbatch, options: optionsOf(siteRows(d)) },
   srun: { ...d.settings.srun, options: optionsOf(d.srun) },
 });
@@ -76,7 +78,8 @@ const OPEN = {
   transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] },
 } as const;
 
-export function SlurmEditor({ machine, name }: { machine: string; name: string }) {
+/** `setup` is a new object for every request to show the setup lines. */
+export function SlurmEditor({ machine, name, setup = null }: { machine: string; name: string; setup?: object | null }) {
   const revision = useBridge((s) => s.revision);
   const [config, setConfig] = useState<SlurmConfig | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -221,6 +224,7 @@ export function SlurmEditor({ machine, name }: { machine: string; name: string }
           </motion.div>
         )}
       </AnimatePresence>
+      <Setup draft={draft} set={set} off={off} show={setup} />
       <AnimatePresence initial={false}>
         {dirty && config.editable && (
           <motion.div key="save" className="cx-slurm__save" {...OPEN}>
@@ -569,13 +573,37 @@ function Bundle({ draft, set, off }: Part) {
           />
         )}
       </Field>
-      <Field
-        label="Before the container starts"
-        hint="Shell lines run on the compute node, for example a PATH to Apptainer or a module load."
+    </Group>
+  );
+}
+
+/** Shell lines before the container runtime is used, on every machine the gateway sets up. */
+function Setup({ draft, set, off, show }: Part & { show: object | null }) {
+  const { bundle, jobs } = draft.settings;
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!show) return;
+    // After the sheet came in.
+    const timer = setTimeout(() => {
+      box.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      box.current?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [show]);
+  return (
+    <div ref={box} className={show ? 'cx-setup cx-setup--shown' : 'cx-setup'}>
+      <Group
+        title="Setup lines"
+        text={
+          <>
+            Commands that run on {jobs ? 'the cluster' : 'the host'} before the container runtime is used. Normally empty: Apptainer modules are
+            found automatically. They count from the next connect.
+          </>
+        }
       >
         <Lines value={bundle.provision_env} disabled={off} onChange={(provision_env) => set({ bundle: { ...bundle, provision_env } })} />
-      </Field>
-    </Group>
+      </Group>
+    </div>
   );
 }
 
@@ -585,7 +613,7 @@ function Lines({ value, disabled, onChange }: { value: string[]; disabled: boole
       {value.map((line, i) => (
         <div key={i} className="cx-rows__row cx-rows__row--line">
           <TextInput
-            aria-label={`Provision line ${i + 1}`}
+            aria-label={`Setup line ${i + 1}`}
             value={line}
             placeholder="module load apptainer"
             disabled={disabled}
@@ -594,7 +622,7 @@ function Lines({ value, disabled, onChange }: { value: string[]; disabled: boole
           <button
             type="button"
             className="cx-icon-btn"
-            aria-label={`Remove provision line ${i + 1}`}
+            aria-label={`Remove setup line ${i + 1}`}
             disabled={disabled}
             onClick={() => onChange(value.filter((_, j) => j !== i))}
           >
@@ -606,7 +634,7 @@ function Lines({ value, disabled, onChange }: { value: string[]; disabled: boole
         type="button"
         className="cx-link cx-rows__add"
         disabled={disabled}
-        onClick={() => onChange([...value, 'module load apptainer'])}
+        onClick={() => onChange([...value, ''])}
       >
         <Plus size={12} /> Add a line
       </button>

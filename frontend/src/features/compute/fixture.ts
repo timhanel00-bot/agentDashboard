@@ -22,6 +22,9 @@ export function unit(over: Partial<Unit> & { id: string }): Unit {
     configured: true,
     route: 'disconnected',
     error: '',
+    cpus: null,
+    memory: null,
+    own: { cpus: null, memory: null, host_home: null, auto_connect: null, sandbox: null, build_location: null },
     offers: [],
     open: [],
     ...over,
@@ -32,7 +35,7 @@ export function topology(): Topology {
   return {
     gateway: {
       available: true, detail: '', gateway: '', config: '', version: '0.2.0', kit: true, targets: [], ssh_config: '',
-      container_key: '', setup_paths: [], environments: true, can_update: false, source: '',
+      container_key: '', setup_paths: [], environments: true, limits: true, can_update: false, source: '',
     },
     units: [
       unit({ id: 'hal', name: 'HAL', can_have_environments: true, route: 'connected' }),
