@@ -3,6 +3,7 @@ import type { AgentDraft } from '../../app/registry';
 import { useDashboard } from '../../app/store';
 import { Checkbox, ErrorText, Spinner } from '../../ui';
 import { RegistryLink } from './GatewaySetup';
+import { Grouped, UnitDot } from './Grouped';
 import { refText, useScope } from './ScopeBridges';
 
 export function BridgeCreateSection({
@@ -33,17 +34,21 @@ export function BridgeCreateSection({
   const chosen = draft.bridges ?? bridges.filter((b) => b.offered).map((b) => b.id);
   return (
     <div className="ad-bridge">
-      {bridges.map((b) => (
-        <div key={b.id} className="ad-bridge__target">
-          <Checkbox
-            label={b.name}
-            checked={terok && chosen.includes(b.id)}
-            disabled={!terok}
-            onChange={(on) => update({ bridges: on ? [...chosen, b.id] : chosen.filter((id) => id !== b.id) })}
-          />
-          {b.offered && b.origin && <span className="ad-bridge__note">from {refText(b.origin)}</span>}
-        </div>
-      ))}
+      <Grouped
+        units={bridges}
+        render={(b) => (
+          <div className="ad-bridge__target">
+            <UnitDot id={b.id} />
+            <Checkbox
+              label={b.name}
+              checked={terok && chosen.includes(b.id)}
+              disabled={!terok}
+              onChange={(on) => update({ bridges: on ? [...chosen, b.id] : chosen.filter((id) => id !== b.id) })}
+            />
+            {b.offered && b.origin && <span className="ad-bridge__note">from {refText(b.origin)}</span>}
+          </div>
+        )}
+      />
       <div className="ad-bridge__note">
         {terok
           ? 'Ticked bridges are offered to the task. None is opened: you do that from its Bridge menu, while it runs.'

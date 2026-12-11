@@ -18,6 +18,7 @@
   "dependencies": {
     "@xyflow/react": "^13.0.3",
     "lucide-react": "^1.87.0",
+    "motion": "^15.0.2",
     "openapi-fetch": "^0.17.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
