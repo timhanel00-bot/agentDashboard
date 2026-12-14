@@ -138,6 +138,12 @@ async def reopen_task(task_id: str, services: ServicesDep) -> TaskView:
     return board(services).reopen(task_id)
 
 
+@router.post("/api/board/tasks/{task_id}/resume", response_model=TaskView)
+async def resume_task(task_id: str, services: ServicesDep) -> TaskView:
+    """Continue the item: reopen it if it is in review or done, then start its stopped agents."""
+    return board(services).resume(task_id)
+
+
 @router.post("/api/board/track", response_model=TaskView, status_code=201)
 async def track_group(body: TrackRequest, services: ServicesDep) -> TaskView:
     """An item for a group built by hand, so manual work shows on the board too."""

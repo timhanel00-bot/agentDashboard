@@ -535,6 +535,33 @@ class BoardService:
         self._drop_ask(item)
         return self._save(item)
 
+    def resume(self, item_id: str) -> TaskView:
+        """Continue the item: reopen it from review or done, then start every member that does
+        not run. Each one resumes its own session and gets no prompt; a lead that is gone is
+        replaced with a handover. An item still being staffed starts as with ``start``."""
+        item = self.get(item_id)
+        if item.state == "todo":
+            raise BoardConflict("assign the item to a project first")
+        if item.state == "staffing":
+            return self.start(item)
+        if item.state in ("review", "done"):
+            self.reopen(item.id)
+            item = self.get(item.id)
+        state = self.services.graph.load()
+        members = self.members(item, state)
+        if not members:
+            raise BoardConflict("the item has no agents")
+        new = None
+        if item.lead not in {m.id for m in members}:
+            new = brief.pick_lead(members, item.lead_pin)
+            assert new is not None
+        for member in members:
+            if new is None or member.id != new.id:
+                self._start(member.id)
+        if new is not None:
+            self._hand_over(item, state, new)  # starts the new lead with the brief
+        return self._save(item)
+
     async def delete(
         self, item_id: str, delete_group: bool = False, confirm: bool = False
     ) -> list[str]:
