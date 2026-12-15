@@ -152,6 +152,11 @@ export async function reopenTask(id: string): Promise<TaskView> {
   return put(await unwrap(api.POST('/api/board/tasks/{task_id}/reopen', path(id))));
 }
 
+/** Reopen the task if it is in review or done, then start its agents that do not run. */
+export async function continueTask(id: string): Promise<TaskView> {
+  return put(await unwrap(api.POST('/api/board/tasks/{task_id}/resume', path(id))));
+}
+
 export async function trackGroup(group: string): Promise<TaskView> {
   const view = put(await unwrap(api.POST('/api/board/track', { body: { group } })));
   void useBoard.getState().load();
