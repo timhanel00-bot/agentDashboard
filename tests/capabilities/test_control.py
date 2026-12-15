@@ -457,3 +457,12 @@ def test_audit_endpoint(client):
     caps = client.get("/api/capabilities").json()
     assert {c["id"] for c in caps} == set(CAPABILITIES)
     assert all(c["description"] for c in caps)
+
+
+async def test_spawn_with_a_task_needs_a_name(services):
+    caller = add_agent(services, "Lead", capabilities=["tasks.spawn"])
+    control = services.get("control")
+    with pytest.raises(ControlError, match="name the agent after its part"):
+        await control.handle(caller.id, "tasks.spawn", {"preset": "worker", "prompt": "fix it"})
+    result = await control.handle(caller.id, "tasks.spawn", {"preset": "worker", "start": False})
+    assert "agents.configure" in result["rename"]
