@@ -4290,7 +4290,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "open" | "edit" | "comment" | "approve" | "automerge" | "merge";
+            action: "open" | "edit" | "close" | "comment" | "approve" | "automerge" | "merge";
             /** Attention */
             attention: string | null;
             before: components["schemas"]["ChangeState"] | null;

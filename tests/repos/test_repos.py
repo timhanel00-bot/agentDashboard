@@ -18,7 +18,7 @@ from agent_dashboard.repos.models import RepoCreate
 from agent_dashboard.store import new_id
 from agent_dashboard.testing import add_agent, shared_root
 
-PR_ACTIONS = ("show", "open", "edit", "comment", "approve", "automerge", "merge")
+PR_ACTIONS = ("show", "open", "edit", "close", "comment", "approve", "automerge", "merge")
 
 GIT_ENV = {
     "PATH": os.environ.get("PATH", "/usr/bin:/bin"),

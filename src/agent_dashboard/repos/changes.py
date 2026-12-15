@@ -31,6 +31,7 @@ PINNED = {"approve", "automerge", "merge"}
 WHAT = {
     "open": "open a {noun}",
     "edit": "edit {mark}{number}",
+    "close": "close {mark}{number} without merging",
     "comment": "comment on {mark}{number}",
     "approve": "approve {mark}{number}",
     "automerge": "switch on auto-merge for {mark}{number}",
@@ -278,6 +279,8 @@ class RepoChanges:
             self._check_unchanged(req, forge.read_change(project, number))
         if req.action == "edit":
             url = forge.edit_change(project, number, req.title, req.body, req.target)
+        elif req.action == "close":
+            url = forge.close_change(project, number)
         elif req.action == "comment":
             url = forge.comment(project, number, req.body or "")
         elif req.action == "approve":

@@ -110,7 +110,7 @@ class RepoPatch(BaseModel):
     forge_account: str | None = None
 
 
-ChangeAction = Literal["open", "edit", "comment", "approve", "automerge", "merge"]
+ChangeAction = Literal["open", "edit", "close", "comment", "approve", "automerge", "merge"]
 MergeMethod = Literal["merge", "squash", "rebase"]
 ChangeStatus = Literal["pending", "running", "done", "rejected", "failed"]
 
