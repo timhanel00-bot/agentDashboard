@@ -841,14 +841,16 @@ class TerokRuntime(AgentRuntime):
             await files.write(path, updated.encode())
 
     async def _link_skills(self, agent: AgentNode, state: dict[str, Any]) -> None:
-        """Expose the agent's skills where Claude discovers them (``/workspace/.claude/skills``
-        pointing at its view in the shared folder), unless the checkout has its own. Done in
-        the container; the link is excluded from git there."""
+        """Expose the agent's skills in the cross-vendor place CLIs discover them
+        (``/workspace/.agents/skills``, read by Codex and opencode, pointing at its view in the
+        shared folder), unless the checkout has its own. Claude, which runs without project
+        settings (PLAN.md 9.8), and every other CLI find them through the index in their
+        instructions. Done in the container; the link is excluded from git there."""
         files = self._files(state)
         target = f"{SHARED_TARGET}/agents/{agent.id}/skills"
         try:
             if await files.link_skills(CONTAINER_WORKSPACE, target) == "linked":
-                await files.exclude(CONTAINER_WORKSPACE, "/.claude/skills")
+                await files.exclude(CONTAINER_WORKSPACE, "/.agents/skills")
         except RuntimeFailure as exc:  # a convenience only; the index names the skills
             log.warning("linking skills for %s failed: %s", agent.id, exc)
 
@@ -1066,6 +1068,9 @@ class TerokRuntime(AgentRuntime):
         if provider == "opencode":
             if agent.unrestricted:
                 env["OPENCODE_PERMISSION"] = '{"*":"allow"}'
+            # opencode also reads Claude's files (~/.claude/CLAUDE.md, .claude/skills); the
+            # shared ~/.claude holds other work's, and guidance comes vendor-neutrally (9.8).
+            env["OPENCODE_DISABLE_CLAUDE_CODE"] = "1"
             env["OPENCODE_CONFIG_CONTENT"] = json.dumps(
                 {"instructions": [f"{CONTAINER_CONFIG}/instructions.md"]}
             )

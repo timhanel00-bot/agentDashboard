@@ -155,9 +155,9 @@ async def test_skills_linked_for_claude(runtime, make_agent):
     await runtime.start(agent)
     await runtime.install_instructions(agent, "x")
     workspace = runtime.workspace_dir(agent)
-    link = workspace / ".claude" / "skills"
+    link = workspace / ".agents" / "skills"
     assert link.is_symlink() and str(link.readlink()) == f"/agentdash/agents/{agent.id}/skills"
-    assert "/.claude/skills" in (workspace / ".git" / "info" / "exclude").read_text()
+    assert "/.agents/skills" in (workspace / ".git" / "info" / "exclude").read_text()
 
 
 async def test_embed_copy_and_remove(runtime, make_agent, tmp_path, fake_terok):

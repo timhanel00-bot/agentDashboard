@@ -21,6 +21,7 @@ async def test_launch_contract(runtime, cli):
         # OpenCode is started directly, with its ACP subcommand.
         assert (wrapper, args) == ("opencode", ("acp",))
         config = json.loads(env["OPENCODE_CONFIG_CONTENT"])
+        assert env["OPENCODE_DISABLE_CLAUDE_CODE"] == "1"  # no CLAUDE.md of other work
         assert config["instructions"] and config["instructions"][0].endswith("instructions.md")
         assert "OPENCODE_PERMISSION" not in env  # restricted: OpenCode asks
         assert not session.native_compact  # only Claude has a native compact

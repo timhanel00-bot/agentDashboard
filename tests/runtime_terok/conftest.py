@@ -228,7 +228,7 @@ class FakeTerok:
                     pass
             except (FileNotFoundError, safefs.UnsafePath):
                 return 0, b"none\n", b""
-            with safefs.dir_fd(trusted, [*parts, ".claude"], create=True) as fd:
+            with safefs.dir_fd(trusted, [*parts, ".agents"], create=True) as fd:
                 if safefs.exists_at(fd, "skills"):
                     return 0, b"exists\n", b""
                 os.symlink(args[1], "skills", dir_fd=fd)
