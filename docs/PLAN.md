@@ -473,7 +473,9 @@ instructions, never print secrets.
 Decisions made in WP-D:
 
 - Control operations (`anet ctl control.list` lists the caller's): `network.read`,
-  `network.agent`; `tasks.spawn`, `tasks.start`, `tasks.stop`, `tasks.delegate`;
+  `network.agent`; `tasks.spawn`, `tasks.start`, `tasks.stop`, `tasks.delegate`, `tasks.command`
+  (capability `tasks.command`, user-granted, off by default: cancels the target's turn and queues
+  the prompt first; the chat's Command button and Ctrl+Enter do the same for the user);
   `channels.connect`, `channels.disconnect`; `agents.configure`; `skills.list`, `skills.read`,
   `skills.history` (capability `skills.read`), `skills.write`, `skills.revert`;
   `transcripts.read`, `transcripts.messages`; `attention.list`, `attention.resolve`.

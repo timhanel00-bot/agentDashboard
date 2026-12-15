@@ -6093,6 +6093,12 @@ export interface components {
         /** PromptRequest */
         PromptRequest: {
             /**
+             * Mode
+             * @default queue
+             * @enum {string}
+             */
+            mode?: "queue" | "command";
+            /**
              * Source
              * @default user
              * @enum {string}
