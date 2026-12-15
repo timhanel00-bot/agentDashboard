@@ -153,7 +153,16 @@ describe('ChatPanel', () => {
     expect(screen.getByText('Queue')).toBeTruthy();
     fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() =>
-      expect(calls.find((c) => c.url === '/api/agents/a1/prompt')?.body).toEqual({ text: 'one more', source: 'user' }),
+      expect(calls.find((c) => c.url === '/api/agents/a1/prompt')?.body).toEqual({ text: 'one more', source: 'user', mode: 'queue' }),
+    );
+    // Queue is the primary (default) button; Command is the quiet one beside it.
+    expect(screen.getByText('Queue').closest('button')?.className).toContain('primary');
+    expect(screen.getByText('Command').closest('button')?.className).not.toContain('primary');
+    await waitFor(() => expect((input as HTMLTextAreaElement).value).toBe(''));
+    fireEvent.change(input, { target: { value: 'stop, do this' } });
+    fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true });
+    await waitFor(() =>
+      expect(calls.filter((c) => c.url === '/api/agents/a1/prompt').at(-1)?.body).toEqual({ text: 'stop, do this', source: 'user', mode: 'command' }),
     );
     fireEvent.click(screen.getByText('Cancel'));
     await waitFor(() => expect(calls.some((c) => c.url === '/api/agents/a1/cancel')).toBe(true));

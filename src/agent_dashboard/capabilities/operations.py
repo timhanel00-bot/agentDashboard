@@ -726,6 +726,29 @@ async def tasks_delegate(call: Call, args: DelegateArgs) -> dict[str, Any]:
     return {"agent": agent.id, "queued": True, "channel": channel}
 
 
+@operation(
+    "tasks.command",
+    "tasks.command",
+    "Stop what a running agent does and make your prompt its next one (cancel, then queue "
+    "first). Only for what cannot wait: tasks.delegate queues without interrupting.",
+    DelegateArgs,
+)
+async def tasks_command(call: Call, args: DelegateArgs) -> dict[str, Any]:
+    state = call.state()
+    agent = find_agent(state, args.agent)
+    if agent.id == call.caller.id:
+        raise ControlError("you cannot command yourself")
+    check_target(call, state, agent, "command")
+    if not call.services.sessions.is_running(agent.id):
+        raise ControlError(f"{agent.name} is not running; call tasks.start first")
+    text = (
+        f"[command from {call.caller.name} ({call.caller.id})] Your previous work was "
+        f"interrupted. Concentrate on this first.\n\n{args.prompt}"
+    )
+    entry = await call.services.sessions.command(agent.id, text, "message")
+    return {"agent": agent.id, "commanded": True, "entry": entry.id}
+
+
 # ---------------------------------------------------------------------- channels.manage
 
 

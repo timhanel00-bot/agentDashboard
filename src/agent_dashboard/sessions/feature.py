@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel
@@ -18,6 +19,8 @@ router = APIRouter(tags=["agents"])
 class PromptRequest(BaseModel):
     text: str
     source: PromptSource = "user"
+    # ``queue`` (the default) waits for the running turn; ``command`` cancels it and runs first.
+    mode: Literal["queue", "command"] = "queue"
 
 
 class PermissionResponse(BaseModel):
@@ -79,6 +82,8 @@ async def transcript(
 
 @router.post("/api/agents/{agent_id}/prompt", response_model=QueueEntry, status_code=202)
 async def prompt(agent_id: str, body: PromptRequest, services: ServicesDep) -> QueueEntry:
+    if body.mode == "command":
+        return await services.sessions.command(agent_id, body.text, body.source)
     return services.sessions.enqueue(agent_id, body.text, body.source)
 
 

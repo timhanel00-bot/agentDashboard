@@ -68,6 +68,10 @@ CAPABILITIES: dict[str, str] = {
         "Switch on auto-merge: the forge merges once its checks pass, at once if they have."
     ),
     "repos.merge": "Merge pull or merge requests.",
+    "tasks.command": (
+        "Command an agent in your scope: cancel what it is doing and run your prompt next. "
+        "Only the user grants it."
+    ),
     "bridges.spawn": (
         "Ask the host to open or close offered compute bridges for agents in your scope, and to "
         "add or remove environments; the user approves every request."
@@ -90,7 +94,7 @@ OPTION_OF: dict[str, str] = {
 REQUIRES: dict[str, str] = {"tasks.observe": "transcripts.read"}
 
 # Capabilities without a base that only the user grants (module docstring).
-USER_GRANTED: frozenset[str] = frozenset({"bridges.spawn"})
+USER_GRANTED: frozenset[str] = frozenset({"bridges.spawn", "tasks.command"})
 
 
 # What options.coordinator implies, and options.manager on top of it (PLAN.md 11.6).

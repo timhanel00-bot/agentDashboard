@@ -408,7 +408,11 @@ class SessionService:
 
     # ------------------------------------------------------------------ prompts
 
-    def enqueue(self, agent_id: str, text: str, source: PromptSource = "user") -> QueueEntry:
+    def enqueue(
+        self, agent_id: str, text: str, source: PromptSource = "user", *, front: bool = False
+    ) -> QueueEntry:
+        """Queue a prompt. The user's go before agents' and system prompts; ``front`` puts it
+        before everything (a command, ``command``)."""
         run = self._runs.get(agent_id)
         if run is None:
             self.graph.get_agent(agent_id)  # 404 for unknown agents
@@ -422,7 +426,9 @@ class SessionService:
         entry = QueueEntry(
             id=new_id(), agent=agent_id, text=text, source=source, created_at=now_iso()
         )
-        if source == "user":
+        if front:
+            run.queue.insert(0, entry)
+        elif source == "user":
             index = next((i for i, e in enumerate(run.queue) if e.source != "user"), len(run.queue))
             run.queue.insert(index, entry)
         else:
@@ -466,6 +472,18 @@ class SessionService:
     async def cancel(self, agent_id: str) -> None:
         run = self._require(agent_id)
         await run.session.cancel()
+
+    async def command(self, agent_id: str, text: str, source: PromptSource = "user") -> QueueEntry:
+        """Stop what the agent does and make ``text`` its next prompt: queued first, then the
+        running turn is cancelled (the rest of the queue waits behind it)."""
+        entry = self.enqueue(agent_id, text, source, front=True)
+        run = self._runs.get(agent_id)
+        if run is not None and run.turn_running:
+            try:
+                await run.session.cancel()
+            except Exception:  # noqa: BLE001 - the command still runs once the turn ends
+                log.exception("cancelling the turn of %s for a command failed", agent_id)
+        return entry
 
     async def respond_permission(self, agent_id: str, request_id: str, choice: str) -> None:
         run = self._require(agent_id)
