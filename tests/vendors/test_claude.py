@@ -91,6 +91,8 @@ async def test_compute_servers_reach_session_new(runtime, cli, with_compute_serv
         assert server["name"] == COMPUTE_SERVER["name"]
         assert server["command"] == COMPUTE_SERVER["command"]
         assert {e["name"]: e["value"] for e in server["env"]} == COMPUTE_SERVER["env"]
+        # No CLAUDE.md, user MCP servers or skills of the shared ~/.claude (PLAN.md 9.8).
+        assert new["_meta"]["claudeCode"]["options"]["settingSources"] == []
     finally:
         await session.close()
 
@@ -109,7 +111,8 @@ async def test_resume_uses_the_stored_session(runtime, cli):
     session = await runtime.open_session(agent(PROVIDER), "97a85ab1-5859-469d-ab72-3fd3e102057e")
     try:
         assert session.resumed
-        assert cli.requests("session/resume") or cli.requests("session/load")
+        (resumed,) = cli.requests("session/resume") or cli.requests("session/load")
+        assert resumed["_meta"]["claudeCode"]["options"]["settingSources"] == []
         assert not cli.requests("session/new")
     finally:
         await session.close()

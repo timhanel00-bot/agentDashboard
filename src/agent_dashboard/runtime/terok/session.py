@@ -82,7 +82,7 @@ class TerokSession(AgentSession):
         model: str | None = None,
         effort: str | None = None,
         permission_mode: str | None = None,
-        env: dict[str, str] | None = None,
+        meta: dict[str, Any] | None = None,
     ) -> None:
         super().__init__("")
         # Model and effort to run with (None: the CLI default) and the session's config
@@ -100,8 +100,8 @@ class TerokSession(AgentSession):
         self._native_compact = native_compact
         self.argv = list(argv)
         self.cwd = cwd
-        # Added to the environment of the podman process only (secrets passed by name).
-        self.env = dict(env or {})
+        # ``_meta`` of session/new, resume and load (claude-agent-acp: ``claudeCode.options``).
+        self.meta = dict(meta or {})
         self.mcp_servers = mcp_servers or []
         self._stack = contextlib.AsyncExitStack()
         self.conn: acp.client.ClientSideConnection | None = None
@@ -133,7 +133,7 @@ class TerokSession(AgentSession):
                     lambda _agent: _Client(self),
                     self.argv[0],
                     *self.argv[1:],
-                    env={**os.environ, **self.env},
+                    env=dict(os.environ),
                     transport_kwargs={"limit": STDIO_LIMIT, "stderr": stderr},
                     use_unstable_protocol=True,  # claude-agent-acp sends auth/status_update
                     observers=self.observers,
@@ -181,7 +181,7 @@ class TerokSession(AgentSession):
         initial = self._initial_config()
         response = await asyncio.wait_for(
             self.conn.new_session(
-                cwd=self.cwd, mcp_servers=self.mcp_servers, config_options=initial
+                cwd=self.cwd, mcp_servers=self.mcp_servers, config_options=initial, **self.meta
             ),
             timeout=300,
         )
@@ -301,6 +301,7 @@ class TerokSession(AgentSession):
                         cwd=self.cwd,
                         mcp_servers=self.mcp_servers,
                         config_options=initial,
+                        **self.meta,
                     ),
                     timeout=300,
                 )
@@ -313,6 +314,7 @@ class TerokSession(AgentSession):
                             cwd=self.cwd,
                             mcp_servers=self.mcp_servers,
                             config_options=initial,
+                            **self.meta,
                         ),
                         timeout=300,
                     )

@@ -913,22 +913,21 @@ starts them itself. UI: Unlock vault on the failed card, at the top of the inspe
 attention item; a "vault locked" indicator in the header when the project runs on terok. Code:
 `runtime/terok/vault.py` (seams `read_status`, `open_terminal`), `frontend/src/app/vault.tsx`.
 
-### 9.8 Guidance and a Claude folder per agent
+### 9.8 Guidance instead of per-CLI files
 
 Every agent gets the user's guidance in its instructions, whatever its CLI: the dashboard-wide
 text (`Settings.guidance`), then its project's (`Project.guidance`), as the first section after
 the role. Both are edited in the settings; running agents get the new text installed and read
-it when their session starts next. Guidance is the vendor-neutral replacement for per-CLI files
-such as `CLAUDE.md`.
+it when their session starts next. This is the only place for such guidance: the dashboard uses
+no vendor file such as `CLAUDE.md`.
 
-terok mounts one `~/.claude` into every task, so Claude agents of all projects would share the
-user's `CLAUDE.md`, user-scope MCP servers and an auto memory keyed by `/workspace`: an agent
-of one project read memory of another. With a token from `claude setup-token` saved under
-Dashboard settings → Claude agents (stored in `state_dir`, mode 600), every Claude agent runs with
-`CLAUDE_CONFIG_DIR=/home/dev/.terok/claude` in its own task: fresh memory, no foreign
-instructions or servers. The token reaches `podman exec` by name (`-e NAME`), never on a command
-line. Without a token Claude agents keep the shared folder. Headless `claude-api` agents always
-get their own folder (their key comes from the vault).
+terok mounts one `~/.claude` into every task. Claude would load the user's `CLAUDE.md`,
+user-scope MCP servers and skills from there, plus an auto memory keyed by `/workspace`, which
+every project shares. That is how an agent of one project read memory of another. Claude agents
+therefore run with `settingSources: []` (ACP `_meta.claudeCode.options`; headless:
+`--setting-sources ""`) and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`: no CLAUDE.md, no memory, no user
+or project settings. The login in the shared folder still works. Skills reach them through the
+index in their instructions, as for every CLI.
 
 ## 10. Project layout and ownership
 

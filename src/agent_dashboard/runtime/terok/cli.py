@@ -183,18 +183,14 @@ class TerokCli:
             await asyncio.gather(writer, return_exceptions=True)
         return proc.returncode or 0, out, err
 
-    def acp_argv(
-        self, container: str, wrapper: str, env: dict[str, str | None], *args: str
-    ) -> list[str]:
+    def acp_argv(self, container: str, wrapper: str, env: dict[str, str], *args: str) -> list[str]:
         """argv that runs the agent's ACP wrapper in the running container (PLAN.md 9.3).
 
         ``env`` goes to that exec only; ``AGENT_DASHBOARD_BIN`` (the shared folder's ``bin/``)
-        is put first on ``PATH`` so the agent's shell finds ``anet`` without a full path. A
-        value of None passes the name alone: podman takes the value from its own environment,
-        so a secret never shows on a command line.
+        is put first on ``PATH`` so the agent's shell finds ``anet`` without a full path.
         """
         argv = [self.podman, "exec", "-i", "-w", "/workspace"]
         for key, value in env.items():
-            argv += ["-e", key if value is None else f"{key}={value}"]
+            argv += ["-e", f"{key}={value}"]
         shim = 'PATH="${AGENT_DASHBOARD_BIN:-/nonexistent}:$PATH"; export PATH; exec "$0" "$@"'
         return [*argv, container, "sh", "-c", shim, wrapper, *args]

@@ -6,7 +6,6 @@ from pathlib import Path
 
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.runtime.claude_api.session import Launch
-from agent_dashboard.runtime.terok.claude_login import CONFIG_DIR as CLAUDE_CONFIG_DIR
 
 # Podman inherits the task's environment. Keep the token expansion inside the
 # container, and accept only a loopback vault route rather than an exposed key.
@@ -27,6 +26,13 @@ export ANTHROPIC_BASE_URL="$TEROK_PROVIDER_ANTHROPICAPI_BASE_ANTHROPIC_MESSAGES"
 exec "$@"
 """
 )
+
+# What keeps a Claude agent to its own work although terok shares one ~/.claude among all
+# tasks (PLAN.md 9.8): no auto memory (keyed by /workspace, so shared by every project) and,
+# through ``CLAUDE_SESSION_META``, no user or project settings: no CLAUDE.md, no MCP servers or
+# skills of other work. Instructions come the vendor-neutral way, ``instructions.md``.
+CLAUDE_ISOLATION_ENV = {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+CLAUDE_SESSION_META = {"claudeCode": {"options": {"settingSources": []}}}
 
 KEY_HELPER = """printf '%s' "$TEROK_PROVIDER_ANTHROPICAPI_TOKEN" """
 
@@ -65,6 +71,9 @@ def headless_launch(
         mode,
         "--settings",
         json.dumps(settings),
+        # Only the settings given here: no CLAUDE.md, MCP servers or skills of ~/.claude.
+        "--setting-sources",
+        "",
         "--add-dir",
         mailbox,
         "--resume" if resume else "--session-id",
@@ -97,10 +106,7 @@ def headless_launch(
         f"AGENT_NET_DIR={mailbox}",
         "-e",
         f"AGENT_DASHBOARD_BIN={shared_bin}",
-        # Its own Claude folder, not terok's shared one (terok/claude_login.py); the API key
-        # comes through terok's vault, so it needs no login there.
-        "-e",
-        f"CLAUDE_CONFIG_DIR={CLAUDE_CONFIG_DIR}",
+        *(a for k, v in CLAUDE_ISOLATION_ENV.items() for a in ("-e", f"{k}={v}")),
         container,
         "sh",
         "-c",
