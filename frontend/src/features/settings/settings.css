@@ -1,0 +1,19 @@
+/* The CLI config editor (CliConfigEditor.tsx): a wide dialog with a monospace text. */
+.ad-dialog:has(.ad-cli-config) {
+  width: min(880px, calc(100vw - 32px));
+}
+
+.ad-cli-config {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ad-cli-config__text {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre;
+  tab-size: 2;
+  min-height: 360px;
+}

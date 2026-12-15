@@ -3279,6 +3279,67 @@
         "title": "CleanupRequest",
         "type": "object"
       },
+      "CliConfigEdit": {
+        "properties": {
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "sha"
+        ],
+        "title": "CliConfigEdit",
+        "type": "object"
+      },
+      "CliConfigFile": {
+        "properties": {
+          "cli": {
+            "title": "Cli",
+            "type": "string"
+          },
+          "container_path": {
+            "title": "Container Path",
+            "type": "string"
+          },
+          "exists": {
+            "title": "Exists",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cli",
+          "label",
+          "path",
+          "container_path",
+          "exists",
+          "text",
+          "sha"
+        ],
+        "title": "CliConfigFile",
+        "type": "object"
+      },
       "CloseRequest": {
         "properties": {
           "stop_agents": {
@@ -15962,6 +16023,123 @@
         "summary": "Merge Channel",
         "tags": [
           "graph"
+        ]
+      }
+    },
+    "/api/cli-config": {
+      "get": {
+        "operationId": "list_cli_configs_api_cli_config_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response List Cli Configs Api Cli Config Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Cli Configs",
+        "tags": [
+          "cli-config"
+        ]
+      }
+    },
+    "/api/cli-config/{cli}": {
+      "get": {
+        "operationId": "get_cli_config_api_cli_config__cli__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cli",
+            "required": true,
+            "schema": {
+              "title": "Cli",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfigFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Cli Config",
+        "tags": [
+          "cli-config"
+        ]
+      },
+      "put": {
+        "operationId": "put_cli_config_api_cli_config__cli__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cli",
+            "required": true,
+            "schema": {
+              "title": "Cli",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CliConfigEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfigFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Cli Config",
+        "tags": [
+          "cli-config"
         ]
       }
     },
