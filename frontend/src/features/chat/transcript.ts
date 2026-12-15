@@ -108,6 +108,10 @@ export function mergeEntries(...lists: TranscriptEntry[][]): TranscriptEntry[] {
 
 const str = (v: unknown, fallback = ''): string => (v === undefined || v === null ? fallback : String(v));
 const present = (v: unknown) => v !== undefined && v !== null && v !== '';
+/** An input worth showing: agents announce a call with `{}` while its arguments still stream
+ * and send them with a later update, which must not be hidden behind the empty first one. */
+const hasInput = (v: unknown) =>
+  present(v) && !(typeof v === 'object' && !Array.isArray(v) && Object.keys(v as object).length === 0);
 
 export function buildTranscript(input: TranscriptEntry[]): Transcript {
   const entries = mergeEntries(input);
@@ -164,7 +168,7 @@ export function buildTranscript(input: TranscriptEntry[]): Transcript {
         if (e.kind === 'tool_call') {
           tool.title = str(data.title, tool.title);
           tool.kind = str(data.kind, tool.kind);
-          if (present(data.input)) tool.input = data.input;
+          if (hasInput(data.input) || tool.input === undefined) tool.input = data.input;
           if (!tool.updated && present(data.status)) tool.status = str(data.status);
           tool.orphan = false;
         } else {
@@ -174,6 +178,7 @@ export function buildTranscript(input: TranscriptEntry[]): Transcript {
           }
           if (present(data.output)) tool.output = data.output;
           if (present(data.title)) tool.title = str(data.title);
+          if (hasInput(data.input)) tool.input = data.input;
         }
         break;
       }
