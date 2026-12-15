@@ -132,7 +132,7 @@ function AgentForm({ node }: { node: AgentNode }) {
           </Field>
         </Topic>
 
-        <Topic title="Runtime">
+        <Topic title="LLM Provider">
           <details className="ad-advanced">
             <summary>Advanced: runtime kind (the project settings decide where agents run)</summary>
           <Field label="Runtime" hint={locked ?? (runtime?.detail || undefined)}>
