@@ -316,7 +316,7 @@ capability set, and every control request is written to an audit table.
 | `skills.write` | add and edit skills (each change is a recorded revision) |
 | `transcripts.read` | read other agents' transcripts and event logs |
 | `attention.manage` | list and resolve attention items |
-| `tasks.observe` | note task items and their progress on the Tasks board for the agents in its scope (`board.list`, `board.raise`, `board.describe`, `board.progress`, 11.17); works only together with `transcripts.read` |
+| `tasks.observe` | note task items and their progress on the Tasks board for the agents in its scope (`board.list`, `board.raise`, `board.group`, `board.describe`, `board.progress`, 11.17); works only together with `transcripts.read` |
 
 An agent can never grant a capability it does not hold, and `agents.configure` cannot be used on
 the caller itself. The exception is an orchestrator (a manager at level 0): it may grant any
@@ -1344,7 +1344,9 @@ Decisions made in WP-M:
 - **New operations.** `agents.delete {node}` (capability `agents.delete`; stops and removes the
   runtime side of every agent first, like `DELETE /api/nodes`). `groups.create {name, parent?,
   members?}` (capability `tasks.spawn`; members must stand beside the new group and pass the
-  target check, since moving a node is changing it). `control.list` also returns the role;
+  target check, since moving a node is changing it). `tasks.spawn` with a `prompt` needs a
+  `name` (the agent's part of the work); without one the reply asks to rename the agent.
+  `control.list` also returns the role;
   `network.read` lists each agent's `level` and `role` instead of `super_mode`;
   `skills.list` returns `words`, `files` and `over_limit`.
 - **`state.json`** has `role`, `coordinator`, `manager`, `level`, `capabilities` (effective) and,
@@ -2086,6 +2088,7 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
 - **A task item** (`TaskItem`, table `board_tasks`, backed up per project, To do items with the
   dashboard) has title, description, difficulty 1-5, an agent limit, autostart, a lead, a pinned
   lead, progress, milestones and timestamps. `origin` is `user` or `observed` (raised by an agent).
+  Every item past To do lives in a group, whoever raised it (`board.raise`, `board.group`).
   States: `todo` (no group) → `staffing` (group, nobody started) → `running` → `review` (the lead
   said done) → `done`. Reopen goes back to `running`. Continue (the card's menu) reopens if
   needed and starts every member that does not run; each resumes its own session unprompted,
@@ -2144,7 +2147,8 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
 | Operation | Needs | Does |
 |---|---|---|
 | `board.list` | `tasks.observe` | the open items of the caller's project in its scope |
-| `board.raise` | `tasks.observe` | adds an observed, running item for work started without the board; at most 6 per caller per hour, 20 open observed items per project, no duplicate title or team |
+| `board.raise` | `tasks.observe` | adds an observed, running item for work started without the board, always in a group: the one named (`group`), else the group holding exactly the team, else a new one named after the item (beside the caller or in `parent`) into which the listed agents beside it move when the caller holds `tasks.spawn` and may manage them; the reply names agents still called after their preset. At most 6 per caller per hour, 20 open observed items per project, no duplicate title or team |
+| `board.group` | `tasks.observe` | gives an open item without a group one, as `board.raise` does (items raised before every item needed a group) |
 | `board.describe` | `tasks.observe` | fills a missing description or difficulty; never overwrites what the user wrote |
 | `board.progress` | the item's lead, or `tasks.observe` | milestone (280 characters, one per item per caller per 10 minutes, the last 20 kept), percent, difficulty unless the user set it, `state: done` (the lead; an observer only on observed items; asks the user whether to remove the team) |
 

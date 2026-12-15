@@ -184,7 +184,8 @@ async def test_closing_by_hand_answers_the_question(services, team):
     assert open_cleanups(services) == []
 
 
-async def test_observer_finishes_an_observed_item_without_a_group(services):
+async def test_observer_finishes_an_observed_item_whose_team_is_outside_its_group(services):
+    """A reporter may not move agents: the item gets an empty group, the team stays beside it."""
     reporter = add_agent(services, "Reporter", capabilities=OBSERVER)
     b1, b2 = add_agent(services, "B1"), add_agent(services, "B2")
     services.graph.mutate(lambda s: s.connect(b1.id, b2.id))
@@ -200,7 +201,7 @@ async def test_observer_finishes_an_observed_item_without_a_group(services):
     assert "cleanup" in reply
     [ask] = open_cleanups(services)
     assert ask.agent == reporter.id
-    assert "the agents B1 and B2, with their channels" in ask.summary
+    assert "the group Bench and the agents B1 and B2 outside it, with their" in ask.summary
     # The reporter is no member: the card still counts the question.
     board = services.get("board")
     assert board.view(board.get(raised["task"])).attention == 1

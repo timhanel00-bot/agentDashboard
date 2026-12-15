@@ -629,11 +629,12 @@ class BoardService:
 
         parts: list[str] = []
         if plan.group is not None:
-            inside = [count(len(plan.group_agents), "agent")]
+            inside = [count(len(plan.group_agents), "agent")] if plan.group_agents else []
             if plan.group_groups:
                 inside.append(count(plan.group_groups, "nested group"))
             name = state.nodes[plan.group].name
-            parts.append(f"the group {name} with the {' and '.join(inside)} inside it")
+            within = f" with the {' and '.join(inside)} inside it" if inside else ""
+            parts.append(f"the group {name}{within}")
         if plan.agents:
             where = " outside it" if plan.group is not None else ""
             word = "agents" if len(plan.agents) > 1 else "agent"
