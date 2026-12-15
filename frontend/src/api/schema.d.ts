@@ -2760,29 +2760,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/settings/claude-login": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Claude Login */
-        get: operations["get_claude_login_api_settings_claude_login_get"];
-        /**
-         * Put Claude Login
-         * @description Store the token of ``claude setup-token``. Agents started (or restarted) afterwards
-         *     run Claude in a folder of their own; it is never shown again.
-         */
-        put: operations["put_claude_login_api_settings_claude_login_put"];
-        post?: never;
-        /** Delete Claude Login */
-        delete: operations["delete_claude_login_api_settings_claude_login_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/shares": {
         parameters: {
             query?: never;
@@ -4554,18 +4531,6 @@ export interface components {
         ClaudeApiUpdate: {
             /** Api Key */
             api_key: string;
-        };
-        /** ClaudeLoginBody */
-        ClaudeLoginBody: {
-            /** Token */
-            token: string;
-        };
-        /** ClaudeLoginStatus */
-        ClaudeLoginStatus: {
-            /** Config Dir */
-            config_dir: string;
-            /** Set */
-            set: boolean;
         };
         /**
          * CleanupAsk
@@ -13223,79 +13188,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_claude_login_api_settings_claude_login_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClaudeLoginStatus"];
-                };
-            };
-        };
-    };
-    put_claude_login_api_settings_claude_login_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ClaudeLoginBody"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClaudeLoginStatus"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_claude_login_api_settings_claude_login_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ClaudeLoginStatus"];
                 };
             };
         };

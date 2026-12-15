@@ -8,12 +8,10 @@ login that gives Claude agents a folder of their own (``runtime/terok/claude_log
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
-from agent_dashboard.domain.base import DomainModel
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.domain.settings import Settings
 from agent_dashboard.graph.core import NotFound
@@ -74,48 +72,3 @@ async def put_settings(body: Settings, services: ServicesDep) -> Settings:
     if settings.guidance != before:
         await refresh_instructions(services)
     return settings
-
-
-class ClaudeLoginStatus(DomainModel):
-    # A token is stored: Claude agents start with a folder of their own.
-    set: bool
-    config_dir: str
-
-
-class ClaudeLoginBody(DomainModel):
-    token: str
-
-
-def _login(services: Services):
-    runtime = services.runtimes.get("terok") if "terok" in services.runtimes.names() else None
-    login = getattr(runtime, "claude_login", None)
-    if login is None:
-        raise HTTPException(404, "the terok runtime is not available")
-    return login
-
-
-@router.get("/api/settings/claude-login", response_model=ClaudeLoginStatus)
-async def get_claude_login(services: ServicesDep) -> ClaudeLoginStatus:
-    from agent_dashboard.runtime.terok.claude_login import CONFIG_DIR  # noqa: PLC0415
-
-    login = _login(services)
-    return ClaudeLoginStatus(
-        set=await asyncio.to_thread(login.token) is not None, config_dir=CONFIG_DIR
-    )
-
-
-@router.put("/api/settings/claude-login", response_model=ClaudeLoginStatus)
-async def put_claude_login(body: ClaudeLoginBody, services: ServicesDep) -> ClaudeLoginStatus:
-    """Store the token of ``claude setup-token``. Agents started (or restarted) afterwards
-    run Claude in a folder of their own; it is never shown again."""
-    try:
-        await asyncio.to_thread(_login(services).set, body.token)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from None
-    return await get_claude_login(services)
-
-
-@router.delete("/api/settings/claude-login", response_model=ClaudeLoginStatus)
-async def delete_claude_login(services: ServicesDep) -> ClaudeLoginStatus:
-    await asyncio.to_thread(_login(services).clear)
-    return await get_claude_login(services)

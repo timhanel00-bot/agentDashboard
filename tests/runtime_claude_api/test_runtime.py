@@ -57,6 +57,9 @@ def test_key_stays_out_of_the_agent_environment(client, fake_claude, api_key, te
     assert api_key not in json.dumps(run["argv"])
     settings = settings_arg(run)
     assert "TEROK_PROVIDER_ANTHROPICAPI_TOKEN" in settings["apiKeyHelper"]
+    # Only these settings: nothing of the ~/.claude terok shares (PLAN.md 9.8).
+    assert run["argv"][run["argv"].index("--setting-sources") + 1] == ""
+    assert run["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
     assert run["env"]["AGENT_NET_DIR"] == "/home/dev/.terok/network"
     assert run["env"]["PATH"].startswith(run["env"]["AGENT_DASHBOARD_BIN"])
 
