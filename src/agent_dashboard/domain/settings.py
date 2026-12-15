@@ -39,6 +39,10 @@ class Settings(DomainModel):
     agent_cli: Cli = "claude"
     model: str | None = None
     effort: str | None = None
+    # Guidance every agent of every project gets in its instructions, whatever its CLI or
+    # vendor (PLAN.md 9.8). A project adds its own (``Project.guidance``); neither replaces
+    # the other.
+    guidance: str = Field("", max_length=20_000)
 
 
 class SettingsOverrides(DomainModel):

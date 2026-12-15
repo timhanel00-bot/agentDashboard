@@ -3193,6 +3193,37 @@
         "title": "ClaudeApiUpdate",
         "type": "object"
       },
+      "ClaudeLoginBody": {
+        "properties": {
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ClaudeLoginBody",
+        "type": "object"
+      },
+      "ClaudeLoginStatus": {
+        "properties": {
+          "config_dir": {
+            "title": "Config Dir",
+            "type": "string"
+          },
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "set",
+          "config_dir"
+        ],
+        "title": "ClaudeLoginStatus",
+        "type": "object"
+      },
       "CleanupAsk": {
         "description": "The open question to the user whether to remove a finished item's team.",
         "properties": {
@@ -6882,6 +6913,18 @@
       },
       "ProjectPatch": {
         "properties": {
+          "guidance": {
+            "anyOf": [
+              {
+                "maxLength": 20000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guidance"
+          },
           "name": {
             "anyOf": [
               {
@@ -6964,6 +7007,12 @@
           "effective_settings": {
             "$ref": "#/components/schemas/Settings-Output"
           },
+          "guidance": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Guidance",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7007,6 +7056,7 @@
           "runtime_binding",
           "created_at",
           "settings",
+          "guidance",
           "effective_runtime",
           "effective_settings",
           "agents",
@@ -8295,6 +8345,12 @@
             ],
             "title": "Effort"
           },
+          "guidance": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Guidance",
+            "type": "string"
+          },
           "model": {
             "anyOf": [
               {
@@ -8341,6 +8397,12 @@
             ],
             "title": "Effort"
           },
+          "guidance": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Guidance",
+            "type": "string"
+          },
           "model": {
             "anyOf": [
               {
@@ -8363,7 +8425,8 @@
           "unrestricted",
           "agent_cli",
           "model",
-          "effort"
+          "effort",
+          "guidance"
         ],
         "title": "Settings",
         "type": "object"
@@ -19124,6 +19187,86 @@
           }
         },
         "summary": "Put Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/claude-login": {
+      "delete": {
+        "operationId": "delete_claude_login_api_settings_claude_login_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeLoginStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Delete Claude Login",
+        "tags": [
+          "settings"
+        ]
+      },
+      "get": {
+        "operationId": "get_claude_login_api_settings_claude_login_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeLoginStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Claude Login",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Store the token of ``claude setup-token``. Agents started (or restarted) afterwards\nrun Claude in a folder of their own; it is never shown again.",
+        "operationId": "put_claude_login_api_settings_claude_login_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeLoginBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeLoginStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Claude Login",
         "tags": [
           "settings"
         ]
