@@ -403,7 +403,12 @@ async def network_agent(call: Call, args: AgentRef) -> dict[str, Any]:
 
 class SpawnArgs(Args):
     preset: str = Field(min_length=1, max_length=64, description="preset id, e.g. worker")
-    name: str | None = Field(None, min_length=1, max_length=80, description="name of the agent")
+    name: str | None = Field(
+        None,
+        min_length=1,
+        max_length=80,
+        description="name of its part of the work, e.g. 'Mesh walk tests' (needed with a prompt)",
+    )
     prompt: str | None = Field(
         None, max_length=64_000, description="initial task, delegated once it runs"
     )
@@ -445,6 +450,11 @@ async def tasks_spawn(call: Call, args: SpawnArgs) -> dict[str, Any]:
     if preset is None:
         ids = ", ".join(p.id for p in presets.all())
         raise ControlError(f"unknown preset {args.preset!r}; available: {ids}")
+    if args.prompt and not (args.name and args.name.strip()):
+        raise ControlError(
+            "name the agent after its part of the work (e.g. 'Grid error message'), so the "
+            "user and the other agents can tell it from the rest; preset names say nothing"
+        )
     check_grant(call.caller, set(preset.capabilities), f"preset {preset.id!r}")
     spawns = call.caller.options.spawns
     if spawns is not None and preset.id not in spawns:
@@ -520,6 +530,11 @@ async def tasks_spawn(call: Call, args: SpawnArgs) -> dict[str, Any]:
     }
     if fanout_note:
         result["fanout"] = fanout_note
+    if args.name is None:
+        result["rename"] = (
+            f"{agent.name} carries its preset's name; before it gets work, name it after its "
+            f'part: agents.configure {{"node": "{agent.id}", "name": "<part>"}}'
+        )
     if channel_id:
         result["channel"] = {"id": channel_id, "name": channel_name(call.state(), channel_id)}
     if args.start:

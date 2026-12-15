@@ -209,3 +209,77 @@ async def test_milestones_keep_the_last_twenty(services, net):
     for n in range(25):
         board.note_progress(item, "user", f"step {n}", None)
     assert len(item.milestones) == 20 and item.milestones[0].text == "step 5"
+
+
+MANAGER = [*OBSERVER, "tasks.spawn"]
+
+
+async def test_raise_gives_the_item_a_group(services, net):
+    """A caller that manages its siblings gets a new group named after the item with them
+    inside; agents elsewhere stay where they are and count from outside."""
+    boss = add_agent(services, "Boss", capabilities=MANAGER, preset="orchestrator")
+    small = add_agent(services, "Worker (Small)", preset="worker")
+    mesh = add_agent(services, "Mesh walk", preset="worker")
+    raised = await call(
+        services,
+        boss,
+        "board.raise",
+        {"title": "Grid error message", "goal": "Name the limit", "agents": [small.id, "A1"]},
+    )
+    state = services.graph.load()
+    item = services.get("board").get(raised["task"])
+    group = state.nodes[item.group]
+    assert raised["group"] == {
+        "id": group.id,
+        "name": "Grid error message",
+        "created": True,
+        "moved": ["Worker (Small)"],
+    }
+    assert isinstance(group, GroupNode) and group.parent is None and item.created_group
+    assert state.nodes[small.id].parent == group.id
+    assert state.nodes[net["a1"].id].parent == net["a"].id  # beside nothing it may move
+    assert raised["rename"] == ["Worker (Small)"] and "agents.configure" in raised["note"]
+    # A group holding exactly the team is adopted; one that holds more is not.
+    team = group_of(services, "Bench team", [mesh.id])
+    again = await call(
+        services, boss, "board.raise", {"title": "Bench", "goal": "numbers", "agents": [mesh.id]}
+    )
+    assert again["group"]["id"] == team and not again["group"]["created"]
+    assert "rename" not in again
+    wider = await call(
+        services, boss, "board.raise", {"title": "Port", "goal": "to GPUs", "agents": ["A1"]}
+    )
+    assert wider["group"]["created"] and wider["group"]["id"] != net["a"].id
+    # A named group that already carries an item is refused.
+    with pytest.raises(ControlError, match="already carries"):
+        await call(
+            services,
+            boss,
+            "board.raise",
+            {"title": "Other", "goal": "x" * 5, "agents": ["B1"], "group": "Bench team"},
+        )
+
+
+def group_of(services, name: str, members: list[str]) -> str:
+    node = group(services, name)
+    services.graph.mutate(lambda s: [s.move(m, node.id, s.free_slot(node.id)) for m in members])
+    return node.id
+
+
+async def test_group_puts_an_old_item_into_a_group(services, net):
+    board = services.get("board")
+    boss = add_agent(services, "Boss", capabilities=MANAGER)
+    worker = add_agent(services, "Solver port")
+    raised = await call(
+        services, boss, "board.raise", {"title": "Old", "goal": "from before", "agents": ["B1"]}
+    )
+    item = board.get(raised["task"])
+    item.group, item.created_group = None, False  # as items raised before groups were needed
+    board.save(item)
+    item.agents.append(worker.id)
+    board.save(item)
+    placed = await call(services, boss, "board.group", {"task": item.id})
+    assert placed["group"]["moved"] == ["Solver port"]
+    assert board.get(item.id).group == placed["group"]["id"]
+    with pytest.raises(ControlError, match="already lives in group"):
+        await call(services, boss, "board.group", {"task": item.id})

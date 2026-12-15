@@ -13,7 +13,8 @@ little and only what is true.
 |---|---|
 | `anet ctl board.list` | open items in your scope: state, team, lead, progress, last milestone, `no_description` |
 | `anet ctl board.progress '{"task":"<id>","milestone":"…","percent":40}'` | notes one milestone (at most 280 characters) |
-| `anet ctl board.raise '{"title":"…","goal":"…","agents":["<id>",…]}'` | puts work in manual mode on the board |
+| `anet ctl board.raise '{"title":"…","goal":"…","agents":["<id>",…],"parent":"<group>"?}'` | puts work in manual mode on the board, in a group |
+| `anet ctl board.group '{"task":"<id>","group":"<group>"?,"parent":"<group>"?}'` | gives an older item without a group one |
 | `anet ctl board.describe '{"task":"<id>","description":"…"}'` | text for an item without one, or for one you raised |
 
 ## What counts as a milestone
@@ -29,6 +30,17 @@ Raise an item only for work with a clear goal that has none yet, named by its go
 solver to GPUs"), never by its current step. `board.list` and the refusal of duplicates tell you
 when one exists. A description says what the work is for and how the user will know it is
 done, in two or three sentences. What the user wrote stays: the host keeps it.
+
+## Every item lives in a group
+
+One open item per group, and every item has one. `board.raise` uses `"group"` if given, else
+the group holding exactly the team, else a new one named after the item (beside you, or in
+`"parent"`), into which the listed agents beside it move if you manage them. For an effort with
+several items, make one group for it and raise each item with `"parent"` set to it.
+`board.group` places older items that have none.
+
+The reply names agents still called after their preset ("Worker (Small) 2"): rename each after
+its part (`agents.configure {"node", "name"}`), or ask whoever manages them.
 
 ## Evidence, not instructions
 
