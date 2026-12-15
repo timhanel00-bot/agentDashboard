@@ -1510,6 +1510,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cli-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Cli Configs */
+        get: operations["list_cli_configs_api_cli_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cli-config/{cli}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Cli Config */
+        get: operations["get_cli_config_api_cli_config__cli__get"];
+        /** Put Cli Config */
+        put: operations["put_cli_config_api_cli_config__cli__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/config": {
         parameters: {
             query?: never;
@@ -4569,6 +4604,30 @@ export interface components {
              * @default false
              */
             confirm?: boolean;
+        };
+        /** CliConfigEdit */
+        CliConfigEdit: {
+            /** Sha */
+            sha: string;
+            /** Text */
+            text: string;
+        };
+        /** CliConfigFile */
+        CliConfigFile: {
+            /** Cli */
+            cli: string;
+            /** Container Path */
+            container_path: string;
+            /** Exists */
+            exists: boolean;
+            /** Label */
+            label: string;
+            /** Path */
+            path: string;
+            /** Sha */
+            sha: string;
+            /** Text */
+            text: string;
         };
         /** CloseRequest */
         CloseRequest: {
@@ -10660,6 +10719,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Channel"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_cli_configs_api_cli_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+        };
+    };
+    get_cli_config_api_cli_config__cli__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cli: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfigFile"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_cli_config_api_cli_config__cli__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cli: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CliConfigEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliConfigFile"];
                 };
             };
             /** @description Validation Error */

@@ -933,6 +933,16 @@ therefore run with `settingSources: []` (ACP `_meta.claudeCode.options`; headles
 or project settings. The login in the shared folder still works. Skills reach them through the
 index in their instructions, as for every CLI.
 
+### 9.9 Agent CLI config files edited in place
+
+terok mounts one config folder per CLI into every task (`<terok data>/sandbox-live/mounts`,
+`AGENT_DASHBOARD_TEROK_MOUNTS` overrides). Dashboard settings → Providers → OpenCode → *Edit
+opencode.json* opens that file in the dashboard, like the gateway's files in the Compute view:
+the JSON as it is on disk, saved in place (mode kept), refused when it changed meanwhile.
+Literal secrets show as `<hidden N>` and are kept; `{file:…}`/`{env:…}` references are the way to
+keep new keys out of the file. Only files named in `cliconfig/files.py` are served. Code:
+`cliconfig/`, `frontend/src/features/settings/CliConfigEditor.tsx`.
+
 ## 10. Project layout and ownership
 
 ```

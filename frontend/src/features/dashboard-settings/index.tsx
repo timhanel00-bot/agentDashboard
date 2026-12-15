@@ -10,6 +10,7 @@ import { BackupSection } from '../backup/BackupSection';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { ClaudeApiSettings } from '../claude-api/ClaudeApiSettings';
+import { CliConfigEditor } from '../settings/CliConfigEditor';
 
 function supportsTerokSignIn(provider: string): provider is 'claude' | 'codex' | 'opencode' {
   return provider === 'claude' || provider === 'codex' || provider === 'opencode';
@@ -33,6 +34,7 @@ function Providers() {
   const [authStatus, setAuthStatus] = useState('');
   const [authError, setAuthError] = useState<unknown>(null);
   const [openCodeAgent, setOpenCodeAgent] = useState('');
+  const [editingConfig, setEditingConfig] = useState(false);
   const tasks = Object.values(nodes).filter(isAgent).filter((agent) =>
     agent.project === project?.id && agent.runtime === 'terok' && agent.runtime_ref &&
     ['idle', 'working', 'waiting', 'blocked', 'error'].includes(agent.state),
@@ -142,8 +144,14 @@ function Providers() {
             Sign in
           </Button>
         )}
+        {providerId === 'opencode' && (
+          <Button size="sm" onClick={() => setEditingConfig(true)} title="Providers, models and keys of OpenCode in every task">
+            Edit opencode.json
+          </Button>
+        )}
         {!adding && <Button size="sm" disabled={!providers || authPending} onClick={() => setAdding(true)}>Add custom provider</Button>}
       </div>
+      {editingConfig && <CliConfigEditor cli="opencode" onClose={() => setEditingConfig(false)} />}
       {authStatus && <p role="status">{authStatus}</p>}
       <ErrorText error={authError} />
       {adding && <form className="ad-settings" onSubmit={(event) => {
