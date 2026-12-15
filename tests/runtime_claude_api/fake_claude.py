@@ -41,7 +41,13 @@ def main():
             "cwd": os.getcwd(),
             "env": {
                 key: os.environ.get(key)
-                for key in ("ANTHROPIC_API_KEY", "AGENT_NET_DIR", "AGENT_DASHBOARD_BIN", "PATH")
+                for key in (
+                    "ANTHROPIC_API_KEY",
+                    "AGENT_NET_DIR",
+                    "AGENT_DASHBOARD_BIN",
+                    "PATH",
+                    "CLAUDE_CODE_DISABLE_AUTO_MEMORY",
+                )
             },
         }
         log.write(json.dumps(record) + "\n")
