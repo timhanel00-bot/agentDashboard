@@ -222,6 +222,10 @@ class GitLab(Forge):
         sent = {k: v for k, v in fields.items() if v is not None}
         return self.http.send("PUT", self._mr(project, number), sent)["web_url"]
 
+    def close_change(self, project: str, number: int) -> str:
+        sent = {"state_event": "close"}
+        return self.http.send("PUT", self._mr(project, number), sent).get("web_url", "")
+
     def comment(self, project: str, number: int, body: str) -> str:
         self.http.send("POST", f"{self._mr(project, number)}/notes", {"body": body})
         return ""

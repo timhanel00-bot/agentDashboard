@@ -165,6 +165,16 @@ async def test_open_waits_for_the_user_and_sends_what_was_approved(services, rep
         await service.approve(answer["request"])
 
 
+async def test_close_waits_for_the_user_and_closes_without_merging(services, repo, forge):
+    agent = agent_with(services, "repos.pr")
+    answer = await ask(services, agent, "repos.pr_close", number=7, reason="superseded by #9")
+    assert answer["result"] == "waiting for the user" and not forge.calls
+    [item] = items(services, "change")
+    assert "close #7 without merging" in item.summary
+    done = await services.get("repos").changes.approve(answer["request"])
+    assert done.status == "done" and forge.calls == [("close_change", "up/lib", 7)]
+
+
 async def test_two_clicks_send_once(services, repo, forge):
     agent = agent_with(services, "repos.comment")
     request = (await ask(services, agent, "repos.pr_comment", number=7, body="hi"))["request"]
@@ -192,6 +202,7 @@ async def test_reject_sends_nothing(services, repo, forge):
         ("repos.merge", "repos.pr_merge", {"number": 7}, {"sha": "c" * 40}, "other commits"),
         ("repos.approve", "repos.pr_approve", {"number": 7}, {"target": "main"}, "other commits"),
         ("repos.automerge", "repos.pr_automerge", {"number": 7}, {"state": "closed"}, "closed"),
+        ("repos.pr", "repos.pr_close", {"number": 7}, {"state": "merged"}, "merged"),
     ],
 )
 async def test_refused_when_it_changed_after_the_request(
@@ -263,6 +274,8 @@ def test_github_opens_from_a_fork_and_pins_the_commit():
     assert http.sent[-1] == (
         "PUT", "repos/up/lib/pulls/1/merge", {"merge_method": "squash", "sha": "abc"},
     )  # fmt: skip
+    gh.close_change("up/lib", 1)
+    assert http.sent[-1] == ("PATCH", "repos/up/lib/pulls/1", {"state": "closed"})
     with pytest.raises(CiError, match="Auto merge is off"):
         gh.automerge("up/lib", 1, "abc", "merge")
 
@@ -281,6 +294,8 @@ def test_gitlab_opens_from_a_fork_and_never_merges_by_accident():
     gl.automerge("up/lib", 2, "abc", "merge")
     body = http.sent[-1][2]
     assert body["auto_merge"] and body["merge_when_pipeline_succeeds"] and body["sha"] == "abc"
+    gl.close_change("up/lib", 2)
+    assert http.sent[-1][0] == "PUT" and http.sent[-1][2] == {"state_event": "close"}
     with pytest.raises(CiError, match="no rebase"):
         gl.merge("up/lib", 2, "abc", "rebase")
 
