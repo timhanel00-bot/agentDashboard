@@ -82,6 +82,7 @@ class TerokSession(AgentSession):
         model: str | None = None,
         effort: str | None = None,
         permission_mode: str | None = None,
+        env: dict[str, str] | None = None,
     ) -> None:
         super().__init__("")
         # Model and effort to run with (None: the CLI default) and the session's config
@@ -99,6 +100,8 @@ class TerokSession(AgentSession):
         self._native_compact = native_compact
         self.argv = list(argv)
         self.cwd = cwd
+        # Added to the environment of the podman process only (secrets passed by name).
+        self.env = dict(env or {})
         self.mcp_servers = mcp_servers or []
         self._stack = contextlib.AsyncExitStack()
         self.conn: acp.client.ClientSideConnection | None = None
@@ -130,7 +133,7 @@ class TerokSession(AgentSession):
                     lambda _agent: _Client(self),
                     self.argv[0],
                     *self.argv[1:],
-                    env=dict(os.environ),
+                    env={**os.environ, **self.env},
                     transport_kwargs={"limit": STDIO_LIMIT, "stderr": stderr},
                     use_unstable_protocol=True,  # claude-agent-acp sends auth/status_update
                     observers=self.observers,

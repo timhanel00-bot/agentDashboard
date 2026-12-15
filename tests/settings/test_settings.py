@@ -27,6 +27,7 @@ def test_defaults_come_from_the_config_file_until_saved(app, client):
         "agent_cli": "claude",
         "model": None,
         "effort": None,
+        "guidance": "",
     }
     _save(client, unrestricted=False)
     assert client.get("/api/settings").json()["unrestricted"] is False
@@ -104,3 +105,20 @@ async def test_the_limit_compacts_at_the_projects_value(services):
     services.projects.update(project.id, settings=SettingsOverrides(autocompact_tokens=50_000))
     assert "50" in token_budget(services, services.graph.get_agent(agent.id))
     assert await turn("usage 60000")
+
+
+async def test_every_agent_gets_the_general_then_its_projects_guidance(client, services):
+    _save(client, guidance="Answer in English.")
+    other = client.post("/api/projects", json={"name": "Other"}).json()["id"]
+    home = services.projects.default_id()
+    response = client.patch(f"/api/projects/{home}", json={"guidance": "  Tuner work only.  "})
+    assert response.status_code == 200 and response.json()["guidance"] == "Tuner work only."
+    here = await services.sessions.build_instructions(add_agent(services, "a"))
+    general, project = here.index("Answer in English."), here.index("Tuner work only.")
+    assert general < project
+    there = await services.sessions.build_instructions(add_agent(services, "b", project=other))
+    assert "Answer in English." in there and "Tuner work only." not in there
+    _save(client, guidance="")
+    assert "Guidance for every agent" not in await services.sessions.build_instructions(
+        add_agent(services, "c", project=other)
+    )

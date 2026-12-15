@@ -9,6 +9,7 @@ import type { Project } from '../api/types';
 import { BackupSection } from '../features/backup/BackupSection';
 import { ScopeBridges, useScope } from '../features/bridge/ScopeBridges';
 import { setProjectBridge } from '../features/bridge/store';
+import { GuidanceField } from '../features/settings/Guidance';
 import { OverrideFields, tokensProblem, type Overrides, type Settings } from '../features/settings/SettingsFields';
 import { Badge, Button, ErrorText, Field, Select, Stack, TextInput, Topic } from '../ui';
 import { confirmAction } from '../ui/confirm';
@@ -182,6 +183,18 @@ function Overriding({ project }: { project: Project }) {
     <Topic title="Agents">
       <Stack gap={2}>
         {general && <OverrideFields value={value} general={general} onChange={(v) => void save(v)} />}
+        <GuidanceField
+          label="Guidance for this project"
+          hint="Added to the instructions of this project's agents, after the guidance for every agent."
+          value={project.guidance ?? ''}
+          onCommit={async (guidance) => {
+            try {
+              replace(await unwrap(api.PATCH('/api/projects/{project_id}', { ...path(project.id), body: { guidance } })));
+            } catch (err) {
+              setError(err);
+            }
+          }}
+        />
         <ErrorText error={error} />
       </Stack>
     </Topic>

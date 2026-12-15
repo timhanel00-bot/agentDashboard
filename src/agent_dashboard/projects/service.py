@@ -180,6 +180,7 @@ class ProjectService:
         name: str | None = None,
         runtime: str | None = None,
         settings: SettingsOverrides | None = None,
+        guidance: str | None = None,
     ) -> tuple[Project, int]:
         """Rename, or change the runtime of a project. Returns the project and the number of
         agents that keep their runtime because they already have a backend object (task)."""
@@ -189,6 +190,8 @@ class ProjectService:
             project.name = clean_name(name)
         if settings is not None:
             project.settings = settings
+        if guidance is not None:
+            project.guidance = guidance.strip()
         if runtime is not None:
             if runtime:
                 self.runtimes.get(runtime)

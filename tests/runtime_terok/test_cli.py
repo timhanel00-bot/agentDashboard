@@ -85,3 +85,10 @@ def test_acp_argv_puts_shared_bin_on_path():
     assert ["-e", "AGENT_DASHBOARD_BIN=/agentdash/bin"] == argv[5:7]
     assert argv[7] == "proj-cli-t1" and argv[-1] == "terok-claude-acp"
     assert argv[8:10] == ["sh", "-c"] and "AGENT_DASHBOARD_BIN" in argv[10]
+
+
+def test_acp_argv_passes_a_secret_by_name_only():
+    argv = TerokCli(Path("python"), podman="podman").acp_argv(
+        "c", "w", {"CLAUDE_CODE_OAUTH_TOKEN": None}
+    )
+    assert ["-e", "CLAUDE_CODE_OAUTH_TOKEN"] == argv[5:7]
