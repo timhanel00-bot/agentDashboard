@@ -126,6 +126,27 @@ async def test_tell_reaches_the_lead(services):
     )
 
 
+async def test_continue_starts_the_stopped_members(services):
+    board = services.get("board")
+    item = board.assign(board.create("Long run").id, project=services.projects.default_id())
+    worker = add_agent(services, "Worker", parent=item.group)
+    helper = add_agent(services, "Helper", parent=item.group)
+    item = board.joined(item.id, worker.id)
+    lead = item.lead
+    await board.drain()
+    await await_until(lambda: services.sessions.is_running(lead))
+    for agent in (worker.id, helper.id):
+        await services.sessions.stop_agent(agent)
+    assert board.close(item.id).state == "done"
+    item = board.resume(item.id)
+    assert item.state == "running" and item.lead == lead
+    await board.drain()
+    await await_until(lambda: all(services.sessions.is_running(a) for a in (worker.id, helper.id)))
+    todo = board.create("Not yet")
+    with pytest.raises(BoardConflict, match="project first"):
+        board.resume(todo.id)
+
+
 async def test_without_autostart_the_user_starts(services):
     board = services.get("board")
     item = board.create("Later", autostart=False)

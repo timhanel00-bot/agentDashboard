@@ -13647,6 +13647,49 @@
         ]
       }
     },
+    "/api/board/tasks/{task_id}/resume": {
+      "post": {
+        "description": "Continue the item: reopen it if it is in review or done, then start its stopped agents.",
+        "operationId": "resume_task_api_board_tasks__task_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Task",
+        "tags": [
+          "board"
+        ]
+      }
+    },
     "/api/board/tasks/{task_id}/start": {
       "post": {
         "operationId": "start_task_api_board_tasks__task_id__start_post",

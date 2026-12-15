@@ -2087,7 +2087,9 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
   dashboard) has title, description, difficulty 1-5, an agent limit, autostart, a lead, a pinned
   lead, progress, milestones and timestamps. `origin` is `user` or `observed` (raised by an agent).
   States: `todo` (no group) → `staffing` (group, nobody started) → `running` → `review` (the lead
-  said done) → `done`. Reopen goes back to `running`.
+  said done) → `done`. Reopen goes back to `running`. Continue (the card's menu) reopens if
+  needed and starts every member that does not run; each resumes its own session unprompted,
+  and a lead that is gone is replaced with a handover.
 - **Assign** to a project creates a group named after the title (40 characters, cut at a word)
   to the right of the canvas's top-level nodes; assign to a free top-level group adopts it.
   Back to To do (from `staffing`) removes a group the board created while it is empty.
@@ -2151,7 +2153,7 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
   Every drag has a menu or button alternative. The canvas shows a "Task" fold-out on a group
   that carries an open item and node actions "Track as task" / "Open task".
 - **API**: `GET /api/board`; `POST|PATCH|DELETE /api/board/tasks[/{id}]`; `POST
-  /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|cleanup|reopen`; `POST /api/board/track`.
+  /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|cleanup|reopen|resume`; `POST /api/board/track`.
   Events `board.updated` (the item's view) and `board.deleted`, debounced.
 
 ### 11.18 Areas and tools in the header (2026-12-11)

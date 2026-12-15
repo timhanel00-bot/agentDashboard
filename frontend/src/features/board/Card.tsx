@@ -10,10 +10,11 @@ import { PresetIcon } from '../canvas/icons';
 import { BLANK_MIME, PRESET_MIME, type Preset } from '../palette/presets';
 import { Menu, type MenuEntry } from './Menu';
 import { cardSize, compact, type CardSize } from './size';
-import { closeTask, startTask, useBoard, type TaskView } from './store';
+import { closeTask, continueTask, startTask, useBoard, type TaskView } from './store';
 import { openAddAgent, showOnCanvas, STATE_LABEL, STATE_TONE, tokensText, WARNING_TEXT } from './words';
 
 const DROPS = [PRESET_MIME, BLANK_MIME];
+const LIVE = new Set(['starting', 'idle', 'working', 'waiting', 'blocked']);
 const isAgentDrag = (e: DragEvent) => DROPS.some((m) => e.dataTransfer.types.includes(m));
 
 export function sizeOf(task: TaskView): CardSize {
@@ -95,7 +96,22 @@ export function TaskCard({ task, presets }: { task: TaskView; presets: Preset[] 
       setBusy(false);
     }
   };
+  // Continue: reopen if needed and start the members that do not run; each resumes its session.
+  const stopped = task.members.filter((m) => !LIVE.has(m.state)).length;
+  const reopen = task.state === 'review' || task.state === 'done';
+  const resumable = task.members.length > 0 && (reopen || (task.state === 'running' && stopped > 0));
+  const agents = `${stopped} stopped agent${stopped === 1 ? '' : 's'}`;
   const entries: MenuEntry[] = [
+    ...(resumable
+      ? [
+          { heading: 'Task' },
+          {
+            id: 'continue',
+            label: `${reopen ? 'Reopen and continue' : 'Continue'}${stopped ? ` (start ${agents})` : ''}`,
+            onSelect: () => void run(() => continueTask(task.id)),
+          },
+        ]
+      : []),
     { heading: 'Add agent' },
     ...presets.map((p) => ({ id: `add-${p.id}`, label: `Add ${p.name}`, onSelect: () => void openAddAgent(task, p) })),
     { id: 'add-blank', label: 'Add blank agent…', onSelect: () => void openAddAgent(task, null) },
