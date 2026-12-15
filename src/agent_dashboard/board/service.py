@@ -32,6 +32,9 @@ from agent_dashboard.board.models import (
     BoardProject,
     CleanupAsk,
     CleanupPlan,
+    LogEntry,
+    LogMember,
+    LogPage,
     Milestone,
     TaskItem,
     TaskMember,
@@ -295,6 +298,7 @@ class BoardService:
         difficulty: int | None = None,
         max_agents: int | None = None,
         autostart: bool = True,
+        priority: int | None = None,
     ) -> TaskView:
         orders = [i.order for i in self.items()]
         item = TaskItem(
@@ -304,6 +308,8 @@ class BoardService:
             description_by=USER if description.strip() else None,
             difficulty=difficulty,
             difficulty_by=USER if difficulty is not None else None,
+            priority=priority,
+            priority_by=USER if priority is not None else None,
             max_agents=max_agents,
             autostart=autostart,
             order=(max(orders) + 1) if orders else 0,
@@ -324,6 +330,8 @@ class BoardService:
                 item.description_by = USER
             elif key == "difficulty":
                 item.difficulty, item.difficulty_by = value, USER if value is not None else None
+            elif key == "priority":
+                item.priority, item.priority_by = value, USER if value is not None else None
             elif key == "agents":
                 state = self.services.graph.load()
                 for agent_id in value or []:
@@ -514,6 +522,7 @@ class BoardService:
         item.state, item.done_at = "done", now_iso()
         self._drop_ask(item)  # the user decided about the team by hand
         view = self._save(item)
+        self._log(view, state)
         if stop_agents:
             elsewhere = {m.id for other in self._open() for m in self.members(other, state)}
             for member in members:
@@ -695,10 +704,13 @@ class BoardService:
             changed = "Its team changed since you were asked. " if asked is not None else ""
             raise NeedsConfirm(changed + self.describe_cleanup(item, plan, state))
         self._drop_ask(item)
-        if item.state != "done":
+        logged = item.state == "done"
+        if not logged:
             # Done first: the deleted group then leaves a done item, not one sent back to To do.
             item.state, item.done_at = "done", now_iso()
-        self._save(item)
+        view = self._save(item)
+        if not logged:
+            self._log(view, state)  # before the team goes, while its names are known
         removed = await self._remove_team(plan)
         return self.view(self.get(item_id)), removed
 
@@ -755,6 +767,83 @@ class BoardService:
     def _group_name(self, item: TaskItem, state: GraphState) -> str | None:
         node = state.nodes.get(item.group) if item.group else None
         return node.name if node is not None else None
+
+    # ------------------------------------------------------------------ the log book
+
+    def _log(self, view: TaskView, state: GraphState) -> None:
+        """Keep what the finished item was (PLAN.md 11.17). Closing it again rewrites the
+        entry and counts the closing."""
+        previous = self.store.query_one("SELECT data FROM board_log WHERE id=?", [view.id])
+        closed = LogEntry.model_validate_json(previous["data"]).closed + 1 if previous else 1
+        project_name = None
+        if view.project is not None:
+            try:
+                project_name = self.services.projects.get(view.project).name
+            except Exception:  # noqa: BLE001 - a project that is going away keeps no name
+                project_name = None
+        entry = LogEntry(
+            id=view.id,
+            title=view.title,
+            description=view.description,
+            origin=view.origin,
+            created_by_name=view.created_by_name,
+            project=view.project,
+            project_name=project_name,
+            group_name=view.group_name,
+            members=[LogMember(name=m.name, preset=m.preset, lead=m.lead) for m in view.members],
+            difficulty=view.difficulty,
+            difficulty_by=self._by_name(view.difficulty_by, state),
+            priority=view.priority,
+            priority_by=self._by_name(view.priority_by, state),
+            progress=view.progress,
+            milestones=view.milestones,
+            metrics=view.metrics,
+            created_at=view.created_at,
+            started_at=view.started_at,
+            done_at=view.done_at or now_iso(),
+            closed=closed,
+        )
+        self.store.execute(
+            "INSERT INTO board_log(id, project, done_at, data) VALUES(?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET project=excluded.project, done_at=excluded.done_at, "
+            "data=excluded.data",
+            [entry.id, entry.project, entry.done_at, dumps(entry.model_dump(mode="json"))],
+        )
+        self.services.bus.publish("board.logged", entry.model_dump(mode="json"))
+
+    @staticmethod
+    def _by_name(by: str | None, state: GraphState) -> str | None:
+        """``user`` stays; an agent id becomes the agent's name, which outlives the agent."""
+        if by is None or by == USER:
+            return by
+        node = state.nodes.get(by)
+        return node.name if node is not None else by
+
+    def log(
+        self,
+        project: str | None = None,
+        pattern: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> LogPage:
+        """Newest completion first. ``pattern`` is a regular expression (case ignored) searched
+        in the title, description, milestones, team and group; a bad one raises ``re.error``."""
+        regex = re.compile(pattern, re.IGNORECASE) if pattern else None
+        where, params = ("WHERE project = ?", [project]) if project is not None else ("", [])
+        rows = self.store.query(
+            f"SELECT data FROM board_log {where} ORDER BY done_at DESC, id", params
+        )
+        entries = [LogEntry.model_validate_json(r["data"]) for r in rows]
+        if regex is not None:
+            entries = [e for e in entries if regex.search(_log_text(e))]
+        return LogPage(entries=entries[offset : offset + limit], total=len(entries))
+
+    def forget(self, entry_id: str) -> None:
+        """Remove an entry from the log book (the user's choice)."""
+        if self.store.query_one("SELECT 1 AS x FROM board_log WHERE id=?", [entry_id]) is None:
+            raise NotFound(f"no log book entry {entry_id}")
+        self.store.execute("DELETE FROM board_log WHERE id=?", [entry_id])
+        self.services.bus.publish("board.unlogged", {"id": entry_id})
 
     # ------------------------------------------------------------------ starting and prompting
 
@@ -931,6 +1020,12 @@ class BoardService:
     def _on_project_deleted(self, event: Event) -> None:
         data = event.data if isinstance(event.data, dict) else {}
         project = data.get("id")
+        # The log book keeps the project's entries (with its name), now dashboard-wide.
+        self.store.execute(
+            "UPDATE board_log SET project=NULL, data=json_set(data, '$.project', NULL) "
+            "WHERE project=?",
+            [project],
+        )
         for item in self.items():
             if item.project != project:
                 continue
@@ -962,6 +1057,14 @@ class BoardService:
             text = json.dumps(view.model_dump(mode="json"), sort_keys=True)
             if self._published.get(item.id) != text:
                 self._publish(view)
+
+
+def _log_text(entry: LogEntry) -> str:
+    """What the log book's search looks through, one field per line."""
+    parts = [entry.title, entry.description, entry.group_name or "", entry.project_name or ""]
+    parts += [m.text for m in entry.milestones]
+    parts += [m.name for m in entry.members]
+    return "\n".join(parts)
 
 
 def _epoch(iso: str) -> float:

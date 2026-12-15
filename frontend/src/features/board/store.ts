@@ -157,6 +157,42 @@ export async function continueTask(id: string): Promise<TaskView> {
   return put(await unwrap(api.POST('/api/board/tasks/{task_id}/resume', path(id))));
 }
 
+/**
+ * The order value that puts `id` before (or after) `target` among `ordered` (sorted by order):
+ * halfway between the neighbours, so only the moved item changes.
+ */
+export function orderAt(ordered: TaskView[], id: string, target: string, after: boolean): number | null {
+  const rest = ordered.filter((t) => t.id !== id);
+  const index = rest.findIndex((t) => t.id === target);
+  if (index < 0) return null;
+  const at = after ? index + 1 : index;
+  const before = rest[at - 1]?.order;
+  const next = rest[at]?.order;
+  if (before === undefined && next === undefined) return null;
+  if (before === undefined) return next! - 1;
+  if (next === undefined) return before + 1;
+  return (before + next) / 2;
+}
+
+export async function moveTask(ordered: TaskView[], id: string, target: string, after: boolean): Promise<void> {
+  const order = orderAt(ordered, id, target, after);
+  if (order === null || id === target) return;
+  useBoard.setState((s) => ({ tasks: { ...s.tasks, [id]: { ...s.tasks[id], order } } })); // at once
+  await patchTask(id, { order });
+}
+
+export type LogEntry = Schemas['LogEntry'];
+export type LogPage = Schemas['LogPage'];
+
+/** The log book, newest completion first; `q` is a regular expression (the server says if not). */
+export async function fetchLog(query: { project?: string; q?: string; limit?: number; offset?: number }): Promise<LogPage> {
+  return unwrap(api.GET('/api/board/log', { params: { query } }));
+}
+
+export async function forgetLogEntry(id: string): Promise<void> {
+  await unwrap(api.DELETE('/api/board/log/{entry_id}', { params: { path: { entry_id: id } } }));
+}
+
 export async function trackGroup(group: string): Promise<TaskView> {
   const view = put(await unwrap(api.POST('/api/board/track', { body: { group } })));
   void useBoard.getState().load();

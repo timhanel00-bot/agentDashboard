@@ -1,9 +1,11 @@
 """Control operations behind ``anet ctl board.*`` (PLAN.md 11.17).
 
-``board.list``, ``board.raise``, ``board.describe`` and ``board.group`` need ``tasks.observe``
-(which counts only with ``transcripts.read``). Every item an agent raises lives in a group, as
-items the user assigns do: one the caller names, the team's own, or a new one named after the
-item, into which the caller moves the agents beside it when it may manage them.
+``board.list``, ``board.raise``, ``board.describe``, ``board.group``, ``board.rate`` and
+``board.history`` need ``tasks.observe`` (which counts only with ``transcripts.read``). The
+orchestrator holds it, so it rates items and reads the log book. Every item an agent raises
+lives in a group, as items the user assigns do: one the caller names, the team's own, or a new
+one named after the item, into which the caller moves the agents beside it when it may manage
+them.
 ``board.progress`` needs no capability: the lead of a running item reports on it, and observers
 note milestones of items in their scope. Every operation sees only the caller's project, and
 items that touch the caller's scope.
@@ -15,6 +17,7 @@ wrote is ever overwritten.
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from pydantic import Field
@@ -244,6 +247,7 @@ async def board_list(call: Call, args: NoArgs) -> dict[str, Any]:
                 "members": [m.name for m in members],
                 "lead": lead.name if lead is not None else None,
                 "difficulty": item.difficulty,
+                "priority": item.priority,
                 "progress": item.progress,
                 "last_milestone": item.milestones[-1].text if item.milestones else None,
             }
@@ -258,6 +262,7 @@ class RaiseArgs(Args):
         min_length=1, max_length=16, description="ids or names of the agents working on it"
     )
     difficulty: int | None = Field(None, ge=1, le=5, description="1 (small) to 5 (large)")
+    priority: int | None = Field(None, ge=1, le=5, description="1 (low) to 5 (urgent)")
     group: str | None = GROUP_FIELD
     parent: str | None = PARENT_FIELD
 
@@ -314,6 +319,8 @@ async def board_raise(call: Call, args: RaiseArgs) -> dict[str, Any]:
         state="running",
         difficulty=args.difficulty,
         difficulty_by=caller.id if args.difficulty is not None else None,
+        priority=args.priority,
+        priority_by=caller.id if args.priority is not None else None,
         order=(max(orders) + 1) if orders else 0,
         created_at=now,
         started_at=now,
@@ -412,6 +419,80 @@ async def board_describe(call: Call, args: DescribeArgs) -> dict[str, Any]:
         result["kept"] = kept
         result["note"] = "the user wrote these; they stay as they are"
     return result
+
+
+class RateArgs(Args):
+    task: str = Field(min_length=1, max_length=64, description="task item id")
+    difficulty: int | None = Field(None, ge=1, le=5, description="1 (small) to 5 (large)")
+    priority: int | None = Field(None, ge=1, le=5, description="1 (low) to 5 (urgent)")
+
+
+@operation(
+    "board.rate",
+    OBSERVE,
+    "Rate an open item's difficulty and priority, which the board shows on its card. What the "
+    "user rated stays.",
+    RateArgs,
+)
+async def board_rate(call: Call, args: RateArgs) -> dict[str, Any]:
+    item = _item(call, args.task)
+    if item.state not in OPEN_STATES:
+        raise ControlError(f"{item.title!r} is {item.state}; only open items are rated")
+    if args.difficulty is None and args.priority is None:
+        raise ControlError("give a difficulty, a priority or both")
+    changed: list[str] = []
+    kept: list[str] = []
+    for key, value in (("difficulty", args.difficulty), ("priority", args.priority)):
+        if value is None:
+            continue
+        if getattr(item, f"{key}_by") == USER:
+            kept.append(key)
+        else:
+            setattr(item, key, value)
+            setattr(item, f"{key}_by", call.caller.id)
+            changed.append(key)
+    if changed:
+        _service(call).save(item)
+    result: dict[str, Any] = {"task": item.id, "changed": changed}
+    if kept:
+        result["kept"] = kept
+        result["note"] = "the user rated these; they stay as they are"
+    return result
+
+
+class HistoryArgs(Args):
+    search: str | None = Field(None, max_length=200, description="regular expression, case ignored")
+    limit: int = Field(20, ge=1, le=100)
+
+
+@operation(
+    "board.history",
+    OBSERVE,
+    "The log book of your project: finished items, newest first, with their goal, team and "
+    "last milestones. Look here before raising work that may have been done.",
+    HistoryArgs,
+)
+async def board_history(call: Call, args: HistoryArgs) -> dict[str, Any]:
+    try:
+        page = _service(call).log(call.caller.project, args.search, args.limit)
+    except re.error as exc:
+        raise ControlError(f"not a regular expression: {exc}") from exc
+    return {
+        "total": page.total,
+        "entries": [
+            {
+                "id": e.id,
+                "title": e.title,
+                "done_at": e.done_at,
+                "goal": clip(e.description, 300),
+                "team": [m.name for m in e.members],
+                "difficulty": e.difficulty,
+                "priority": e.priority,
+                "milestones": [m.text for m in e.milestones[-3:]],
+            }
+            for e in page.entries
+        ],
+    }
 
 
 class ProgressArgs(Args):
