@@ -191,6 +191,10 @@ class Forge(ABC):
     ) -> str: ...
 
     @abstractmethod
+    def close_change(self, project: str, number: int) -> str:
+        """Close it without merging; the web URL."""
+
+    @abstractmethod
     def comment(self, project: str, number: int, body: str) -> str: ...
 
     @abstractmethod

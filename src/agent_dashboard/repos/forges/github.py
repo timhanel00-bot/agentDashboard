@@ -271,6 +271,10 @@ class GitHub(Forge):
         sent = {k: v for k, v in fields.items() if v is not None}
         return self.http.send("PATCH", f"repos/{project}/pulls/{number}", sent)["html_url"]
 
+    def close_change(self, project: str, number: int) -> str:
+        path = f"repos/{project}/pulls/{number}"
+        return self.http.send("PATCH", path, {"state": "closed"})["html_url"]
+
     def comment(self, project: str, number: int, body: str) -> str:
         path = f"repos/{project}/issues/{number}/comments"
         return self.http.send("POST", path, {"body": body})["html_url"]

@@ -25,6 +25,8 @@ export function changeTitle(r: ChangeRequest): string {
       return `Open a ${r.draft ? 'draft ' : ''}${github ? 'pull' : 'merge'} request`;
     case 'edit':
       return `Edit ${ref}`;
+    case 'close':
+      return `Close ${ref} without merging`;
     case 'comment':
       return `Comment on ${ref}`;
     case 'approve':
