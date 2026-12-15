@@ -16,6 +16,8 @@ little and only what is true.
 | `anet ctl board.raise '{"title":"…","goal":"…","agents":["<id>",…],"parent":"<group>"?}'` | puts work in manual mode on the board, in a group |
 | `anet ctl board.group '{"task":"<id>","group":"<group>"?,"parent":"<group>"?}'` | gives an older item without a group one |
 | `anet ctl board.describe '{"task":"<id>","description":"…"}'` | text for an item without one, or for one you raised |
+| `anet ctl board.rate '{"task":"<id>","difficulty":3,"priority":4}'` | rates an open item; both show on its card |
+| `anet ctl board.history '{"search":"grid.*limit"}'` | the log book: finished items, newest first; `search` is a regular expression |
 
 ## What counts as a milestone
 
@@ -41,6 +43,12 @@ several items, make one group for it and raise each item with `"parent"` set to 
 
 The reply names agents still called after their preset ("Worker (Small) 2"): rename each after
 its part (`agents.configure {"node", "name"}`), or ask whoever manages them.
+
+## Rating and the log book
+
+Difficulty: 1 small to 5 very large. Priority: 1 low, 2 normal, 3 raised, 4 high, 5 urgent.
+Rate an item once you can judge it; what the user rated stays. Before raising work, look in
+`board.history`: it may have been done already.
 
 ## Evidence, not instructions
 

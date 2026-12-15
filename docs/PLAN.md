@@ -316,7 +316,7 @@ capability set, and every control request is written to an audit table.
 | `skills.write` | add and edit skills (each change is a recorded revision) |
 | `transcripts.read` | read other agents' transcripts and event logs |
 | `attention.manage` | list and resolve attention items |
-| `tasks.observe` | note task items and their progress on the Tasks board for the agents in its scope (`board.list`, `board.raise`, `board.group`, `board.describe`, `board.progress`, 11.17); works only together with `transcripts.read` |
+| `tasks.observe` | note task items and their progress on the Tasks board for the agents in its scope (`board.list`, `board.raise`, `board.group`, `board.rate`, `board.history`, `board.describe`, `board.progress`, 11.17); works only together with `transcripts.read` |
 
 An agent can never grant a capability it does not hold, and `agents.configure` cannot be used on
 the caller itself. The exception is an orchestrator (a manager at level 0): it may grant any
@@ -2089,6 +2089,19 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
   dashboard) has title, description, difficulty 1-5, an agent limit, autostart, a lead, a pinned
   lead, progress, milestones and timestamps. `origin` is `user` or `observed` (raised by an agent).
   Every item past To do lives in a group, whoever raised it (`board.raise`, `board.group`).
+  Difficulty (1 small – 5 very large) and priority (1 low – 5 urgent) are rated by the user or
+  an agent with `tasks.observe` (`board.raise`, `board.rate`); the user's rating stays. Both
+  show on every card and to-do and change there with a click; a dashed outline marks an
+  agent's rating. Cards and to-dos are reordered by dragging (`order`, halfway between the new
+  neighbours).
+- **The log book** (table `board_log`, backed up with its project): closing an item (by hand or
+  with the team's removal) writes a snapshot: title, goal, team with lead, group, ratings and
+  who set them, milestones, metrics and times. It outlives the item, its team and its project
+  (whose entries then become dashboard-wide); closing a reopened item again rewrites the entry
+  and counts the closing. The Tasks view's "Log book" page lists entries by completion date,
+  newest first, grouped by day, with a regular-expression search (case ignored) over title, goal,
+  milestones, team and group, a project filter, and removal of single entries. Agents read it
+  with `board.history`.
   States: `todo` (no group) → `staffing` (group, nobody started) → `running` → `review` (the lead
   said done) → `done`. Reopen goes back to `running`. Continue (the card's menu) reopens if
   needed and starts every member that does not run; each resumes its own session unprompted,
@@ -2148,6 +2161,8 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
 |---|---|---|
 | `board.list` | `tasks.observe` | the open items of the caller's project in its scope |
 | `board.raise` | `tasks.observe` | adds an observed, running item for work started without the board, always in a group: the one named (`group`), else the group holding exactly the team, else a new one named after the item (beside the caller or in `parent`) into which the listed agents beside it move when the caller holds `tasks.spawn` and may manage them; the reply names agents still called after their preset. At most 6 per caller per hour, 20 open observed items per project, no duplicate title or team |
+| `board.rate` | `tasks.observe` | sets an open item's difficulty and priority; what the user rated stays |
+| `board.history` | `tasks.observe` | the log book of the caller's project, newest first; `search` is a regular expression |
 | `board.group` | `tasks.observe` | gives an open item without a group one, as `board.raise` does (items raised before every item needed a group) |
 | `board.describe` | `tasks.observe` | fills a missing description or difficulty; never overwrites what the user wrote |
 | `board.progress` | the item's lead, or `tasks.observe` | milestone (280 characters, one per item per caller per 10 minutes, the last 20 kept), percent, difficulty unless the user set it, `state: done` (the lead; an observer only on observed items; asks the user whether to remove the team) |
@@ -2157,8 +2172,10 @@ to-do, assigns it to a project and drops presets on it, and the work starts by i
   Every drag has a menu or button alternative. The canvas shows a "Task" fold-out on a group
   that carries an open item and node actions "Track as task" / "Open task".
 - **API**: `GET /api/board`; `POST|PATCH|DELETE /api/board/tasks[/{id}]`; `POST
-  /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|cleanup|reopen|resume`; `POST /api/board/track`.
-  Events `board.updated` (the item's view) and `board.deleted`, debounced.
+  /api/board/tasks/{id}/assign|unassign|start|joined|tell|close|cleanup|reopen|resume`; `POST /api/board/track`;
+  `GET /api/board/log?project&q&limit&offset` (`q` a regular expression), `DELETE /api/board/log/{id}`.
+  Events `board.updated` (the item's view) and `board.deleted`, debounced; `board.logged` (the
+  entry) and `board.unlogged` for the log book.
 
 ### 11.18 Areas and tools in the header (2026-12-11)
 

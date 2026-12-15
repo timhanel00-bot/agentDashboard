@@ -778,3 +778,300 @@ button.tb-difficulty__dot {
   margin: 0 0 var(--space-2);
   font-size: var(--font-size-sm);
 }
+
+/* ------------------------------------------------------------------ ratings (Ratings.tsx) */
+
+.tb-ratings {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tb-rating-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  border-radius: 999px;
+}
+
+.tb-rating-button:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+}
+
+.tb-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs, 11px);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tb-rating-button:hover .tb-rating,
+.tb-rating-button[aria-expanded='true'] .tb-rating {
+  border-color: var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.tb-rating[data-empty] {
+  border-style: dashed;
+  background: none;
+  color: var(--color-text-faint);
+}
+
+/* Rated by an agent, not the user: the user's rating is the one that stays. */
+.tb-rating[data-agent] {
+  border-style: dashed;
+}
+
+.tb-rating[data-kind='priority'][data-level='3'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.tb-rating[data-kind='priority'][data-level='4'] {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.tb-rating[data-kind='priority'][data-level='5'] {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.tb-rating .tb-difficulty__dot {
+  width: 6px;
+  height: 6px;
+}
+
+.tb-rating[data-empty] .tb-difficulty__dot {
+  border-style: dashed;
+}
+
+/* ------------------------------------------------------------------ reordering */
+
+/* In the card's left padding, so the title does not move. */
+.tb-card {
+  position: relative;
+}
+
+.tb-card__grip {
+  position: absolute;
+  top: calc(var(--space-3) - 1px);
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 22px;
+  color: var(--color-text-faint);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.tb-card:hover .tb-card__grip,
+.tb-card__grip:focus-visible {
+  opacity: 1;
+}
+
+.tb-card[data-drop='before'] {
+  box-shadow: -3px 0 0 0 var(--color-accent);
+}
+
+.tb-card[data-drop='after'] {
+  box-shadow: 3px 0 0 0 var(--color-accent);
+}
+
+.tb-todo[data-drop='before'] {
+  box-shadow: 0 -2px 0 0 var(--color-accent);
+}
+
+.tb-todo[data-drop='after'] {
+  box-shadow: 0 2px 0 0 var(--color-accent);
+}
+
+/* ------------------------------------------------------------------ board / log book switch */
+
+.tb-pages {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+}
+
+.tb-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.tb-page[aria-selected='true'] {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.08));
+}
+
+/* ------------------------------------------------------------------ log book (LogBook.tsx) */
+
+.tb-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 980px;
+}
+
+.tb-log__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tb-log__bar .ad-input {
+  flex: 0 0 auto;
+  width: auto;
+}
+
+.tb-log__bar .ad-input:first-child {
+  flex: 1 1 320px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.tb-log__count {
+  font-size: var(--font-size-sm);
+}
+
+.tb-log__date {
+  position: sticky;
+  top: calc(-1 * var(--space-4));
+  z-index: 1;
+  margin: 0;
+  padding: var(--space-2) 0 4px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.tb-log__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tb-log__entry {
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.tb-log__head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tb-log__time {
+  flex: none;
+  color: var(--color-text-faint);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.tb-log__title {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-log__project {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.tb-log__line {
+  overflow: hidden;
+  padding-left: 22px;
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-log__body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 4px 22px;
+}
+
+.tb-log__goal {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.tb-log__milestones {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--font-size-sm);
+}
+
+.tb-log__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: var(--font-size-sm);
+}
+
+/* A to-do keeps its title on the first line; the ratings go on the second. */
+.tb-todo {
+  flex-wrap: wrap;
+}
+
+.tb-todo .tb-todo__title {
+  flex: 1 1 0;
+}
+
+.tb-todo .tb-ratings {
+  order: 5;
+  flex-basis: 100%;
+  padding-left: 20px;
+}

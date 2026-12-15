@@ -38,6 +38,8 @@ function task(id: string, fields: Partial<TaskView>): TaskView {
     agents: [],
     state: 'todo',
     difficulty: null,
+    priority: null,
+    priority_by: null,
     difficulty_by: null,
     title_by: 'user',
     description_by: null,

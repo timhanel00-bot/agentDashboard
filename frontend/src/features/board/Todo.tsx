@@ -3,19 +3,30 @@
  * and "Agents" (the palette's presets, dragged onto a task card).
  */
 import { Bot, ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type DragEvent } from 'react';
 import { Button, ErrorText, Field, TextArea, TextInput } from '../../ui';
 import { presetColour, PresetIcon } from '../canvas/icons';
 import { PaletteItem, startDrag } from '../palette/Palette';
 import { BLANK_MIME, PRESET_MIME, type Preset } from '../palette/presets';
 import { Menu, type MenuEntry } from './Menu';
-import { assignTask, createTask, deleteTask, TASK_MIME, useBoard, type BoardProject, type TaskView } from './store';
-import { DIFFICULTY_TITLE, openAddAgent } from './words';
+import { Ratings } from './Ratings';
+import { assignTask, createTask, deleteTask, moveTask, TASK_MIME, useBoard, type BoardProject, type TaskView } from './store';
+import { DIFFICULTY_TITLE, openAddAgent, PRIORITY_TITLE } from './words';
 
-/** Five dots: click one to set the difficulty, the lit one again to clear it. */
-export function DifficultyDots({ value, onChange }: { value: number | null; onChange?: (value: number | null) => void }) {
+/** Five dots: click one to set the rating (difficulty unless named), the lit one again to clear it. */
+export function DifficultyDots({
+  value,
+  onChange,
+  name = 'Difficulty',
+  titles = DIFFICULTY_TITLE,
+}: {
+  value: number | null;
+  onChange?: (value: number | null) => void;
+  name?: string;
+  titles?: string[];
+}) {
   return (
-    <span className="tb-difficulty" role={onChange ? 'radiogroup' : undefined} aria-label="difficulty">
+    <span className="tb-difficulty" data-kind={name.toLowerCase()} role={onChange ? 'radiogroup' : undefined} aria-label={name.toLowerCase()}>
       {[1, 2, 3, 4, 5].map((n) =>
         onChange ? (
           <button
@@ -23,8 +34,8 @@ export function DifficultyDots({ value, onChange }: { value: number | null; onCh
             type="button"
             role="radio"
             aria-checked={value === n}
-            aria-label={`Difficulty ${n}: ${DIFFICULTY_TITLE[n]}`}
-            title={DIFFICULTY_TITLE[n]}
+            aria-label={`${name} ${n}: ${titles[n]}`}
+            title={titles[n]}
             className="tb-difficulty__dot"
             data-on={(value ?? 0) >= n || undefined}
             onClick={(e) => {
@@ -45,6 +56,7 @@ function QuickAdd() {
   const [more, setMore] = useState(false);
   const [description, setDescription] = useState('');
   const [difficulty, setDifficulty] = useState<number | null>(null);
+  const [priority, setPriority] = useState<number | null>(null);
   const [limit, setLimit] = useState('');
   const [error, setError] = useState<unknown>(null);
   const add = async () => {
@@ -55,6 +67,7 @@ function QuickAdd() {
         title: title.trim(),
         description,
         difficulty,
+        priority,
         max_agents: limit.trim() ? Math.max(1, Math.round(Number(limit))) : null,
         autostart: true,
       });
@@ -82,7 +95,7 @@ function QuickAdd() {
           className="tb-quick__more"
           aria-expanded={more}
           aria-label="More fields"
-          title="Description, difficulty, agent limit"
+          title="Description, priority, difficulty, agent limit"
           onClick={() => setMore((m) => !m)}
         >
           {more ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -98,6 +111,9 @@ function QuickAdd() {
             onChange={(e) => setDescription(e.target.value)}
           />
           <div className="tb-quick__row">
+            <Field label="Priority">
+              <DifficultyDots value={priority} onChange={setPriority} name="Priority" titles={PRIORITY_TITLE} />
+            </Field>
             <Field label="Difficulty">
               <DifficultyDots value={difficulty} onChange={setDifficulty} />
             </Field>
@@ -117,8 +133,12 @@ function QuickAdd() {
   );
 }
 
-function TodoRow({ task, projects }: { task: TaskView; projects: BoardProject[] }) {
+function TodoRow({ task, projects, ordered }: { task: TaskView; projects: BoardProject[]; ordered: TaskView[] }) {
   const select = useBoard((s) => s.select);
+  const dragging = useBoard((s) => s.dragging);
+  const [side, setSide] = useState<'before' | 'after' | null>(null);
+  // Another to-do dragged onto this one: it moves above or below (by the pointer's half).
+  const isMove = (e: DragEvent) => e.dataTransfer.types.includes(TASK_MIME) && dragging !== null && dragging !== task.id;
   const selected = useBoard((s) => s.selected === task.id);
   const setDragging = useBoard((s) => s.setDragging);
   const fail = (error: unknown) => useBoard.setState({ error });
@@ -145,6 +165,24 @@ function TodoRow({ task, projects }: { task: TaskView; projects: BoardProject[] 
     <li
       className="tb-todo"
       data-selected={selected || undefined}
+      data-drop={side ?? undefined}
+      onDragOver={(e) => {
+        if (!isMove(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const box = e.currentTarget.getBoundingClientRect();
+        setSide(e.clientY > box.top + box.height / 2 ? 'after' : 'before');
+      }}
+      onDragLeave={() => setSide(null)}
+      onDrop={(e) => {
+        const after = side === 'after';
+        setSide(null);
+        if (!isMove(e) || !dragging) return;
+        e.preventDefault();
+        const id = dragging;
+        setDragging(null);
+        void moveTask(ordered, id, task.id, after).catch(fail);
+      }}
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData(TASK_MIME, task.id);
@@ -155,11 +193,11 @@ function TodoRow({ task, projects }: { task: TaskView; projects: BoardProject[] 
       onDragEnd={() => setDragging(null)}
     >
       <GripVertical size={14} className="tb-todo__grip" aria-hidden />
-      <button type="button" className="tb-todo__title" onClick={() => select(task.id)} title="Drag onto a project, or use the menu">
+      <button type="button" className="tb-todo__title" onClick={() => select(task.id)} title="Drag onto a project, or onto another to-do to reorder">
         {task.title}
         {was && <span className="tb-muted"> · was in {was.name}</span>}
       </button>
-      {task.difficulty !== null && <DifficultyDots value={task.difficulty} />}
+      <Ratings task={task} />
       <Menu label={`Actions for ${task.title}`} entries={entries} />
     </li>
   );
@@ -174,7 +212,7 @@ export function TodoColumn({ tasks, projects }: { tasks: TaskView[]; projects: B
       {todo.length ? (
         <ul className="tb-todos">
           {todo.map((t) => (
-            <TodoRow key={t.id} task={t} projects={projects} />
+            <TodoRow key={t.id} task={t} projects={projects} ordered={todo} />
           ))}
         </ul>
       ) : (

@@ -26,7 +26,11 @@ work while other tasks wait for you.
      work, and any that still carries a preset's name ("Worker (Small) 2"), with
      `anet ctl agents.configure '{"node": "<agent>", "name": "<part>"}'`.
    - **On the board.** Put each task on the Tasks board with `board.raise` and its group
-     (`"group": "<the task's group>"`). Items without a group from before: `board.group`.
+     (`"group": "<the task's group>"`), with its `difficulty` (1 small to 5 very large) and
+     `priority` (1 low to 5 urgent). Rate items the user created with `board.rate`; what the
+     user rated stays. Items without a group from before: `board.group`.
+   - **Look in the log book first.** `anet ctl board.history '{"search": "<regex>"}'` lists
+     finished tasks with their goal, team and last milestones; reuse what was done.
    - An agent that works on two tasks sits in the group of its main one and is listed in the
      other's `agents`; move it with `groups.create` `"members"` only while it is beside you.
 4. **Delegate.** Give each agent one self-contained task: the goal, the relevant context

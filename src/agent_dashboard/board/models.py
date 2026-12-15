@@ -79,6 +79,10 @@ class TaskItem(DomainModel):
     state: TaskState = "todo"
     difficulty: int | None = Field(None, ge=1, le=5)
     difficulty_by: str | None = None
+    # 1 (low) to 5 (urgent): how soon it matters. Set by the user or an agent with
+    # tasks.observe (the orchestrator); what the user set no agent changes.
+    priority: int | None = Field(None, ge=1, le=5)
+    priority_by: str | None = None
     # Who wrote the title and the description: what the user wrote no agent overwrites.
     title_by: str = USER
     description_by: str | None = None
@@ -154,6 +158,44 @@ class Board(DomainModel):
     projects: list[BoardProject]
 
 
+class LogMember(DomainModel):
+    name: str
+    preset: str | None = None
+    lead: bool = False
+
+
+class LogEntry(DomainModel):
+    """The log book (PLAN.md 11.17): what a finished item was, kept when it is closed. It
+    outlives the item, its team and its project; closing a reopened item again rewrites it."""
+
+    id: str  # the item's id
+    title: str
+    description: str = ""
+    origin: TaskOrigin = "user"
+    created_by_name: str | None = None
+    project: str | None = None
+    project_name: str | None = None
+    group_name: str | None = None
+    members: list[LogMember] = Field(default_factory=list)
+    difficulty: int | None = None
+    difficulty_by: str | None = None
+    priority: int | None = None
+    priority_by: str | None = None
+    progress: int | None = None
+    milestones: list[Milestone] = Field(default_factory=list)
+    metrics: TaskMetrics | None = None
+    created_at: str
+    started_at: str | None = None
+    done_at: str
+    # How often it was closed (reopened and closed again counts once more).
+    closed: int = 1
+
+
+class LogPage(DomainModel):
+    entries: list[LogEntry]
+    total: int
+
+
 # ---------------------------------------------------------------------- requests
 
 
@@ -161,6 +203,7 @@ class TaskCreate(DomainModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field("", max_length=20_000)
     difficulty: int | None = Field(None, ge=1, le=5)
+    priority: int | None = Field(None, ge=1, le=5)
     max_agents: int | None = Field(None, ge=1, le=64)
     autostart: bool = True
     # Straight onto a project's lane (a new group is created) instead of To do.
@@ -171,6 +214,7 @@ class TaskPatch(DomainModel):
     title: str | None = Field(None, min_length=1, max_length=200)
     description: str | None = Field(None, max_length=20_000)
     difficulty: int | None = Field(None, ge=1, le=5)
+    priority: int | None = Field(None, ge=1, le=5)
     max_agents: int | None = Field(None, ge=1, le=64)
     autostart: bool | None = None
     lead_pin: str | None = None
