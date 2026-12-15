@@ -19,6 +19,7 @@ from agent_dashboard.domain.projects import (
 from agent_dashboard.graph.core import GraphError
 from agent_dashboard.runtime import RuntimeFailure
 from agent_dashboard.services import Services, ServicesDep
+from agent_dashboard.settings.feature import refresh_instructions
 
 router = APIRouter(tags=["projects"])
 
@@ -58,7 +59,10 @@ async def patch_project(project_id: str, body: ProjectPatch, services: ServicesD
         name=body.name,
         runtime=body.runtime,
         settings=body.settings,
+        guidance=body.guidance,
     )
+    if body.guidance is not None:
+        await refresh_instructions(services, project_id)
     if body.order is not None:
         ids = [p.id for p in services.projects.list() if p.id != project_id]
         ids.insert(max(0, min(body.order, len(ids))), project_id)

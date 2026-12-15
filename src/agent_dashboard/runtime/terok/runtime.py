@@ -31,6 +31,9 @@ from agent_dashboard.runtime.base import (
 from agent_dashboard.runtime.claude_api.runtime import CHECK_ROUTE, headless_launch
 from agent_dashboard.runtime.claude_api.session import ClaudeApiSession
 from agent_dashboard.runtime.providers import Providers
+from agent_dashboard.runtime.terok.claude_login import CONFIG_DIR as CLAUDE_CONFIG_DIR
+from agent_dashboard.runtime.terok.claude_login import TOKEN_ENV as CLAUDE_TOKEN_ENV
+from agent_dashboard.runtime.terok.claude_login import ClaudeLogin
 from agent_dashboard.runtime.terok.cli import TerokCli, TerokError
 from agent_dashboard.runtime.terok.container import ContainerFiles, candidates
 from agent_dashboard.runtime.terok.session import TerokSession
@@ -148,6 +151,7 @@ class TerokRuntime(AgentRuntime):
         if cli is None and not self.unavailable:
             self.unavailable = "terok is not installed"
         self.root = config.runtime_dir("terok")
+        self.claude_login = ClaudeLogin(config.state_dir)
         self.providers = Providers(config.config_dir / "providers.json")
         self.shared_folders = SharedFolders(config)
         self.on_progress = on_progress
@@ -1047,11 +1051,18 @@ class TerokRuntime(AgentRuntime):
                     )
                 ),
             )
-        env = {
+        env: dict[str, str | None] = {
             "AGENT_NET_DIR": CONTAINER_MAILBOX,
             "AGENT_DASHBOARD_BIN": f"{SHARED_TARGET}/bin",
             "TEROK_UNRESTRICTED": "1" if agent.unrestricted else "0",
         }
+        secrets: dict[str, str] = {}
+        login = getattr(self, "claude_login", None)  # absent in runtimes built without __init__
+        if provider == "claude" and login is not None and (token := login.token()):
+            # Its own Claude folder (claude_login.py); the token goes by name only.
+            env["CLAUDE_CONFIG_DIR"] = CLAUDE_CONFIG_DIR
+            env[CLAUDE_TOKEN_ENV] = None
+            secrets[CLAUDE_TOKEN_ENV] = token
         if provider == "opencode":
             if agent.unrestricted:
                 env["OPENCODE_PERMISSION"] = '{"*":"allow"}'
@@ -1064,6 +1075,7 @@ class TerokRuntime(AgentRuntime):
         session = TerokSession(
             argv,
             cwd=CONTAINER_WORKSPACE,
+            env=secrets,
             # The Terok Codex proxy can serve prompts without the native compact endpoint.
             native_compact={"claude": True, "codex": False}.get(provider),
             stderr_log=self.root / "logs" / f"{agent.id}.acp.log",

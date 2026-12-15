@@ -4,6 +4,7 @@ import { api, unwrap } from '../../api/client';
 import { Checkbox, ErrorText, Stack, Topic } from '../../ui';
 import { useDashboard } from '../../app/store';
 import { ModelPicker } from '../models/ModelPicker';
+import { GuidanceField } from './Guidance';
 import { TokensField, tokensProblem, type Settings } from './SettingsFields';
 
 export function GeneralSettings() {
@@ -52,6 +53,12 @@ export function GeneralSettings() {
               value={{ agent_cli: settings.agent_cli, model: settings.model, effort: settings.effort }}
               onChange={(choice) => void save(choice)}
               hint="For new agents; presets that name a model keep it."
+            />
+            <GuidanceField
+              label="Guidance for every agent"
+              hint="Goes into the instructions of every agent of every project, before the project's own guidance."
+              value={settings.guidance ?? ''}
+              onCommit={(guidance) => save({ guidance })}
             />
           </>
         )}

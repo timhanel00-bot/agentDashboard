@@ -65,6 +65,7 @@ def test_session_service_end_to_end(app, client, fake_terok):
     assert rows[-1]["data"]["stop_reason"] == "end_turn"
     _, wrapper, env = fake_terok.acp_calls[-1]
     assert wrapper == "terok-claude-acp" and env["AGENT_NET_DIR"] == "/home/dev/.terok/network"
+    assert "CLAUDE_CONFIG_DIR" not in env  # no token: terok's shared Claude folder
 
     # stop, start again: the same ACP session is resumed and remembers
     session_id = stored.session_id
@@ -239,3 +240,23 @@ def test_shared_mount_needs_the_users_confirmation(app, client, fake_terok):
     # The fake runtime needs no setup.
     plain = add_agent(services, "P")
     assert client.get(f"/api/agents/{plain.id}/runtime-setup").json() == []
+
+
+def test_with_a_claude_token_each_agent_gets_its_own_claude_folder(app, client, fake_terok):
+    runtime = install(app, fake_terok)
+    services = app.state.services
+    token = "sk-ant-oat01-" + "x" * 40
+    assert client.put("/api/settings/claude-login", json={"token": token}).json()["set"]
+    assert (runtime.claude_login.path.stat().st_mode & 0o777) == 0o600
+    assert client.put("/api/settings/claude-login", json={"token": "nope"}).status_code == 400
+    agent = add_agent(
+        services, "Worker", runtime="terok", runtime_options={"project": "agent-dashboard-test"}
+    )
+    assert client.post(f"/api/agents/{agent.id}/start").status_code == 200
+    _, _, env = fake_terok.acp_calls[-1]
+    assert env["CLAUDE_CONFIG_DIR"] == "/home/dev/.terok/claude"
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"] is None  # by name: podman reads it from its env
+    assert services.sessions.session(agent.id).env == {"CLAUDE_CODE_OAUTH_TOKEN": token}
+    assert not client.delete("/api/settings/claude-login").json()["set"]
+    client.delete(f"/api/nodes/{agent.id}")
+    wait_until(lambda: not fake_terok.tasks)

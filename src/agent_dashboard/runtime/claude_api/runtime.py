@@ -6,6 +6,7 @@ from pathlib import Path
 
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.runtime.claude_api.session import Launch
+from agent_dashboard.runtime.terok.claude_login import CONFIG_DIR as CLAUDE_CONFIG_DIR
 
 # Podman inherits the task's environment. Keep the token expansion inside the
 # container, and accept only a loopback vault route rather than an exposed key.
@@ -96,6 +97,10 @@ def headless_launch(
         f"AGENT_NET_DIR={mailbox}",
         "-e",
         f"AGENT_DASHBOARD_BIN={shared_bin}",
+        # Its own Claude folder, not terok's shared one (terok/claude_login.py); the API key
+        # comes through terok's vault, so it needs no login there.
+        "-e",
+        f"CLAUDE_CONFIG_DIR={CLAUDE_CONFIG_DIR}",
         container,
         "sh",
         "-c",

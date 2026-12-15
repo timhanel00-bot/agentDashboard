@@ -41,6 +41,8 @@ class Project(DomainModel):
     created_at: str = ""
     # The project's own values for dashboard-wide settings; null ones are inherited.
     settings: SettingsOverrides = Field(default_factory=SettingsOverrides)
+    # Guidance for this project's agents, after the dashboard-wide one (PLAN.md 9.8).
+    guidance: str = Field("", max_length=20_000)
 
 
 class ProjectView(Project):
@@ -68,6 +70,7 @@ class ProjectPatch(DomainModel):
     runtime: str | None = None
     # Replaces all overrides.
     settings: SettingsOverrides | None = None
+    guidance: str | None = Field(None, max_length=20_000)
 
 
 class ProjectOrder(DomainModel):

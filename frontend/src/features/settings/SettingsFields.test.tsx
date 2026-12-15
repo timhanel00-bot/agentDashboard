@@ -10,6 +10,7 @@ const general: Settings = {
   agent_cli: 'claude',
   model: 'sonnet',
   effort: null,
+  guidance: '',
 };
 
 function Harness({ onValue }: { onValue: (v: unknown) => void }) {
