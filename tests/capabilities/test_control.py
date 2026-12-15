@@ -21,6 +21,7 @@ VALID_CALLS: dict[str, dict] = {
     "tasks.start": {"agent": "target"},
     "tasks.stop": {"agent": "target"},
     "tasks.delegate": {"agent": "target", "prompt": "hello"},
+    "tasks.command": {"agent": "target", "prompt": "now"},
     "channels.connect": {"a": "target", "b": "grp"},
     "channels.disconnect": {"channel": "@channel"},
     "channels.configure": {"channel": "@channel", "direction": "one_way"},
@@ -93,7 +94,7 @@ async def test_operation_allowed_with_capability(services, net, op):
     control = services.get("control")
     cap = OPERATIONS[op].capability
     caller = add_agent(services, "caller", capabilities=[cap])
-    if op == "tasks.delegate":
+    if op in ("tasks.delegate", "tasks.command"):
         await services.sessions.start_agent(net["target"].id)
     result = await control.handle(caller.id, op, _args(op, net))
     assert isinstance(result, dict)

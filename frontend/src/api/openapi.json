@@ -7287,6 +7287,15 @@
       },
       "PromptRequest": {
         "properties": {
+          "mode": {
+            "default": "queue",
+            "enum": [
+              "queue",
+              "command"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "source": {
             "default": "user",
             "enum": [

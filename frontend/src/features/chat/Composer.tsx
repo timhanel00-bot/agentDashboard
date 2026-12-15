@@ -1,7 +1,7 @@
 /** Prompt input with the prompt queue above it. */
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useDrafts } from './drafts';
-import { Send, Square, X } from 'lucide-react';
+import { Send, Square, X, Zap } from 'lucide-react';
 import { api, unwrap } from '../../api/client';
 import type { QueueEntry } from '../../api/types';
 import { Badge, Button, ErrorText } from '../../ui';
@@ -84,7 +84,8 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 320)}px`;
   }, [text]);
 
-  const send = async () => {
+  /** `queue` (the default) waits for the running turn; `command` cancels it and runs first. */
+  const send = async (mode: 'queue' | 'command' = 'queue') => {
     if (!text.trim() || sending || !running) return;
     setError(null);
     setSending(true);
@@ -92,7 +93,7 @@ export function Composer({
       await unwrap(
         api.POST('/api/agents/{agent_id}/prompt', {
           params: { path: { agent_id: agentId } },
-          body: { text, source: 'user' },
+          body: { text, source: 'user', mode },
         }),
       );
       // Clear only what was sent: text typed while sending stays.
@@ -130,14 +131,14 @@ export function Composer({
             !running
               ? 'Start the agent to prompt it'
               : busy
-                ? 'The agent is busy: your prompt will be queued (Enter to queue, Shift+Enter for a new line)'
+                ? 'The agent is busy: Enter queues your prompt, Ctrl+Enter commands (stops the turn, runs it first)'
                 : 'Prompt the agent (Enter to send, Shift+Enter for a new line)'
           }
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void send();
+              void send(busy && (e.ctrlKey || e.metaKey) ? 'command' : 'queue');
             }
           }}
         />
@@ -147,7 +148,22 @@ export function Composer({
               <Square size={14} /> Cancel
             </Button>
           )}
-          <Button variant="primary" onClick={() => void send()} disabled={!running || !text.trim() || sending}>
+          {busy && (
+            <Button
+              className="ad-chat-composer__command"
+              onClick={() => void send('command')}
+              disabled={!running || !text.trim() || sending}
+              title="Stop what the agent is doing and run this prompt first (Ctrl+Enter)"
+            >
+              <Zap size={14} /> Command
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            onClick={() => void send()}
+            disabled={!running || !text.trim() || sending}
+            title={busy ? 'Run this prompt after the current turn (default, Enter)' : 'Send (Enter)'}
+          >
             <Send size={14} /> {busy ? 'Queue' : 'Send'}
           </Button>
         </div>

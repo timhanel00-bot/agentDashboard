@@ -17,7 +17,7 @@ agents and groups, and add or remove channels.
 | new agent | `tasks.spawn {"preset", "name", "parent"?, "prompt"?}` |
 | new group | `groups.create {"name", "parent"?, "members"?}` |
 | change | `agents.configure {"node", "name"?, "role_instructions"?, "add_skills"?, "options"?, ...}` |
-| run | `tasks.start`, `tasks.stop`, `tasks.restart`, `tasks.delegate {"agent", "prompt"}` |
+| run | `tasks.start`, `tasks.stop`, `tasks.restart`, `tasks.delegate`/`tasks.command {"agent", "prompt"}` |
 | delete | `agents.delete {"node"}` (a group goes with everything inside) |
 | channels | `channels.connect {"a", "b"}`, `channels.disconnect {"edge"\|"channel"}` |
 | hand down | `anet repo share\|bundle place --at` |
