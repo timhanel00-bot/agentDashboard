@@ -48,6 +48,19 @@ describe('buildTranscript', () => {
     expect(tools[1]).toMatchObject({ title: 'build', status: 'failed', output: 'exit 1' });
   });
 
+  it('shows the input a later update brings for a call announced with {}', () => {
+    const { items } = buildTranscript([
+      e('tool_call', { id: 'x', title: 'exec', status: 'pending', input: {} }),
+      e('tool_update', { id: 'x', status: 'in_progress', input: { command: 'nvidia-smi' } }),
+      e('tool_update', { id: 'x', status: 'completed', output: 'ok' }),
+      e('tool_update', { id: 'y', status: 'in_progress', input: { q: 'early' } }),
+      e('tool_call', { id: 'y', title: 'grep', status: 'pending', input: {} }),
+    ]);
+    const [x, y] = items as ToolItem[];
+    expect(x).toMatchObject({ status: 'completed', input: { command: 'nvidia-smi' } });
+    expect(y.input).toEqual({ q: 'early' });
+  });
+
   it('ignores replayed entries and sorts by seq', () => {
     const a = e('user_message', { text: 'q', source: 'user' }, 100);
     const b = e('agent_text', { text: 'one' }, 101);
