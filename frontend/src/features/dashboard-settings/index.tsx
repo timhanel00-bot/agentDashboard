@@ -90,7 +90,7 @@ function Providers() {
   };
 
   return (
-    <Topic title="Providers">
+    <Topic title="LLM Providers">
       <details>
         <summary>Provider setup guide</summary>
         <ul>
