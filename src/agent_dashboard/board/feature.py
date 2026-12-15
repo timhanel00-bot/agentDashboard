@@ -3,10 +3,11 @@ control operations."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 
 from agent_dashboard.board import operations  # noqa: F401 - registers the control operations
@@ -16,6 +17,7 @@ from agent_dashboard.board.models import (
     CleanupRequest,
     CloseRequest,
     JoinedRequest,
+    LogPage,
     TaskCleaned,
     TaskCreate,
     TaskPatch,
@@ -69,7 +71,12 @@ async def get_board(services: ServicesDep) -> Board:
 async def create_task(body: TaskCreate, services: ServicesDep) -> TaskView:
     service = board(services)
     view = service.create(
-        body.title, body.description, body.difficulty, body.max_agents, body.autostart
+        body.title,
+        body.description,
+        body.difficulty,
+        body.max_agents,
+        body.autostart,
+        body.priority,
     )
     if body.project is not None:
         view = service.assign(view.id, project=body.project)
@@ -142,6 +149,28 @@ async def reopen_task(task_id: str, services: ServicesDep) -> TaskView:
 async def resume_task(task_id: str, services: ServicesDep) -> TaskView:
     """Continue the item: reopen it if it is in review or done, then start its stopped agents."""
     return board(services).resume(task_id)
+
+
+@router.get("/api/board/log", response_model=LogPage)
+async def get_log(
+    services: ServicesDep,
+    project: str | None = None,
+    q: str | None = Query(None, max_length=200, description="regular expression, case ignored"),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+) -> LogPage:
+    """The log book: finished items, newest completion first, kept after the item and its team
+    are gone. ``q`` searches title, description, milestones, team and group."""
+    try:
+        return board(services).log(project, (q or "").strip() or None, limit, offset)
+    except re.error as exc:
+        raise HTTPException(400, f"not a regular expression: {exc}") from exc
+
+
+@router.delete("/api/board/log/{entry_id}", status_code=204)
+async def delete_log_entry(entry_id: str, services: ServicesDep) -> Response:
+    board(services).forget(entry_id)
+    return Response(status_code=204)
 
 
 @router.post("/api/board/track", response_model=TaskView, status_code=201)

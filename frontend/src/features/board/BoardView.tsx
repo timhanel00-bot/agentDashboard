@@ -3,7 +3,7 @@
  * with its task cards, and a sheet for the item that is open. Everything here also exists on the
  * canvas (a task is a group there), which stays the place for manual steering.
  */
-import { ArrowUpRight, FolderInput } from 'lucide-react';
+import { ArrowUpRight, BookOpen, FolderInput, LayoutGrid } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, MotionConfig } from 'motion/react';
 import { useEffect, useState, type DragEvent } from 'react';
 import type { ViewParams } from '../../app/store';
@@ -11,6 +11,7 @@ import { onEvent, useDashboard } from '../../app/store';
 import { EmptyState, ErrorText, Spinner } from '../../ui';
 import { usePresets, type Preset } from '../palette/presets';
 import { TaskCard } from './Card';
+import { LogBook } from './LogBook';
 import { TaskSheet } from './Sheet';
 import { assignTask, isOpen, TASK_MIME, useBoard, type BoardProject, type TaskView } from './store';
 import { AgentsColumn, TodoColumn } from './Todo';
@@ -94,7 +95,7 @@ function Lane({ project, tasks, presets }: { project: BoardProject; tasks: TaskV
       {open.length > 0 ? (
         <div className="tb-grid">
           {open.map((t) => (
-            <TaskCard key={t.id} task={t} presets={presets} />
+            <TaskCard key={t.id} task={t} presets={presets} ordered={open} />
           ))}
         </div>
       ) : (
@@ -102,7 +103,7 @@ function Lane({ project, tasks, presets }: { project: BoardProject; tasks: TaskV
       )}
       {done.length > 0 && (
         <details className="tb-done">
-          <summary>Done ({done.length})</summary>
+          <summary>Done ({done.length}) · all finished tasks stay in the log book</summary>
           <ul>
             {done.map((t) => (
               <li key={t.id}>
@@ -127,6 +128,7 @@ export function BoardView({ params }: { params: ViewParams; close: () => void })
   const selected = useBoard((s) => (s.selected ? s.tasks[s.selected] : undefined));
   const tabs = useDashboard((s) => s.projects);
   const { presets, loaded: presetsLoaded, load: loadPresets } = usePresets();
+  const [page, setPage] = useState<'board' | 'log'>('board');
 
   useEffect(() => {
     void useBoard.getState().load();
@@ -167,8 +169,18 @@ export function BoardView({ params }: { params: ViewParams; close: () => void })
           <AgentsColumn presets={presets} />
         </aside>
         <main className="tb-lanes">
+          <div className="tb-pages" role="tablist" aria-label="Tasks view">
+            <button type="button" role="tab" aria-selected={page === 'board'} className="tb-page" onClick={() => setPage('board')}>
+              <LayoutGrid size={14} aria-hidden /> Board
+            </button>
+            <button type="button" role="tab" aria-selected={page === 'log'} className="tb-page" onClick={() => setPage('log')}>
+              <BookOpen size={14} aria-hidden /> Log book
+            </button>
+          </div>
           <ErrorText error={error} />
-          {!loaded ? (
+          {page === 'log' ? (
+            <LogBook projects={lanes} />
+          ) : !loaded ? (
             <div className="tb-loading">
               <Spinner />
             </div>

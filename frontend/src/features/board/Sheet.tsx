@@ -26,7 +26,7 @@ import {
   type TaskView,
 } from './store';
 import { DifficultyDots } from './Todo';
-import { openChat, showOnCanvas, STATE_LABEL, STATE_TONE, tokensText, WARNING_TEXT } from './words';
+import { openChat, PRIORITY_TITLE, ratedBy, showOnCanvas, STATE_LABEL, STATE_TONE, tokensText, WARNING_TEXT } from './words';
 
 type Message = Schemas['Message'];
 
@@ -121,7 +121,15 @@ function Settings({ task, run }: { task: TaskView; run: Run }) {
     <details className="tb-sheet__section" open={task.state === 'staffing' || task.state === 'todo'}>
       <summary>Settings</summary>
       <div className="tb-sheet__grid">
-        <Field label="Difficulty" hint={task.difficulty_by && task.difficulty_by !== 'user' ? 'judged by an agent' : undefined}>
+        <Field label="Priority" hint={task.priority_by && task.priority_by !== 'user' ? `rated by ${ratedBy(task.priority_by, task)}` : undefined}>
+          <DifficultyDots
+            value={task.priority}
+            name="Priority"
+            titles={PRIORITY_TITLE}
+            onChange={(priority) => void run(() => patchTask(task.id, { priority }))}
+          />
+        </Field>
+        <Field label="Difficulty" hint={task.difficulty_by && task.difficulty_by !== 'user' ? `rated by ${ratedBy(task.difficulty_by, task)}` : undefined}>
           <DifficultyDots value={task.difficulty} onChange={(difficulty) => void run(() => patchTask(task.id, { difficulty }))} />
         </Field>
         <Field label="Max agents" hint="Agents spawning beyond it are refused; you are only warned.">

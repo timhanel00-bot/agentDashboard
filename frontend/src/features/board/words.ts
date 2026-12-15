@@ -43,6 +43,16 @@ export function tokensText({ calls, tokens_new, tokens }: TaskView['metrics']): 
 }
 
 export const DIFFICULTY_TITLE = ['', 'Small', 'Modest', 'Medium', 'Large', 'Very large'];
+export const PRIORITY_TITLE = ['', 'Low', 'Normal', 'Raised', 'High', 'Urgent'];
+
+/** Who set a rating, in words: "you", the agent's name, or "an agent". */
+export function ratedBy(by: string | null | undefined, task?: TaskView): string {
+  if (!by) return '';
+  if (by === 'user') return 'you';
+  const member = task?.members.find((m) => m.id === by);
+  if (member) return member.name;
+  return task?.created_by === by && task.created_by_name ? task.created_by_name : 'an agent';
+}
 
 /**
  * Open the create dialog for a new member of the item: in its group and project, filled from

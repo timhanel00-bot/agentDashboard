@@ -2,7 +2,7 @@
  * A task card on a project's lane. Its size says how big the work is (size.ts); bigger cards
  * show more. Dropping a preset on it opens the create dialog for a new member.
  */
-import { Bell, Bot, Eye, MessageSquare, Users } from 'lucide-react';
+import { Bell, Bot, Eye, GripVertical, MessageSquare, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState, type DragEvent } from 'react';
 import { Badge, Button } from '../../ui';
@@ -10,10 +10,14 @@ import { PresetIcon } from '../canvas/icons';
 import { BLANK_MIME, PRESET_MIME, type Preset } from '../palette/presets';
 import { Menu, type MenuEntry } from './Menu';
 import { cardSize, compact, type CardSize } from './size';
-import { closeTask, continueTask, startTask, useBoard, type TaskView } from './store';
+import { Ratings } from './Ratings';
+import { closeTask, continueTask, moveTask, startTask, useBoard, type TaskView } from './store';
 import { openAddAgent, showOnCanvas, STATE_LABEL, STATE_TONE, tokensText, WARNING_TEXT } from './words';
 
 const DROPS = [PRESET_MIME, BLANK_MIME];
+/** A card dragged by its grip to another place in its lane. */
+export const CARD_MIME = 'application/x-agent-dashboard-card';
+let moving: { id: string; project: string | null } | null = null;
 const LIVE = new Set(['starting', 'idle', 'working', 'waiting', 'blocked']);
 const isAgentDrag = (e: DragEvent) => DROPS.some((m) => e.dataTransfer.types.includes(m));
 
@@ -77,11 +81,17 @@ export function Metrics({ task }: { task: TaskView }) {
   );
 }
 
-export function TaskCard({ task, presets }: { task: TaskView; presets: Preset[] }) {
+/** Where a dragged card would land: before or after this one (by the pointer's side). */
+type Side = 'before' | 'after';
+
+export function TaskCard({ task, presets, ordered = [] }: { task: TaskView; presets: Preset[]; ordered?: TaskView[] }) {
   const select = useBoard((s) => s.select);
   const selected = useBoard((s) => s.selected === task.id);
   const [over, setOver] = useState(false);
+  const [side, setSide] = useState<Side | null>(null);
   const [busy, setBusy] = useState(false);
+  const isMove = (e: DragEvent) =>
+    e.dataTransfer.types.includes(CARD_MIME) && moving !== null && moving.id !== task.id && moving.project === task.project;
   const size = sizeOf(task);
   const lead = task.members.find((m) => m.lead);
   const leadPreset = presets.find((p) => p.id === lead?.preset);
@@ -131,17 +141,34 @@ export function TaskCard({ task, presets }: { task: TaskView; presets: Preset[] 
       data-state={task.state}
       data-selected={selected || undefined}
       data-over={over || undefined}
+      data-drop={side ?? undefined}
       aria-label={`Task ${task.title}`}
       onClick={() => select(task.id)}
       onDragOver={(e) => {
+        if (isMove(e)) {
+          e.preventDefault();
+          e.stopPropagation(); // not a drop on the lane
+          e.dataTransfer.dropEffect = 'move';
+          const box = e.currentTarget.getBoundingClientRect();
+          setSide(e.clientX > box.left + box.width / 2 ? 'after' : 'before');
+          return;
+        }
         if (!isAgentDrag(e)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
         setOver(true);
       }}
-      onDragLeave={() => setOver(false)}
+      onDragLeave={() => (setOver(false), setSide(null))}
       onDrop={(e) => {
         setOver(false);
+        setSide(null);
+        if (isMove(e) && moving) {
+          e.preventDefault();
+          e.stopPropagation();
+          const id = moving.id;
+          void moveTask(ordered, id, task.id, side === 'after').catch((error: unknown) => useBoard.setState({ error }));
+          return;
+        }
         if (!isAgentDrag(e)) return;
         e.preventDefault();
         const id = e.dataTransfer.getData(PRESET_MIME);
@@ -149,11 +176,33 @@ export function TaskCard({ task, presets }: { task: TaskView; presets: Preset[] 
       }}
     >
       <header className="tb-card__head">
+        <span
+          className="tb-card__grip"
+          draggable
+          title="Drag to reorder"
+          aria-label={`Drag ${task.title} to reorder`}
+          onClick={(e) => e.stopPropagation()}
+          onDragStart={(e) => {
+            e.stopPropagation();
+            moving = { id: task.id, project: task.project ?? null };
+            e.dataTransfer.setData(CARD_MIME, task.id);
+            e.dataTransfer.setData('text/plain', task.title);
+            e.dataTransfer.effectAllowed = 'move';
+            const card = e.currentTarget.closest('.tb-card');
+            if (card) e.dataTransfer.setDragImage(card, 16, 16);
+          }}
+          onDragEnd={() => {
+            moving = null;
+          }}
+        >
+          <GripVertical size={14} aria-hidden />
+        </span>
         <button type="button" className="tb-card__title" onClick={(e) => (e.stopPropagation(), select(task.id))}>
           {task.title}
         </button>
         <Badge tone={STATE_TONE[task.state]}>{STATE_LABEL[task.state]}</Badge>
       </header>
+      <Ratings task={task} />
       {task.origin === 'observed' && (
         <div className="tb-observed" title="Raised by an observing agent for work in manual mode">
           <Eye size={12} aria-hidden /> observed{task.created_by_name ? ` by ${task.created_by_name}` : ''}

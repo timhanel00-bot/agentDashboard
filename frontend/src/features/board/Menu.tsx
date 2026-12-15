@@ -18,7 +18,19 @@ function place(button: HTMLElement): CSSProperties {
     : { bottom: window.innerHeight - rect.top + 4, right, maxHeight: Math.max(120, rect.top - 12) };
 }
 
-export function Menu({ label, entries, icon }: { label: string; entries: MenuEntry[]; icon?: ReactNode }) {
+export function Menu({
+  label,
+  entries,
+  icon,
+  className,
+  title,
+}: {
+  label: string;
+  entries: MenuEntry[];
+  icon?: ReactNode;
+  className?: string;
+  title?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState<CSSProperties>({});
   const button = useRef<HTMLButtonElement>(null);
@@ -54,9 +66,9 @@ export function Menu({ label, entries, icon }: { label: string; entries: MenuEnt
       <button
         ref={button}
         type="button"
-        className="tb-menu__button"
+        className={className ?? 'tb-menu__button'}
         aria-label={label}
-        title={label}
+        title={title ?? label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}

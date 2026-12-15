@@ -624,6 +624,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/board/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Log
+         * @description The log book: finished items, newest completion first, kept after the item and its team
+         *     are gone. ``q`` searches title, description, milestones, team and group.
+         */
+        get: operations["get_log_api_board_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/board/log/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Log Entry */
+        delete: operations["delete_log_entry_api_board_log__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/board/tasks": {
         parameters: {
             query?: never;
@@ -5280,6 +5318,81 @@ export interface components {
             path: string;
         };
         /**
+         * LogEntry
+         * @description The log book (PLAN.md 11.17): what a finished item was, kept when it is closed. It
+         *     outlives the item, its team and its project; closing a reopened item again rewrites it.
+         */
+        LogEntry: {
+            /**
+             * Closed
+             * @default 1
+             */
+            closed: number;
+            /** Created At */
+            created_at: string;
+            /** Created By Name */
+            created_by_name: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Difficulty */
+            difficulty: number | null;
+            /** Difficulty By */
+            difficulty_by: string | null;
+            /** Done At */
+            done_at: string;
+            /** Group Name */
+            group_name: string | null;
+            /** Id */
+            id: string;
+            /** Members */
+            members: components["schemas"]["LogMember"][];
+            metrics: components["schemas"]["TaskMetrics"] | null;
+            /** Milestones */
+            milestones: components["schemas"]["Milestone"][];
+            /**
+             * Origin
+             * @default user
+             * @enum {string}
+             */
+            origin: "user" | "observed";
+            /** Priority */
+            priority: number | null;
+            /** Priority By */
+            priority_by: string | null;
+            /** Progress */
+            progress: number | null;
+            /** Project */
+            project: string | null;
+            /** Project Name */
+            project_name: string | null;
+            /** Started At */
+            started_at: string | null;
+            /** Title */
+            title: string;
+        };
+        /** LogMember */
+        LogMember: {
+            /**
+             * Lead
+             * @default false
+             */
+            lead: boolean;
+            /** Name */
+            name: string;
+            /** Preset */
+            preset: string | null;
+        };
+        /** LogPage */
+        LogPage: {
+            /** Entries */
+            entries: components["schemas"]["LogEntry"][];
+            /** Total */
+            total: number;
+        };
+        /**
          * ManualHost
          * @description An SSH host typed into the dashboard. Deliberately not free SSH options: these fields can
          *     neither run a command nor open a port.
@@ -7495,6 +7608,8 @@ export interface components {
             difficulty?: number | null;
             /** Max Agents */
             max_agents?: number | null;
+            /** Priority */
+            priority?: number | null;
             /** Project */
             project?: string | null;
             /** Title */
@@ -7554,6 +7669,8 @@ export interface components {
             max_agents?: number | null;
             /** Order */
             order?: number | null;
+            /** Priority */
+            priority?: number | null;
             /** Title */
             title?: string | null;
         };
@@ -7631,6 +7748,10 @@ export interface components {
              * @enum {string}
              */
             origin: "user" | "observed";
+            /** Priority */
+            priority: number | null;
+            /** Priority By */
+            priority_by: string | null;
             /** Progress */
             progress: number | null;
             /** Project */
@@ -8897,6 +9018,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Board"];
+                };
+            };
+        };
+    };
+    get_log_api_board_log_get: {
+        parameters: {
+            query?: {
+                project?: string | null;
+                /** @description regular expression, case ignored */
+                q?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_log_entry_api_board_log__entry_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
