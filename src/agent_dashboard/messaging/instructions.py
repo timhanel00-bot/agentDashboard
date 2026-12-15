@@ -36,7 +36,7 @@ rank as {TIER_NAMES[tier]} (worker < mid-level < top-level < user).
   restating the question, no acknowledgements or unchanged status. Under {TERSE_BODY_HINT}
   characters; longer material goes in a file (`--file`, or a shared path) and the message
   names it.
-- Fan-out costs most: start subagents (your Agent tool) or new agents (`tasks.spawn`) only when
+- Fan-out costs most: start your CLI's own subagents or new agents (`tasks.spawn`) only when
   the user or a higher-ranked agent asked for parallel work.{exempt} Unrequested fan-out is
   reported to the user.
 {digest}{compact}"""

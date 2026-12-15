@@ -62,7 +62,7 @@ async def test_planted_git_and_skills_links(runtime, make_agent, victim, fake_te
     exclude = workspace / ".git" / "info" / "exclude"
     exclude.unlink(missing_ok=True)
     os.symlink(victim / ".bashrc", exclude)
-    os.symlink(victim, workspace / ".claude")
+    os.symlink(victim, workspace / ".agents")
     await runtime.install_instructions(agent, "x")
     assert tree(victim) == before
 
