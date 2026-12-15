@@ -120,7 +120,7 @@ export function SubagentView({ id }: { id: string }) {
       <footer className="ad-subview__compose">
         <p className="ad-subview__note" data-testid="subagent-relay-note">
           There is no direct line to a subagent. Your message goes to <strong>{parentName}</strong>, which is asked to pass it
-          on unchanged (with its SendMessage tool). If {parentName} is busy it is steered into its running turn, otherwise it
+          on unchanged. If {parentName} is busy it is steered into its running turn, otherwise it
           waits in its queue.
         </p>
         {sub.relays.length ? (

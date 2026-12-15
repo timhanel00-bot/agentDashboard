@@ -7,7 +7,7 @@ above the one fanning out (``domain/ranks.py``), asked for it in a prompt or mes
 agents (managers, the orchestrator) building their team with ``tasks.spawn`` are exempt; that is
 their job, and so is spawning by an agent whose options list what it ``spawns`` (CI fix
 briefs Workers): the user sanctioned that fan-out with the list. Subagents through
-the Agent tool are never exempt this way.
+the CLI's own subagent tool are never exempt this way.
 
 The policy is soft: nothing is refused. A fan-out without a request raises an attention item of
 kind ``fanout`` for the user and tells the agent, once per hour at most.

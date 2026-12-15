@@ -150,7 +150,7 @@ async def test_message_is_relayed_through_the_idle_parent(services):
     fake = services.runtimes.get("fake").sessions[agent.id]
     await await_until(lambda: any("also check the logs" in p for p in fake.prompts))
     relayed = [p for p in fake.prompts if "also check the logs" in p][0]
-    assert "SendMessage" in relayed and sub.address in relayed
+    assert "unchanged" in relayed and sub.address in relayed
     await await_until(lambda: subs(services)[0].relays[0].state == "forwarded")
     await await_until(lambda: subs(services)[0].state == "finished")
     assert "got: also check the logs" in subs(services)[0].result

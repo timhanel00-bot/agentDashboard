@@ -463,7 +463,8 @@ instructions, never print secrets.
   (history excluded) whenever it changes, and keeps a per-agent view
   `<shared>/agents/<id>/skills/` of relative symlinks to the effective skills. The instructions
   list them (name, description, path below the shared folder). For terok, a workspace that is a
-  git checkout without its own `.claude/skills` gets a link to that view, made in the container.
+  git checkout without its own `.agents/skills` gets a link to that view, made in the container
+  (the cross-vendor folder Codex and opencode read; every CLI also has the index).
   Nothing is copied into the agent's mailbox. Each skill keeps at most 50 history entries.
 - Agents never write to the repository directly. `skills.write` requests go through the host,
   which validates the layout, records the revision with the requesting agent as author, and
@@ -819,8 +820,9 @@ These were read from the installed packages and are what `runtime/terok/` builds
   restart. `install_instructions` appends one marked block to that file and re-applies it after
   every start, without duplicating it.
 - There is no per-task Claude config directory. Per-task material goes into `agent-config/`
-  (the mailbox `skills/`), and for native skill discovery by Claude into
-  `/workspace/.claude/skills`, kept out of git through `.git/info/exclude`.
+  (the mailbox `skills/`), and for native skill discovery into `/workspace/.agents/skills`
+  (vendor-neutral; Claude runs without project settings and uses the index), kept out of git
+  through `.git/info/exclude`.
 - Per-session MCP servers can be passed in ACP `new_session`.
 
 ### 9.5 Mounts and network
@@ -871,7 +873,7 @@ tests/runtime_terok/test_live.py -s` runs the whole round trip once it is unlock
   <container> sh -c 'PATH="$AGENT_NET_DIR/bin:$PATH" ... exec terok-claude-acp'`, so `anet` is
   on `PATH` in dashboard sessions; the instructions block still names the full path for a
   terminal login. The wrapper's stderr goes to `<state>/runtimes/terok/logs/<agent>.acp.log`.
-- 9.4 as written; additionally `/workspace/.claude/skills` is a symlink to the mailbox `skills/`
+- 9.4 as written; additionally `/workspace/.agents/skills` is a symlink to the mailbox `skills/`
   (container path), created only when the workspace has none.
 - 9.5: a link mounts at `/embedded/<name>` (`--volume host:/embedded/<name>:ro|rw,z`). The
   container is recreated at the agent's next start, not immediately. `TerokRuntime.link_preview`

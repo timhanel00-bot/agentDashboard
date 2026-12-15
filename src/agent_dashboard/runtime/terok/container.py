@@ -59,11 +59,11 @@ exclude)
     echo excluded
     ;;
 link-skills)
-    # link-skills WORKSPACE TARGET: .claude/skills -> TARGET, unless the checkout has its own
+    # link-skills WORKSPACE TARGET: .agents/skills -> TARGET, unless the checkout has its own
     [ -d "$1/.git" ] || { echo none; exit 0; }
-    if [ -e "$1/.claude/skills" ] || [ -L "$1/.claude/skills" ]; then echo exists; exit 0; fi
-    mkdir -p -- "$1/.claude"
-    ln -s -- "$2" "$1/.claude/skills"
+    if [ -e "$1/.agents/skills" ] || [ -L "$1/.agents/skills" ]; then echo exists; exit 0; fi
+    mkdir -p -- "$1/.agents"
+    ln -s -- "$2" "$1/.agents/skills"
     echo linked
     ;;
 put)

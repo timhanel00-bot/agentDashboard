@@ -39,8 +39,8 @@ log = logging.getLogger(__name__)
 KEEP_FINISHED = 30
 RELAY_TEMPLATE = (
     "[dashboard] The user sends a message to your subagent “{title}”{address}. Pass it on to "
-    "that subagent unchanged with your SendMessage tool{to}, then carry on with what you were "
-    "doing. Do not answer it yourself.\n\nMessage:\n{text}"
+    "that subagent unchanged with the tool you message subagents with{to}, then carry on "
+    "with what you were doing. Do not answer it yourself.\n\nMessage:\n{text}"
 )
 
 

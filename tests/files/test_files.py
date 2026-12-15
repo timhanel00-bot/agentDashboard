@@ -298,6 +298,10 @@ def test_denied_location_inside_root(client, tmp_path, monkeypatch):
     with pytest.raises(policy.PathRefused):
         pol.check(home / "work" / "ssh")
     assert pol.check(home / "work") == (home / "work").resolve()
+    for credentials in (".claude", ".codex", ".local/share/opencode", ".config/opencode", ".vibe"):
+        (home / credentials).mkdir(parents=True)
+        with pytest.raises(policy.PathRefused):
+            pol.check(home / credentials)
 
 
 def test_state_dir_refused(client, host, monkeypatch):
