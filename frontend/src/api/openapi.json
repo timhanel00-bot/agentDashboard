@@ -1042,6 +1042,7 @@
               "error",
               "publish",
               "change",
+              "forge",
               "option",
               "fanout",
               "bridge",
@@ -4807,6 +4808,159 @@
           "project_name"
         ],
         "title": "ForeignNode",
+        "type": "object"
+      },
+      "ForgeRepoRequest": {
+        "description": "An agent asks to create, archive or delete a repository on a forge, with the token of\nthis machine for that host. Waits for the user like a change request.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "action": {
+            "enum": [
+              "create",
+              "archive",
+              "unarchive",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "attention": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "forge": {
+            "title": "Forge",
+            "type": "string"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "private": {
+            "default": true,
+            "title": "Private",
+            "type": "boolean"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "status": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "running",
+              "done",
+              "rejected",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "requested_by",
+          "action",
+          "host",
+          "forge",
+          "account",
+          "path",
+          "private",
+          "description",
+          "reason",
+          "before",
+          "status",
+          "error",
+          "url",
+          "created_at",
+          "attention",
+          "decided_at"
+        ],
+        "title": "ForgeRepoRequest",
         "type": "object"
       },
       "ForgeStatus": {
@@ -19383,6 +19537,144 @@
           }
         },
         "summary": "Reject Change Request",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/repos/forge-requests": {
+      "get": {
+        "description": "What agents asked to create, archive or delete on a forge, newest first.",
+        "operationId": "list_forge_requests_api_repos_forge_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ForgeRepoRequest"
+                  },
+                  "title": "Response List Forge Requests Api Repos Forge Requests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Forge Requests",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/repos/forge-requests/{request_id}/approve": {
+      "post": {
+        "operationId": "approve_forge_request_api_repos_forge_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeRepoRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Forge Request",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/repos/forge-requests/{request_id}/reject": {
+      "post": {
+        "operationId": "reject_forge_request_api_repos_forge_requests__request_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeRepoRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Forge Request",
         "tags": [
           "repos"
         ]

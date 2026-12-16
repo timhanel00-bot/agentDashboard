@@ -698,3 +698,69 @@ async def repos_bundle(call: Call, args: BundleArgs) -> dict[str, Any]:
         bundle = store.put(existing.id, body)
     call.services.bus.publish("bundle.updated", {"id": bundle.id})
     return {"bundle": bundle.id, "entries": len(bundle.entries)}
+
+
+class ForgeRepoArgs(Args):
+    path: str = Field(max_length=300, description="owner/name on the forge")
+    host: str = Field("github.com", max_length=253, description="forge host")
+    reason: str = Field("", max_length=2000, description="why, shown to the user")
+
+
+class ForgeCreateArgs(ForgeRepoArgs):
+    public: bool = Field(False, description="public instead of private")
+    description: str = Field("", max_length=350, description="one line shown on the forge")
+
+
+async def _ask_forge(call: Call, action: str, args: ForgeRepoArgs, **more: Any) -> dict[str, Any]:
+    what = f"repos.forge_{action}"
+    try:
+        req = await _service(call).forge_repos.ask(
+            call.caller, action, args.host, args.path, reason=args.reason, **more
+        )
+    except (GraphError, ci.CiError, PermissionError) as exc:
+        raise _errors(exc, what) from None
+    return {
+        "request": req.id,
+        "status": "waiting for the user",
+        "forge": req.forge,
+        "account": req.account,
+        "path": req.path,
+    }
+
+
+@operation(
+    "repos.forge_create",
+    "repos.create",
+    "Ask to create a repository on the forge (private unless --public); the user approves it.",
+    ForgeCreateArgs,
+)
+async def repos_forge_create(call: Call, args: ForgeCreateArgs) -> dict[str, Any]:
+    if "\n" in args.description or "\r" in args.description:
+        raise ControlError("repos.forge_create: the description is one line")
+    return await _ask_forge(
+        call, "create", args, private=not args.public, description=args.description.strip()
+    )
+
+
+class ForgeArchiveArgs(ForgeRepoArgs):
+    undo: bool = Field(False, description="unarchive instead")
+
+
+@operation(
+    "repos.forge_archive",
+    "repos.archive",
+    "Ask to archive (or with undo, unarchive) a forge repository; the user approves it.",
+    ForgeArchiveArgs,
+)
+async def repos_forge_archive(call: Call, args: ForgeArchiveArgs) -> dict[str, Any]:
+    return await _ask_forge(call, "unarchive" if args.undo else "archive", args)
+
+
+@operation(
+    "repos.forge_delete",
+    "repos.delete",
+    "Ask to delete a forge repository for good; the user approves it.",
+    ForgeRepoArgs,
+)
+async def repos_forge_delete(call: Call, args: ForgeRepoArgs) -> dict[str, Any]:
+    return await _ask_forge(call, "delete", args)

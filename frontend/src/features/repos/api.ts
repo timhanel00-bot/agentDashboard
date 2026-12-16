@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { onEvent, useDashboard } from '../../app/store';
-import type { ChangeRequest, PublishBody, PublishRequest, Repo, RepoCreate, RepoPatch, RepoShareCreate } from './types';
+import type { ChangeRequest, ForgeRepoRequest, PublishBody, PublishRequest, Repo, RepoCreate, RepoPatch, RepoShareCreate } from './types';
 
 const repo = (id: string) => ({ params: { path: { repo_id: id } } });
 const request = (id: string) => ({ params: { path: { request_id: id } } });
@@ -25,6 +25,10 @@ export const reposApi = {
   approveChange: (id: string) => unwrap(api.POST('/api/repos/changes/{request_id}/approve', request(id))),
   rejectChange: (id: string) => unwrap(api.POST('/api/repos/changes/{request_id}/reject', request(id))),
   reject: (id: string) => unwrap(api.POST('/api/repos/requests/{request_id}/reject', request(id))),
+  forgeRequests: (project: string) =>
+    unwrap(api.GET('/api/repos/forge-requests', { params: { query: { project } } })),
+  approveForge: (id: string) => unwrap(api.POST('/api/repos/forge-requests/{request_id}/approve', request(id))),
+  rejectForge: (id: string) => unwrap(api.POST('/api/repos/forge-requests/{request_id}/reject', request(id))),
 };
 
 interface ReposState {
@@ -32,6 +36,7 @@ interface ReposState {
   repos: Repo[];
   requests: PublishRequest[];
   changes: ChangeRequest[];
+  forge: ForgeRepoRequest[];
   loaded: boolean;
   error: unknown;
   /** Bumped on every load, so open branch lists reload too. */
@@ -44,23 +49,25 @@ export const useRepos = create<ReposState>((set) => ({
   repos: [],
   requests: [],
   changes: [],
+  forge: [],
   loaded: false,
   error: null,
   version: 0,
   async load() {
     const project = useDashboard.getState().projectId;
     if (!project) {
-      set({ project: null, repos: [], requests: [], changes: [], loaded: true, error: null });
+      set({ project: null, repos: [], requests: [], changes: [], forge: [], loaded: true, error: null });
       return;
     }
     try {
-      const [repos, requests, changes] = await Promise.all([
+      const [repos, requests, changes, forge] = await Promise.all([
         reposApi.list(project),
         reposApi.requests(project),
         reposApi.changes(project),
+        reposApi.forgeRequests(project),
       ]);
       if (useDashboard.getState().projectId !== project) return; // switched meanwhile
-      set((s) => ({ project, repos, requests, changes, loaded: true, error: null, version: s.version + 1 }));
+      set((s) => ({ project, repos, requests, changes, forge, loaded: true, error: null, version: s.version + 1 }));
     } catch (error) {
       set({ loaded: true, error });
     }

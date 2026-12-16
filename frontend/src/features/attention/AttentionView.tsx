@@ -1,5 +1,5 @@
 /** Attention list (drawer) and its header count badge. */
-import { CircleAlert, CircleHelp, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleHelp, FolderGit2, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
@@ -9,6 +9,7 @@ import { CleanupActions } from '../board/Cleanup';
 import { BridgeRequestActions } from '../bridge/BridgeRequests';
 import { useCanvas } from '../canvas/canvasStore';
 import { ChangeRequestActions } from '../repos/Changes';
+import { ForgeRequestActions } from '../repos/ForgeRequests';
 import { PublishRequestActions } from '../repos/Requests';
 import { OptionActions } from './OptionActions';
 import { openItems, useAttention, type AttentionItem } from './store';
@@ -21,6 +22,7 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   error: { icon: CircleAlert, label: 'Error' },
   publish: { icon: GitPullRequestArrow, label: 'Publish' },
   change: { icon: GitPullRequestArrow, label: 'Pull request' },
+  forge: { icon: FolderGit2, label: 'Forge repository' },
   option: { icon: ToggleLeft, label: 'Option' },
   fanout: { icon: Network, label: 'Fan-out' },
   bridge: { icon: Server, label: 'Compute request' },
@@ -107,6 +109,11 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
           />
         ) : item.kind === 'change' ? (
           <ChangeRequestActions
+            itemId={item.id}
+            summary={<div className="ad-attention__summary">{item.summary}</div>}
+          />
+        ) : item.kind === 'forge' ? (
+          <ForgeRequestActions
             itemId={item.id}
             summary={<div className="ad-attention__summary">{item.summary}</div>}
           />

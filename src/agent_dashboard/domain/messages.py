@@ -21,6 +21,7 @@ AttentionKind = Literal[
     "error",
     "publish",
     "change",
+    "forge",
     "option",
     "fanout",
     "bridge",

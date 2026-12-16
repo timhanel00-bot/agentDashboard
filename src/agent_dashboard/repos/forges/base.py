@@ -236,6 +236,23 @@ class Forge(ABC):
     @abstractmethod
     def merge(self, project: str, number: int, sha: str, method: str) -> str: ...
 
+    # ------------------------------------------------------------------ repositories
+
+    @abstractmethod
+    def read_repo(self, path: str) -> dict[str, Any] | None:
+        """``{"path", "archived", "private", "url"}`` of ``owner/name``; None when it does not
+        exist (or the token may not see it)."""
+
+    @abstractmethod
+    def create_repo(self, path: str, private: bool, description: str, login: str) -> str:
+        """Create ``owner/name`` (owner: the login, else an organization or group); its URL."""
+
+    @abstractmethod
+    def archive_repo(self, path: str, archived: bool) -> str: ...
+
+    @abstractmethod
+    def delete_repo(self, path: str) -> None: ...
+
     def change_context(self, number: int, **fields: Any) -> dict[str, Any]:
         return {"type": "change", "number": number, "label": f"{self.change_mark}{number}",
                 **fields}  # fmt: skip

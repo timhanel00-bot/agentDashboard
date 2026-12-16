@@ -119,6 +119,33 @@ class RepoPatch(BaseModel):
 ChangeAction = Literal["open", "edit", "close", "comment", "approve", "automerge", "merge"]
 MergeMethod = Literal["merge", "squash", "rebase"]
 ChangeStatus = Literal["pending", "running", "done", "rejected", "failed"]
+ForgeRepoAction = Literal["create", "archive", "unarchive", "delete"]
+
+
+class ForgeRepoRequest(DomainModel):
+    """An agent asks to create, archive or delete a repository on a forge, with the token of
+    this machine for that host. Waits for the user like a change request."""
+
+    id: str
+    project_id: str
+    requested_by: str | None = None
+    action: ForgeRepoAction
+    host: str
+    forge: str
+    account: str
+    # owner/name (GitLab: group/subgroup/name).
+    path: str
+    private: bool = True
+    description: str = ""
+    reason: str = ""
+    # What the forge showed when the agent asked: refused on approval when it moved.
+    before: dict | None = None
+    status: ChangeStatus = "pending"
+    error: str | None = None
+    url: str = ""
+    created_at: str
+    attention: str | None = None
+    decided_at: str | None = None
 
 
 class ChangeState(DomainModel):
