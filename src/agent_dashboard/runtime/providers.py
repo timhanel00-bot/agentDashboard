@@ -18,7 +18,14 @@ BUILTINS = {
     "claude-api": "Claude API",
     "codex": "Codex",
     "opencode": "OpenCode",
+    "blablador": "Helmholtz Blablador",
+    "kisski": "KISSKI",
+    "openrouter": "OpenRouter",
+    "opper": "Opper",
 }
+# Run by OpenCode with terok's provider wrapper (``<id>`` writes the provider's opencode.json
+# from the key in terok's vault, ``<id>-acp`` serves ACP with it); signed in by ``terok auth``.
+OPENCODE_PROVIDERS = frozenset({"blablador", "kisski", "openrouter", "opper"})
 _custom = TypeAdapter(list[Provider])
 
 

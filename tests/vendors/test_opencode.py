@@ -92,3 +92,21 @@ async def test_resume(runtime, cli):
         assert session.resumed and not cli.requests("session/new")
     finally:
         await session.close()
+
+
+async def test_opencode_providers_write_their_config_then_serve_acp(runtime, cli):
+    # The recording is OpenCode's own: the provider wrappers run the same ``opencode acp``.
+    for provider in ("blablador", "kisski", "openrouter", "opper"):
+        cli.recording = recording("opencode")
+        cli.acp.clear()
+        session = await runtime.open_session(agent(provider, unrestricted=True), None)
+        try:
+            ((_, wrapper, env, args),) = cli.acp
+            assert wrapper == "sh"
+            assert args[0] == "-c"
+            assert args[1].endswith(f"{provider} --version >&2 && exec {provider}-acp")
+            assert f"command -v {provider}-acp" in args[1]
+            assert env["OPENCODE_DISABLE_CLAUDE_CODE"] == "1"
+            assert json.loads(env["OPENCODE_PERMISSION"]) == {"*": "allow"}
+        finally:
+            await session.close()

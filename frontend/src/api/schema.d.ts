@@ -13789,7 +13789,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                provider: "claude" | "codex" | "opencode";
+                provider: "claude" | "codex" | "opencode" | "blablador" | "kisski" | "openrouter" | "opper";
             };
             cookie?: never;
         };
