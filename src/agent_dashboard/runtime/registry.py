@@ -38,8 +38,15 @@ class RuntimeRegistry:
         return "fake" if "fake" in self._runtimes else next(iter(self._runtimes), "fake")
 
     def describe(self) -> list[RuntimeInfo]:
+        """The runtimes to choose from. The fake runtime (scripted replies) is offered only when
+        terok is off (``--fake``, ``TEROK_PYTHON=``) or unavailable; it stays registered, so
+        agents that were made on it keep working."""
         infos = []
+        terok = self._runtimes.get("terok")
+        hide_fake = terok is not None and terok.describe().available
         for name, runtime in self._runtimes.items():
+            if name == "fake" and hide_fake:
+                continue
             info = runtime.describe()
             info.default = name == self.default
             infos.append(info)

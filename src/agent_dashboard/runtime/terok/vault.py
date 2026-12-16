@@ -25,6 +25,7 @@ from typing import Any, Literal
 from agent_dashboard.domain.base import DomainModel
 from agent_dashboard.events import now_iso
 from agent_dashboard.runtime.base import RuntimeFailure
+from agent_dashboard.runtime.terok.cli import find_terok_python, terok_command
 from agent_dashboard.runtime.terok.runtime import VAULT_LOCKED
 
 log = logging.getLogger(__name__)
@@ -56,7 +57,9 @@ class TerminalUnavailable(Exception):
 
 
 def terok_launcher() -> str | None:
-    return shutil.which("terok")
+    """The dashboard's own terok (``install``), so the vault it unlocks is the one it uses."""
+    python = find_terok_python()
+    return terok_command(python) if python is not None else None
 
 
 async def read_vault_status() -> dict[str, Any]:
@@ -181,8 +184,8 @@ class VaultService:
             await self.open_terminal()
         except TerminalUnavailable as exc:
             raise RuntimeFailure(
-                f"Cannot open a terminal: {exc}. Run `{UNLOCK_COMMAND}` in a terminal yourself; "
-                "the dashboard notices the unlocked vault within a minute."
+                f"Cannot open a terminal: {exc}. Run `{terok_command()} vault unlock` in a "
+                "terminal yourself; the dashboard notices the unlocked vault within a minute."
             ) from None
         self.current = self.current.model_copy(update={"waiting": True, "cleared": []})
         self._publish()

@@ -7,7 +7,15 @@ from pathlib import Path
 
 import pytest
 
-from agent_dashboard.runtime.terok.cli import HELPER, TerokCli, TerokError, find_terok_python
+from agent_dashboard.runtime.terok import cli
+from agent_dashboard.runtime.terok.cli import (
+    HELPER,
+    TerokCli,
+    TerokError,
+    explain,
+    find_terok_python,
+    terok_problem,
+)
 
 
 def script(tmp_path: Path, body: str) -> Path:
@@ -65,16 +73,52 @@ async def test_real_helper_keeps_stdout_clean():
 
 
 def test_find_terok_python(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli.install, "terok_home", lambda: tmp_path / "managed")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     monkeypatch.setenv("TEROK_PYTHON", "")
     assert find_terok_python() is None
     monkeypatch.setenv("TEROK_PYTHON", sys.executable)
     assert find_terok_python() == Path(sys.executable)
+    monkeypatch.setenv("TEROK_PYTHON", str(tmp_path / "missing"))
+    assert find_terok_python() is None
+    # Without the override: the terok on PATH, spelled as in its first line.
     monkeypatch.delenv("TEROK_PYTHON")
-    launcher = tmp_path / "terok"
-    launcher.write_text(f"#!{sys.executable} -E\nprint('x')\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    alias = bin_dir / "python3.99"
+    alias.symlink_to(sys.executable)
+    launcher = bin_dir / "terok"
+    launcher.write_text(f"#!{alias} -E\nprint('x')\n")
     launcher.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
-    assert find_terok_python() == Path(sys.executable)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    assert find_terok_python() == alias
+    # TEROK_PYTHON naming the same interpreter another way: the launcher's spelling wins.
+    monkeypatch.setenv("TEROK_PYTHON", sys.executable)
+    assert find_terok_python() == alias
+    # TEROK_PYTHON alone, terok not on PATH: the terok command next to it gives the spelling.
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    plain = bin_dir / "python"
+    plain.symlink_to(sys.executable)
+    monkeypatch.setenv("TEROK_PYTHON", str(plain))
+    assert find_terok_python() == alias
+    # No terok on PATH: the dashboard's own, once installed.
+    monkeypatch.delenv("TEROK_PYTHON")
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert find_terok_python() is None
+    assert "run `agentDashboard --setup`" in terok_problem()
+    managed = tmp_path / "managed" / "bin"
+    managed.mkdir(parents=True)
+    (managed / "python").symlink_to(sys.executable)
+    assert find_terok_python() == managed / "python"
+
+
+def test_terok_setup_errors_name_the_command(monkeypatch, tmp_path):
+    (tmp_path / "terok").write_text("#!/bin/sh\n")
+    monkeypatch.setenv("TEROK_PYTHON", str(tmp_path / "python"))
+    (tmp_path / "python").write_text("")
+    message = explain("SetupRequiredError: terok-shield/receipt: inputs changed. Run setup again.")
+    assert f"run `{tmp_path / 'terok'} setup` in a terminal" in message
+    assert explain("other error") == "other error"
 
 
 def test_acp_argv_puts_shared_bin_on_path():

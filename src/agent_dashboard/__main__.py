@@ -4,11 +4,55 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
+import subprocess
 import sys
 
 import uvicorn
 
 from agent_dashboard.config import DEFAULT_HOST, DEFAULT_PORT, PROJECT_ROOT, is_loopback_host
+from agent_dashboard.runtime.terok.cli import terok_problem, version_warning
+
+
+def setup() -> int:
+    """Reuse the user's terok (TEROK_PYTHON, PATH); without one, install the pinned terok into
+    the dashboard's own venv. Then run that terok's ``terok setup``, unless terok itself reports
+    its setup as current (a terok whose containers already run needs none)."""
+    from agent_dashboard.runtime.terok import install  # noqa: PLC0415
+    from agent_dashboard.runtime.terok.cli import (  # noqa: PLC0415
+        find_terok_python,
+        launcher_python,
+        setup_status,
+        terok_command,
+        version_warning,
+    )
+
+    reused = find_terok_python() if os.environ.get("TEROK_PYTHON") else launcher_python()
+    if os.environ.get("TEROK_PYTHON") and reused is None:
+        print(f"agentDashboard: TEROK_PYTHON={os.environ['TEROK_PYTHON']} does not exist.")
+        return 2
+    if reused is not None:
+        command = terok_command(reused)
+        print(f"reusing your terok: {command}")
+        warning = version_warning(reused)
+        if warning:
+            print(f"note: {warning}")
+    else:
+        command = str(install.install())
+    status = setup_status(reused or install.managed_python())
+    if status == "ready":
+        print("terok's setup is current; `terok setup` is not needed")
+        print("terok is ready; start the dashboard with: agentDashboard")
+        return 0
+    print(f"terok's setup is {status or 'not readable'}: running {command} setup")
+    done = subprocess.run([command, "setup"], check=False)
+    if done.returncode != 0:
+        print(
+            f"agentDashboard: `{command} setup` failed; run it again to see why.", file=sys.stderr
+        )
+        return done.returncode
+    print("terok is ready; start the dashboard with: agentDashboard")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,7 +63,29 @@ def main(argv: list[str] | None = None) -> int:
         "--dev", action="store_true", help="reload the backend on changes (run `npm run dev` too)"
     )
     parser.add_argument("--log-level", default="info")
+    parser.add_argument(
+        "--fake",
+        action="store_true",
+        help="run without terok: agents get scripted replies only (for trying things out)",
+    )
+    parser.add_argument(
+        "--setup",
+        action="store_true",
+        help="install the dashboard's own terok (pinned version) and run its `terok setup`",
+    )
     args = parser.parse_args(argv)
+    if args.setup:
+        return setup()
+    if args.fake:
+        os.environ["TEROK_PYTHON"] = ""
+    problem = terok_problem()
+    if problem:
+        print(f"agentDashboard: terok cannot be used: {problem}.", file=sys.stderr)
+        print("To try the dashboard without terok, start it with --fake.", file=sys.stderr)
+        return 2
+    warning = None if args.fake else version_warning()
+    if warning:
+        print(f"note: {warning}", file=sys.stderr)
     if not is_loopback_host(args.host):
         parser.error(f"refusing to bind to non-loopback address {args.host}")
     logging.basicConfig(level=args.log_level.upper(), format="%(levelname)s %(name)s: %(message)s")
