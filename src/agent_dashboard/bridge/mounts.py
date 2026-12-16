@@ -118,12 +118,11 @@ runpy.run_module("compute_mcp.mcp_server", run_name="__main__", alter_sys=True)
 
 # What the kit and the gateway are built from when ``AGENT_DASHBOARD_COMPUTEMCP_SRC`` is not set:
 # computeMCP is not on PyPI, so a pip requirement pinned to the tested commit. This is the branch
-# integration/environments-and-route-keys of timhanel00-bot/computeMCP: version 0.2.0 with the
-# open pull requests #30 (several environments per target) and #31, #32 and #33 (which SSH agent
-# keys are offered to route hosts and containers) of psychocoderHPC-bot/computeMCP on top. The
-# branch must be rebuilt and the ref must follow when one of them is amended, and the pin goes
-# back to psychocoderHPC-bot/computeMCP once all are merged.
-COMPUTEMCP_REF = "fdbe40619d6903681db7b607b82d7bd40360aa2c"
+# integration/main-and-container-limits of timhanel00-bot/computeMCP: main of
+# psychocoderHPC-bot/computeMCP (6616546, after PR #40) with the open pull request #41 (CPU and
+# memory limits of Docker containers) on top. The pin goes back to psychocoderHPC-bot/computeMCP
+# once #41 is merged.
+COMPUTEMCP_REF = "f96dd257abffe83adab9c4069efcc02fa3ef8cb9"
 DEFAULT_SOURCE = f"git+https://github.com/timhanel00-bot/computeMCP@{COMPUTEMCP_REF}"
 
 
