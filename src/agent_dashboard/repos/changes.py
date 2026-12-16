@@ -157,6 +157,7 @@ class RepoChanges:
                 reason=reason,
                 created_at=now_iso(),
             )
+            req.project_fork_of = forge.fork_of(project)
             if action == "open":
                 req.sha = forge.branch_sha(own, source)
             else:
@@ -198,9 +199,21 @@ class RepoChanges:
         if attention is None:
             return None
         title = req.title or (req.before.title if req.before else "")
-        branches = f" from {req.source} to {req.target}" if req.action == "open" else ""
+        fork = f" (a fork of {req.project_fork_of})" if req.project_fork_of else ""
+        if req.action == "open":
+            where = (
+                f" IN {req.project}{fork}: from {req.source_project}:{req.source} "
+                f"into {req.project}:{req.target}"
+            )
+        elif req.before:
+            where = (
+                f" IN {req.project}{fork} ({req.before.source} into "
+                f"{req.project}:{req.before.target})"
+            )
+        else:
+            where = f" IN {req.project}{fork}"
         summary = (
-            f"{agent.name} asks to {self.what(req)} in {req.project}{branches} as {req.account}: "
+            f"{agent.name} asks to {self.what(req)}{where}, as {req.account}: "
             f"{title[:200]}"
             + (f". Reason: {req.reason}" if req.reason else "")
             + f" [request {req.id}]"

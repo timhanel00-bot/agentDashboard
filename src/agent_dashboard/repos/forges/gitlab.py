@@ -177,6 +177,13 @@ class GitLab(Forge):
     def login(self) -> str:
         return self.http.get("user")[0]["username"]
 
+    def fork_of(self, project: str) -> str:
+        try:
+            data, _ = self.http.get(f"projects/{_q(project)}")
+        except Exception:  # noqa: BLE001 - only shown on the card
+            return ""
+        return ((data or {}).get("forked_from_project") or {}).get("path_with_namespace") or ""
+
     def branch_sha(self, project: str, branch: str) -> str:
         data, _ = self.http.get(f"projects/{_q(project)}/repository/branches/{_q(branch)}")
         return data["commit"]["id"]
