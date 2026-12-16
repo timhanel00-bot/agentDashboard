@@ -394,7 +394,7 @@ async def repos_pr_edit(call: Call, args: PrEditArgs) -> dict[str, Any]:
 
 @operation(
     "repos.pr_close",
-    "repos.pr",
+    "repos.close",
     "Ask the user to close a pull or merge request without merging it (superseded, abandoned).",
     PrArgs,
 )

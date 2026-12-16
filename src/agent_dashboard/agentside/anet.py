@@ -1113,7 +1113,7 @@ def build_parser() -> argparse.ArgumentParser:
         ("show", "repos.manage: read one, or list the open ones"),
         ("open", "repos.pr: open one from a published branch"),
         ("edit", "repos.pr: change title, text or target"),
-        ("close", "repos.pr: close it without merging"),
+        ("close", "repos.close: close it without merging"),
         ("comment", "repos.comment: post a comment"),
         ("approve", "repos.approve: approve it in the user's name"),
         ("automerge", "repos.automerge: merge once the checks pass"),

@@ -38,9 +38,9 @@ test('options are picked at creation and switched on from the attention item', a
   await page.getByRole('button', { name: /^RepoController / }).click();
   const dialog = page.getByRole('dialog');
   const repos = dialog.locator('summary', { hasText: 'Repositories' });
-  await expect(repos).toContainText('1 of 7 on');
+  await expect(repos).toContainText('1 of 8 on');
   await dialog.getByRole('checkbox', { name: /repos\.comment/ }).check();
-  await expect(repos).toContainText('2 of 7 on');
+  await expect(repos).toContainText('2 of 8 on');
   await repos.scrollIntoViewIfNeeded();
   if (shot('create')) await page.screenshot({ path: shot('create') });
   await dialog.getByRole('button', { name: 'Create' }).click();

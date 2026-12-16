@@ -62,6 +62,7 @@ CAPABILITIES: dict[str, str] = {
     ),
     "repos.publish": "Push branches to the forge; the user approves each push.",
     "repos.pr": "Open pull or merge requests and edit their title, text and target.",
+    "repos.close": "Close pull or merge requests without merging them.",
     "repos.comment": "Comment on pull or merge requests.",
     "repos.approve": "Approve pull or merge requests in the user's name.",
     "repos.automerge": (
@@ -82,6 +83,7 @@ CAPABILITIES: dict[str, str] = {
 OPTION_OF: dict[str, str] = {
     "repos.publish": "repos.manage",
     "repos.pr": "repos.manage",
+    "repos.close": "repos.manage",
     "repos.comment": "repos.manage",
     "repos.approve": "repos.manage",
     "repos.automerge": "repos.manage",
