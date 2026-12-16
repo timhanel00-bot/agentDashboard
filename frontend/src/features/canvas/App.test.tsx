@@ -37,7 +37,10 @@ const worker = {
   runtime_ref: null,
   agent_cli: 'claude',
   model: null,
+  thinking: null,
   effort: null,
+  model_inherited: false,
+  thinking_inherited: false,
   unrestricted: false,
   options: {
     wake_interval_s: 0,

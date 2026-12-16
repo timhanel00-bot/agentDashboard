@@ -10,8 +10,6 @@ export interface PresetDraft {
   /** The fields shared with the create dialog. */
   agent: AgentDraft;
   description: string;
-  /** Name no CLI, model or effort: new agents get the project's. */
-  projectModel: boolean;
   icon: string;
   colour: string;
   wake_interval_s: number;
@@ -31,7 +29,6 @@ export function presetDraft(preset: PresetInfo | null): PresetDraft {
   return {
     agent,
     description: preset?.description ?? '',
-    projectModel: preset?.default_cli ?? true,
     icon: preset?.icon ?? 'bot',
     colour: preset?.colour ?? 'slate',
     wake_interval_s: preset?.wake_interval_s ?? 0,
@@ -51,7 +48,10 @@ export function withDescription(instructions: string, description: string): stri
 
 /** The request that saves the draft; what the dialog does not show stays as in `preset`. */
 export function presetBody({ agent, ...draft }: PresetDraft, preset: PresetInfo | null): Schemas['PresetWrite'] {
-  const claudeApi = !draft.projectModel && agent.agent_cli === CLAUDE_API;
+  // Provider and model, and thinking level, inherit unless named (`model_inherited` false).
+  const ownModel = agent.model_inherited === false;
+  const ownThinking = agent.thinking_inherited === false;
+  const claudeApi = ownModel && agent.agent_cli === CLAUDE_API;
   return {
     ...(preset && { order: preset.order }),
     icon: draft.icon,
@@ -71,7 +71,8 @@ export function presetBody({ agent, ...draft }: PresetDraft, preset: PresetInfo 
     bundles: agent.bundles ?? [],
     coordinator: agent.options?.coordinator ?? false,
     manager: agent.options?.manager ?? false,
-    ...(!draft.projectModel && { agent_cli: agent.agent_cli, model: agent.model, effort: agent.effort }),
+    ...(ownModel && { agent_cli: agent.agent_cli, model: agent.model }),
+    ...(ownThinking && { thinking: agent.thinking ?? null }),
     ...(draft.logo !== undefined && { logo: draft.logo && draft.logo.slice(draft.logo.indexOf(',') + 1) }),
   };
 }

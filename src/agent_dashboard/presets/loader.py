@@ -26,6 +26,7 @@ from pydantic import (
 from agent_dashboard.capabilities.registry import CAPABILITIES
 from agent_dashboard.domain.base import DomainModel
 from agent_dashboard.domain.graph import RankName
+from agent_dashboard.domain.thinking import Thinking, level_of
 from agent_dashboard.presets.logo import logo_file
 from agent_dashboard.resources import resource
 
@@ -52,8 +53,9 @@ class PresetFile(BaseModel):
     runtime_options: dict[str, Any] = Field(default_factory=dict)
     agent_cli: str = "claude"
     model: str | None = None
-    # Effort stage of the model (PLAN.md 11.11); null is the CLI default.
-    effort: str | None = None
+    # Thinking level, the same for every vendor (``domain.thinking``); null: the CLI default.
+    # ``effort`` in older files is read as it.
+    thinking: Thinking | None = None
     capabilities: list[str] = Field(default_factory=list)
     skills: list[str] = Field(default_factory=list)
     # File bundles (PLAN.md 11.7) each agent made from the preset gets at task level.
@@ -75,6 +77,11 @@ class PresetFile(BaseModel):
         if isinstance(data, dict) and "super_mode" in data:
             data = dict(data)
             data.setdefault("coordinator", bool(data.pop("super_mode")))
+        if isinstance(data, dict) and "effort" in data:
+            data = dict(data)
+            effort = data.pop("effort")
+            if level_of(effort):
+                data.setdefault("thinking", level_of(effort))
         return data
 
     @field_validator("capabilities")
@@ -98,12 +105,14 @@ class Preset(DomainModel):
     runtime_options: dict[str, Any]
     agent_cli: str
     model: str | None
-    effort: str | None = None
+    thinking: Thinking | None = None
     capabilities: list[str]
     skills: list[str]
     bundles: list[str]
-    # preset.yml names no CLI, model or effort: new agents get the project's defaults.
+    # preset.yml names no CLI or model: new agents inherit them (groups, project, dashboard).
     default_cli: bool = False
+    # preset.yml names no thinking level: new agents inherit it.
+    default_thinking: bool = False
     wake_interval_s: int
     wake_prompt: str
     wake_for_bridges: bool = False
@@ -165,7 +174,8 @@ def load_preset(directory: Path, source: Literal["builtin", "user"]) -> Preset:
         logo=logo_url(directory),
         role_capabilities=role_capabilities,
         role_skills=role_skills,
-        default_cli=not data.model_fields_set & {"agent_cli", "model", "effort"},
+        default_cli=not data.model_fields_set & {"agent_cli", "model"},
+        default_thinking="thinking" not in data.model_fields_set,
         **data.model_dump(),
     )
 

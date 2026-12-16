@@ -62,8 +62,8 @@ CAPABILITIES: dict[str, str] = {
         "level and below. Writes nothing on the forge."
     ),
     "repos.configure": (
-        "Add, edit and remove the project's repo entries in Repos: URL, branches, where pull "
-        "requests go, the forge account."
+        "Dashboard internal: add, edit and remove the project's entries in the Repos view (URL, "
+        "branches, where pull requests go, the forge account); nothing changes on the forge."
     ),
     "repos.publish": "Push branches to the forge; the user approves each push.",
     "repos.create": (

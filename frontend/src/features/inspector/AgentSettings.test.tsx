@@ -20,7 +20,10 @@ const agent = (id: string, parent: string | null, options: Partial<AgentNode['op
     runtime_ref: null,
     agent_cli: 'claude',
     model: null,
+    thinking: null,
     effort: null,
+    model_inherited: false,
+    thinking_inherited: false,
     unrestricted: false,
     options: {
       wake_interval_s: 0,
@@ -40,7 +43,7 @@ const agent = (id: string, parent: string | null, options: Partial<AgentNode['op
     error: null,
   }) as AgentNode;
 
-const group = { id: 'g1', kind: 'group', name: 'Build', project: 'p1', parent: null, position: { x: 0, y: 0 }, skills: [] } as GraphNode;
+const group = { id: 'g1', kind: 'group', name: 'Build', project: 'p1', parent: null, position: { x: 0, y: 0 }, skills: [], agent_cli: null, model: null, thinking: null } as GraphNode;
 
 function setup(node: AgentNode, others: GraphNode[]) {
   const nodes = Object.fromEntries([node, ...others].map((n) => [n.id, n]));

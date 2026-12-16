@@ -1134,6 +1134,7 @@ class TerokRuntime(AgentRuntime):
             # Set as ACP session config options (PLAN.md 11.11).
             model=agent.model,
             effort=agent.effort,
+            thinking=agent.thinking,
             permission_mode="bypassPermissions"
             if provider == "claude" and agent.unrestricted
             else None,

@@ -48,6 +48,7 @@ from agent_dashboard.events import now_iso
 from agent_dashboard.files.policy import PathPolicy
 from agent_dashboard.graph.core import GraphError, NotFound
 from agent_dashboard.services import Services
+from agent_dashboard.settings import inherit
 from agent_dashboard.skills.store import NAME_RE, read_tree
 from agent_dashboard.store import dumps, new_id
 from agent_dashboard.store.backup import backup_tables
@@ -502,6 +503,7 @@ class BackupService:
         services = self.services
         bus, projects = services.bus, services.projects
         services.get("presets").settle(project_id)  # agents of an older backup
+        inherit.settle(services)  # agents stored before model inheritance
         # Channels from other projects to agents that are gone now.
         services.graph.mutate(lambda state: state.cleanup())
         part = services.graph.load().view(project_id)

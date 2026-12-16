@@ -20,6 +20,7 @@ import acp
 from acp import schema
 
 from agent_dashboard.domain.sessions import SessionEvent
+from agent_dashboard.modelcatalog import thinking
 from agent_dashboard.runtime.base import AgentSession, ModelReport, RuntimeFailure
 from agent_dashboard.runtime.terok import model_config
 from agent_dashboard.runtime.terok.acp_events import (
@@ -104,6 +105,7 @@ class TerokSession(AgentSession):
         observers: list[Any] | None = None,
         model: str | None = None,
         effort: str | None = None,
+        thinking: str | None = None,
         permission_mode: str | None = None,
         meta: dict[str, Any] | None = None,
     ) -> None:
@@ -112,6 +114,9 @@ class TerokSession(AgentSession):
         # options as last reported (PLAN.md 11.11, ``model_config``).
         self.model = model
         self.effort = effort
+        # The agent's thinking level: at start the stage is chosen from the stages the model
+        # reports, also for a model the catalogue does not know yet.
+        self.thinking = thinking
         self.permission_mode = permission_mode
         self.config_options: list[Any] = []
         # Ask for ACP subagent mode (PLAN.md 11.4.1); the legacy mapping stays on as fallback.
@@ -248,12 +253,33 @@ class TerokSession(AgentSession):
                 await asyncio.wait_for(
                     self.conn.set_session_mode(self.session_id, self.permission_mode), timeout=30
                 )
+        if self.thinking and await self._fit_thinking(initial):
+            return
         if initial is None and (self.model or self.effort):
             await self._apply_choice(self.model, self.effort, live=False)
             return
         effort = model_config.effort_option(self.config_options)
         if self.effort and (effort is None or effort.current_value != self.effort):
             self._note(f"effort {self.effort!r} is not offered for this model; not set")
+
+    async def _fit_thinking(self, initial: list[Any] | None) -> bool:
+        """Set the stage of the running model that fits the thinking level; True when done."""
+        if initial is None and self.model:
+            option = model_config.model_option(self.config_options)
+            if option is not None and option.current_value != self.model:
+                await self._apply_choice(self.model, None, live=False)
+        option = model_config.effort_option(self.config_options)
+        if option is None:
+            self.effort = None  # this model has no stages: the CLI decides
+            return True
+        offered = [value for value, _ in model_config.values(option)]
+        wanted = thinking.pick(offered, self.thinking) if self.thinking else None
+        if wanted is None:
+            return False
+        self.effort = wanted
+        if option.current_value != wanted:
+            await self._set_option(option.id, wanted)
+        return True
 
     async def _apply_choice(self, model: str | None, effort: str | None, live: bool) -> bool:
         """Set model, then effort, with ``session/set_config_option``. A None value is left

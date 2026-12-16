@@ -12,6 +12,7 @@ from agent_dashboard.presets import writer
 from agent_dashboard.presets.loader import Preset, PresetLibrary
 from agent_dashboard.presets.logo import BadLogo, LogoKind, logo_file, logo_kind, read_logo
 from agent_dashboard.presets.writer import PresetWrite
+from agent_dashboard.settings import inherit
 from agent_dashboard.store import new_id
 
 if TYPE_CHECKING:
@@ -157,10 +158,18 @@ class PresetService:
         project = self.services.projects.resolve(project or None)
         runtime_name = runtime or preset.runtime or self.services.projects.runtime_for(project)
         self.services.runtimes.get(runtime_name)  # unknown runtime -> 400
-        cli = (
-            self.services.settings.agent_defaults(project, runtime_name)
-            if preset.default_cli
-            else preset.model_dump(include={"agent_cli", "model", "effort"})
+        settings = self.services.settings.for_project(project)
+        want = inherit.inherited(state, parent, runtime_name, settings)
+        cli = {
+            **(
+                {k: want[k] for k in inherit.MODEL}
+                if preset.default_cli
+                else preset.model_dump(include=set(inherit.MODEL))
+            ),
+            "thinking": want["thinking"] if preset.default_thinking else preset.thinking,
+        }
+        cli["effort"] = inherit.effort_of(
+            inherit.catalogue(self.services), cli["agent_cli"], cli["model"], cli["thinking"]
         )
         return AgentNode(
             id=new_id(),
@@ -173,7 +182,9 @@ class PresetService:
             runtime=runtime_name,
             runtime_options={**preset.runtime_options, **(runtime_options or {})},
             **cli,
-            unrestricted=self.services.settings.for_project(project).unrestricted,
+            model_inherited=preset.default_cli,
+            thinking_inherited=preset.default_thinking,
+            unrestricted=settings.unrestricted,
             options=AgentOptions(
                 wake_interval_s=preset.wake_interval_s,
                 wake_prompt=preset.wake_prompt,

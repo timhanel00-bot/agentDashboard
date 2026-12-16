@@ -3433,6 +3433,8 @@ export interface components {
             kind: "agent";
             /** Model */
             model?: string | null;
+            /** Model Inherited */
+            model_inherited?: boolean | null;
             /** Name */
             name: string;
             options?: components["schemas"]["AgentOptions-Input"];
@@ -3456,6 +3458,10 @@ export interface components {
             };
             /** Skills */
             skills?: string[];
+            /** Thinking */
+            thinking?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Thinking Inherited */
+            thinking_inherited?: boolean | null;
             /**
              * Unrestricted
              * @default false
@@ -3533,6 +3539,8 @@ export interface components {
             kind: "agent";
             /** Model */
             model: string | null;
+            /** Model Inherited */
+            model_inherited: boolean | null;
             /** Name */
             name: string;
             options: components["schemas"]["AgentOptions-Output"];
@@ -3579,6 +3587,10 @@ export interface components {
              * @enum {string}
              */
             state: "created" | "starting" | "idle" | "working" | "waiting" | "blocked" | "stopped" | "error";
+            /** Thinking */
+            thinking: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Thinking Inherited */
+            thinking_inherited: boolean | null;
             /**
              * Unrestricted
              * @default false
@@ -5594,11 +5606,15 @@ export interface components {
         };
         /** GroupCreate */
         GroupCreate: {
+            /** Agent Cli */
+            agent_cli?: string | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
             kind: "group";
+            /** Model */
+            model?: string | null;
             /** Name */
             name: string;
             /** Parent */
@@ -5608,9 +5624,13 @@ export interface components {
             project?: string | null;
             /** Skills */
             skills?: string[];
+            /** Thinking */
+            thinking?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
         };
         /** GroupNode */
         GroupNode: {
+            /** Agent Cli */
+            agent_cli: string | null;
             /** Id */
             id: string;
             /**
@@ -5618,6 +5638,8 @@ export interface components {
              * @enum {string}
              */
             kind: "group";
+            /** Model */
+            model: string | null;
             /** Name */
             name: string;
             /** Parent */
@@ -5630,6 +5652,8 @@ export interface components {
             project: string;
             /** Skills */
             skills: string[];
+            /** Thinking */
+            thinking: ("low" | "medium" | "high" | "xhigh" | "max") | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -6029,6 +6053,8 @@ export interface components {
             effort?: string | null;
             /** Model */
             model?: string | null;
+            /** Model Inherited */
+            model_inherited?: boolean | null;
             /** Name */
             name?: string | null;
             options?: components["schemas"]["AgentOptions-Input"] | null;
@@ -6045,6 +6071,10 @@ export interface components {
             } | null;
             /** Skills */
             skills?: string[] | null;
+            /** Thinking */
+            thinking?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
+            /** Thinking Inherited */
+            thinking_inherited?: boolean | null;
             /** Unrestricted */
             unrestricted?: boolean | null;
         };
@@ -6258,10 +6288,13 @@ export interface components {
              * @default false
              */
             default_cli: boolean;
+            /**
+             * Default Thinking
+             * @default false
+             */
+            default_thinking: boolean;
             /** Description */
             description: string;
-            /** Effort */
-            effort: string | null;
             /** Icon */
             icon: string;
             /** Id */
@@ -6301,6 +6334,8 @@ export interface components {
             source: "builtin" | "user";
             /** Spawns */
             spawns: string[] | null;
+            /** Thinking */
+            thinking: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /**
              * Wake For Bridges
              * @default false
@@ -6318,8 +6353,8 @@ export interface components {
         };
         /**
          * PresetWrite
-         * @description A user preset as the dashboard saves it. Leave out ``agent_cli``, ``model`` and
-         *     ``effort`` to give new agents the project's.
+         * @description A user preset as the dashboard saves it. Leave out ``agent_cli`` and ``model``, or
+         *     ``thinking``, for new agents to inherit them (groups, project, dashboard).
          */
         PresetWrite: {
             /**
@@ -6346,8 +6381,6 @@ export interface components {
              * @default
              */
             description?: string;
-            /** Effort */
-            effort?: string | null;
             /**
              * Icon
              * @default bot
@@ -6386,6 +6419,8 @@ export interface components {
             skills?: string[];
             /** Spawns */
             spawns?: string[] | null;
+            /** Thinking */
+            thinking?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /**
              * Wake For Bridges
              * @default false
@@ -7046,8 +7081,6 @@ export interface components {
              * @default 200000
              */
             autocompact_tokens?: number;
-            /** Effort */
-            effort?: string | null;
             /**
              * Guidance
              * @default
@@ -7055,6 +7088,8 @@ export interface components {
             guidance?: string;
             /** Model */
             model?: string | null;
+            /** Thinking */
+            thinking?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /**
              * Unrestricted
              * @default false
@@ -7073,8 +7108,6 @@ export interface components {
              * @default 200000
              */
             autocompact_tokens: number;
-            /** Effort */
-            effort: string | null;
             /**
              * Guidance
              * @default
@@ -7082,6 +7115,8 @@ export interface components {
             guidance: string;
             /** Model */
             model: string | null;
+            /** Thinking */
+            thinking: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /**
              * Unrestricted
              * @default false
@@ -7090,35 +7125,35 @@ export interface components {
         };
         /**
          * SettingsOverrides
-         * @description A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:
-         *     they count only when the project sets its own ``agent_cli``.
+         * @description A project's own values; null inherits. ``model`` belongs to ``agent_cli``: it counts
+         *     only when the project sets its own ``agent_cli``. ``thinking`` counts on its own.
          */
         "SettingsOverrides-Input": {
             /** Agent Cli */
             agent_cli?: string | null;
             /** Autocompact Tokens */
             autocompact_tokens?: number | null;
-            /** Effort */
-            effort?: string | null;
             /** Model */
             model?: string | null;
+            /** Thinking */
+            thinking?: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** Unrestricted */
             unrestricted?: boolean | null;
         };
         /**
          * SettingsOverrides
-         * @description A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:
-         *     they count only when the project sets its own ``agent_cli``.
+         * @description A project's own values; null inherits. ``model`` belongs to ``agent_cli``: it counts
+         *     only when the project sets its own ``agent_cli``. ``thinking`` counts on its own.
          */
         "SettingsOverrides-Output": {
             /** Agent Cli */
             agent_cli: string | null;
             /** Autocompact Tokens */
             autocompact_tokens: number | null;
-            /** Effort */
-            effort: string | null;
             /** Model */
             model: string | null;
+            /** Thinking */
+            thinking: ("low" | "medium" | "high" | "xhigh" | "max") | null;
             /** Unrestricted */
             unrestricted: boolean | null;
         };

@@ -50,9 +50,10 @@ export function GeneralSettings() {
               onChange={(unrestricted) => void save({ unrestricted })}
             />
             <ModelPicker
-              value={{ agent_cli: settings.agent_cli, model: settings.model, effort: settings.effort }}
-              onChange={(choice) => void save(choice)}
-              hint="For new agents; presets that name a model keep it."
+              value={{ agent_cli: settings.agent_cli, model: settings.model, thinking: settings.thinking ?? null }}
+              cliDefault
+              onChange={({ effort: _own, ...choice }) => void save(choice)}
+              hint="Every agent that inherits them runs these, unless its project or group sets its own; at its next start."
             />
             <GuidanceField
               label="Guidance for every agent"
