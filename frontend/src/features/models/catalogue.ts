@@ -14,7 +14,7 @@ export type EffortStage = Schemas['EffortStage'];
 
 /** Vendors offered even when the catalogue cannot be loaded. */
 export const CLAUDE_API = 'claude-api';
-export const KNOWN_VENDORS = ['claude', CLAUDE_API, 'codex', 'opencode'];
+export const KNOWN_VENDORS = ['claude', CLAUDE_API, 'codex', 'opencode', 'blablador', 'kisski', 'openrouter', 'opper'];
 
 let pending: Promise<ModelCatalogue> | null = null;
 const listeners = new Set<(catalogue: ModelCatalogue) => void>();

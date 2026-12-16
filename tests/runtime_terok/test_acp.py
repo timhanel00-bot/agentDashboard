@@ -302,6 +302,15 @@ async def test_spawn_failure_is_runtime_failure():
         await TerokSession(["/nonexistent/terok-claude-acp"]).start(None)
 
 
+async def test_a_wrapper_that_stops_at_once_says_why(tmp_path):
+    log = tmp_path / "agent.acp.log"
+    log.write_text("an older start\n")
+    script = "echo 'Missing BLABLADOR_API_KEY. Set it in the environment' >&2; exit 1"
+    with pytest.raises(RuntimeFailure, match="It said: Missing BLABLADOR_API_KEY") as caught:
+        await TerokSession(["sh", "-c", script], stderr_log=log).start(None)
+    assert "older start" not in str(caught.value)
+
+
 async def test_abandoned_turn_is_cancelled_at_the_agent(fake_terok):
     """Finding 12: when a caller gives up on a turn (the compaction timeout cancels
     ``prompt``), the ACP request must be cancelled at the agent and have ended before the

@@ -145,6 +145,7 @@ class TerokSession(AgentSession):
 
     async def start(self, resume: str | None) -> TerokSession:
         """Spawn the wrapper, initialize, then resume ``resume`` or open a new session."""
+        offset = _size(self.stderr_log)
         try:
             # The wrapper's stderr goes to a log file: an unread pipe would stall the agent.
             stderr: Any = subprocess.DEVNULL
@@ -196,7 +197,11 @@ class TerokSession(AgentSession):
             await self._stack.aclose()
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            raise RuntimeFailure(f"ACP session failed to start: {_describe(exc)}") from exc
+            said = _said_since(self.stderr_log, offset)
+            raise RuntimeFailure(
+                f"ACP session failed to start: {_describe(exc)}"
+                + (f". It said: {said}" if said else "")
+            ) from exc
         return self
 
     async def _new_session(self) -> None:
@@ -609,3 +614,24 @@ def _describe(exc: BaseException) -> str:
 
 
 __all__ = ["TerokSession", "block_text"]
+
+
+def _size(path: Path | None) -> int:
+    try:
+        return path.stat().st_size if path is not None else 0
+    except OSError:
+        return 0
+
+
+def _said_since(path: Path | None, offset: int, lines: int = 3, limit: int = 600) -> str:
+    """The last lines the wrapper wrote to stderr during this start (why it stopped)."""
+    if path is None:
+        return ""
+    try:
+        with path.open("rb") as f:
+            f.seek(offset)
+            text = f.read(64 * 1024).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    said = [line.strip() for line in text.splitlines() if line.strip()][-lines:]
+    return " / ".join(said)[-limit:]
