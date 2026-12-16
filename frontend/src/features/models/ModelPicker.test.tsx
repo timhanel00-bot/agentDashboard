@@ -26,34 +26,61 @@ const catalogue: ModelCatalogue = {
   ],
 };
 
-function Harness() {
-  const [value, setValue] = useState<ModelChoice>({ agent_cli: 'claude', model: 'opus', effort: 'max' });
-  return <ModelPicker value={value} onChange={(c) => setValue((v) => ({ ...v, ...c }))} catalogue={catalogue} />;
+function Harness({ ownStages = false, inherit = false }: { ownStages?: boolean; inherit?: boolean }) {
+  const [value, setValue] = useState<ModelChoice>({ agent_cli: 'claude', model: 'opus', thinking: 'xhigh' });
+  const [inherited, setInherited] = useState(inherit);
+  return (
+    <ModelPicker
+      value={value}
+      onChange={(c) => {
+        setInherited(false);
+        setValue((v) => ({ ...v, ...c }));
+      }}
+      catalogue={catalogue}
+      ownStages={ownStages}
+      modelInherit={inherit ? { inherited, label: 'Codex · GPT-X (project)', onInherit: () => setInherited(true) } : undefined}
+    />
+  );
 }
 
 const options = (label: string) =>
   [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((o) => o.textContent);
+const hint = () => screen.getByLabelText('Thinking level').closest('.ad-field')?.textContent ?? '';
 
 describe('model picker', () => {
-  it('lists the vendor models and lets the effort stages follow the model', () => {
+  it('keeps the thinking level across vendors and names the stage each model gets', () => {
     render(<Harness />);
     expect(options('Model')).toEqual(['CLI default', 'Opus', 'Tiny', 'Other…']);
-    expect(options('Effort')).toEqual(['CLI default', 'LOW', 'MAX']);
+    expect(options('Thinking level')).toEqual(['CLI default', 'Low', 'Medium', 'High', 'Extra high', 'Max']);
+    expect(hint()).toContain('Claude Code gets “max”'); // Opus offers low and max: xhigh is nearer max
 
-    // A model without stages hides Effort.
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'tiny' } });
-    expect(screen.queryByLabelText('Effort')).toBeNull();
+    expect(hint()).toContain('offers no thinking stages for this model');
 
-    // Another vendor: its models, model and effort back to the CLI default.
+    // Another vendor: the model goes back to the CLI default, the level stays.
     fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'codex' } });
-    expect(options('Model')).toEqual(['CLI default', 'GPT-X', 'Other…']);
     expect((screen.getByLabelText('Model') as HTMLSelectElement).value).toBe('');
-    expect(screen.queryByLabelText('Effort')).toBeNull(); // codex names no default stages
-
+    expect((screen.getByLabelText('Thinking level') as HTMLSelectElement).value).toBe('xhigh');
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'gpt-x' } });
-    expect(options('Effort')).toEqual(['CLI default', 'MINIMAL', 'ULTRA']);
+    expect(hint()).toContain('Codex gets “ultra”');
 
     fireEvent.change(screen.getByLabelText('Model'), { target: { value: '__other__' } });
     expect(screen.getByLabelText('Model id')).toBeTruthy();
+  });
+
+  it('offers an agent the model\'s own stages outside the scale', () => {
+    render(<Harness ownStages />);
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'codex' } });
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'gpt-x' } });
+    expect(options('Thinking level')).toContain('ULTRA (Codex only)');
+    expect(options('Thinking level')).toContain('MINIMAL (Codex only)');
+  });
+
+  it('shows the inherited provider and hides the model while it is inherited', () => {
+    render(<Harness inherit />);
+    expect(options('Provider')[0]).toBe('Inherited: Codex · GPT-X (project)');
+    expect(screen.queryByLabelText('Model')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'claude' } });
+    expect(screen.getByLabelText('Model')).toBeTruthy();
   });
 });

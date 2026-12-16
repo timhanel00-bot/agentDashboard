@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import ConfigDict, Field, model_validator
 
 from agent_dashboard.domain.base import DomainModel
+from agent_dashboard.domain.thinking import Thinking
 
 NodeKind = Literal["agent", "group"]
 AgentState = Literal[
@@ -94,9 +95,20 @@ class AgentNode(DomainModel):
     runtime_options: dict[str, Any] = Field(default_factory=dict)
     runtime_ref: str | None = None
     agent_cli: str = "claude"
-    # Model and effort stage the CLI runs with (PLAN.md 11.11); null is the CLI's default.
+    # Model the CLI runs with (PLAN.md 11.11); null is the CLI's default.
     model: str | None = None
+    # Thinking level, the same scale for every vendor (``modelcatalog.thinking``); it stays when
+    # the provider or model changes. Null: the CLI's default.
+    thinking: Thinking | None = None
+    # The effort stage of ``agent_cli`` and ``model`` that ``thinking`` comes to, what the CLI
+    # is sent; the dashboard derives it. Null: the CLI's default.
     effort: str | None = None
+    # True: ``agent_cli`` and ``model`` follow the nearest enclosing group that sets them, else
+    # the project's, else the dashboard's (``settings.inherit``), ``thinking_inherited`` the
+    # same for ``thinking``; rewritten when one of those changes. Null: stored before, settled
+    # at startup.
+    model_inherited: bool | None = None
+    thinking_inherited: bool | None = None
     unrestricted: bool = False
     options: AgentOptions = Field(default_factory=AgentOptions)
     capabilities: list[str] = Field(default_factory=list)
@@ -119,6 +131,11 @@ class GroupNode(DomainModel):
     parent: str | None = None
     position: Position = Field(default_factory=Position)
     skills: list[str] = Field(default_factory=list)
+    # Provider and model, and thinking level, for the inheriting agents inside; null: the
+    # enclosing group's, else the project's. ``model`` counts only with ``agent_cli``.
+    agent_cli: str | None = None
+    model: str | None = None
+    thinking: Thinking | None = None
 
 
 Node = Annotated[AgentNode | GroupNode, Field(discriminator="kind")]

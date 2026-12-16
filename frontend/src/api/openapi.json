@@ -185,6 +185,17 @@
             ],
             "title": "Model"
           },
+          "model_inherited": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Inherited"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -255,6 +266,35 @@
             },
             "title": "Skills",
             "type": "array"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "thinking_inherited": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking Inherited"
           },
           "unrestricted": {
             "default": false,
@@ -435,6 +475,17 @@
             ],
             "title": "Model"
           },
+          "model_inherited": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Inherited"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -547,6 +598,35 @@
             "title": "State",
             "type": "string"
           },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "thinking_inherited": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking Inherited"
+          },
           "unrestricted": {
             "default": false,
             "title": "Unrestricted",
@@ -568,7 +648,10 @@
           "runtime_ref",
           "agent_cli",
           "model",
+          "thinking",
           "effort",
+          "model_inherited",
+          "thinking_inherited",
           "unrestricted",
           "options",
           "capabilities",
@@ -5393,11 +5476,33 @@
       },
       "GroupCreate": {
         "properties": {
+          "agent_cli": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Cli"
+          },
           "kind": {
             "const": "group",
             "default": "group",
             "title": "Kind",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "name": {
             "title": "Name",
@@ -5434,6 +5539,24 @@
             },
             "title": "Skills",
             "type": "array"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           }
         },
         "required": [
@@ -5444,6 +5567,17 @@
       },
       "GroupNode": {
         "properties": {
+          "agent_cli": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Cli"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -5453,6 +5587,17 @@
             "default": "group",
             "title": "Kind",
             "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
           },
           "name": {
             "title": "Name",
@@ -5483,6 +5628,24 @@
             },
             "title": "Skills",
             "type": "array"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           }
         },
         "required": [
@@ -5492,7 +5655,10 @@
           "project",
           "parent",
           "position",
-          "skills"
+          "skills",
+          "agent_cli",
+          "model",
+          "thinking"
         ],
         "title": "GroupNode",
         "type": "object"
@@ -6664,6 +6830,17 @@
             ],
             "title": "Model"
           },
+          "model_inherited": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Inherited"
+          },
           "name": {
             "anyOf": [
               {
@@ -6753,6 +6930,35 @@
               }
             ],
             "title": "Skills"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
+          "thinking_inherited": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking Inherited"
           },
           "unrestricted": {
             "anyOf": [
@@ -7188,20 +7394,14 @@
             "title": "Default Cli",
             "type": "boolean"
           },
+          "default_thinking": {
+            "default": false,
+            "title": "Default Thinking",
+            "type": "boolean"
+          },
           "description": {
             "title": "Description",
             "type": "string"
-          },
-          "effort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effort"
           },
           "icon": {
             "title": "Icon",
@@ -7328,6 +7528,24 @@
             ],
             "title": "Spawns"
           },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
           "wake_for_bridges": {
             "default": false,
             "title": "Wake For Bridges",
@@ -7352,11 +7570,12 @@
           "runtime_options",
           "agent_cli",
           "model",
-          "effort",
+          "thinking",
           "capabilities",
           "skills",
           "bundles",
           "default_cli",
+          "default_thinking",
           "wake_interval_s",
           "wake_prompt",
           "wake_for_bridges",
@@ -7394,7 +7613,7 @@
       },
       "PresetWrite": {
         "additionalProperties": false,
-        "description": "A user preset as the dashboard saves it. Leave out ``agent_cli``, ``model`` and\n``effort`` to give new agents the project's.",
+        "description": "A user preset as the dashboard saves it. Leave out ``agent_cli`` and ``model``, or\n``thinking``, for new agents to inherit them (groups, project, dashboard).",
         "properties": {
           "agent_cli": {
             "default": "claude",
@@ -7429,17 +7648,6 @@
             "default": "",
             "title": "Description",
             "type": "string"
-          },
-          "effort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effort"
           },
           "icon": {
             "default": "bot",
@@ -7542,6 +7750,24 @@
               }
             ],
             "title": "Spawns"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           },
           "wake_for_bridges": {
             "default": false,
@@ -9191,17 +9417,6 @@
             "title": "Autocompact Tokens",
             "type": "integer"
           },
-          "effort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effort"
-          },
           "guidance": {
             "default": "",
             "maxLength": 20000,
@@ -9218,6 +9433,24 @@
               }
             ],
             "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           },
           "unrestricted": {
             "default": false,
@@ -9243,17 +9476,6 @@
             "title": "Autocompact Tokens",
             "type": "integer"
           },
-          "effort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effort"
-          },
           "guidance": {
             "default": "",
             "maxLength": 20000,
@@ -9271,6 +9493,24 @@
             ],
             "title": "Model"
           },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
+          },
           "unrestricted": {
             "default": false,
             "title": "Unrestricted",
@@ -9282,14 +9522,14 @@
           "unrestricted",
           "agent_cli",
           "model",
-          "effort",
+          "thinking",
           "guidance"
         ],
         "title": "Settings",
         "type": "object"
       },
       "SettingsOverrides-Input": {
-        "description": "A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:\nthey count only when the project sets its own ``agent_cli``.",
+        "description": "A project's own values; null inherits. ``model`` belongs to ``agent_cli``: it counts\nonly when the project sets its own ``agent_cli``. ``thinking`` counts on its own.",
         "properties": {
           "agent_cli": {
             "anyOf": [
@@ -9316,17 +9556,6 @@
             ],
             "title": "Autocompact Tokens"
           },
-          "effort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effort"
-          },
           "model": {
             "anyOf": [
               {
@@ -9337,6 +9566,24 @@
               }
             ],
             "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           },
           "unrestricted": {
             "anyOf": [
@@ -9354,7 +9601,7 @@
         "type": "object"
       },
       "SettingsOverrides-Output": {
-        "description": "A project's own values; null inherits. ``model`` and ``effort`` belong to ``agent_cli``:\nthey count only when the project sets its own ``agent_cli``.",
+        "description": "A project's own values; null inherits. ``model`` belongs to ``agent_cli``: it counts\nonly when the project sets its own ``agent_cli``. ``thinking`` counts on its own.",
         "properties": {
           "agent_cli": {
             "anyOf": [
@@ -9381,17 +9628,6 @@
             ],
             "title": "Autocompact Tokens"
           },
-          "effort": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Effort"
-          },
           "model": {
             "anyOf": [
               {
@@ -9402,6 +9638,24 @@
               }
             ],
             "title": "Model"
+          },
+          "thinking": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thinking"
           },
           "unrestricted": {
             "anyOf": [
@@ -9420,7 +9674,7 @@
           "unrestricted",
           "agent_cli",
           "model",
-          "effort"
+          "thinking"
         ],
         "title": "SettingsOverrides",
         "type": "object"

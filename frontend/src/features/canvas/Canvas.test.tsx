@@ -26,7 +26,10 @@ const base = {
   runtime_ref: null,
   agent_cli: 'claude',
   model: null,
+  thinking: null,
   effort: null,
+  model_inherited: false,
+  thinking_inherited: false,
   unrestricted: false,
   options: {
     wake_interval_s: 0,
@@ -64,6 +67,9 @@ const team = {
   parent: null,
   position: { x: 0, y: 300 },
   skills: [],
+  agent_cli: null,
+  model: null,
+  thinking: null,
 } as GroupNode;
 const inner = {
   ...base,

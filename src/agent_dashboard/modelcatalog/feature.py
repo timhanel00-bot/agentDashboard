@@ -40,6 +40,10 @@ class ModelService:
 
     async def on_started(self, agent: AgentNode) -> None:
         self.learn(agent)
+        # The stages it reported may fit a thinking level better (at the next start).
+        from agent_dashboard.settings import inherit  # noqa: PLC0415
+
+        inherit.reapply(self.services, agent.project)
 
     async def apply(self, agent_id: str) -> ModelApplyResult:
         """Switch the running session of ``agent_id`` to the agent's stored model and effort."""

@@ -1,9 +1,9 @@
 /** Form fields of the dashboard-wide settings and of a project's overrides. */
 import { useEffect, useState } from 'react';
 import type { Schemas } from '../../api/types';
-import { Checkbox, Field, Select, TextInput } from '../../ui';
-import { useModelCatalogue, vendorOf } from '../models/catalogue';
-import { ModelPicker } from '../models/ModelPicker';
+import { Field, Select, TextInput } from '../../ui';
+import { useModelCatalogue } from '../models/catalogue';
+import { ModelPicker, modelLabel, thinkingLabel } from '../models/ModelPicker';
 
 export type Settings = Schemas['Settings-Output'];
 export type Overrides = Schemas['SettingsOverrides-Output'];
@@ -13,7 +13,7 @@ export const NO_OVERRIDES: Overrides = {
   unrestricted: null,
   agent_cli: null,
   model: null,
-  effort: null,
+  thinking: null,
 };
 
 export const formatTokens = (tokens: number) => (tokens ? `${tokens.toLocaleString('en-US')} tokens` : 'off');
@@ -76,11 +76,6 @@ export function OverrideFields({
   onChange: (value: Overrides) => void;
 }) {
   const catalogue = useModelCatalogue();
-  const inheritedModel = [
-    vendorOf(catalogue, general.agent_cli)?.name ?? general.agent_cli,
-    general.model ?? 'CLI default',
-    general.effort,
-  ].filter(Boolean).join(', ');
   return (
     <>
       <TokensField
@@ -104,24 +99,35 @@ export function OverrideFields({
           />
         )}
       </Field>
-      <Checkbox
-        label={`New agents use the dashboard's provider and model (${inheritedModel})`}
-        checked={value.agent_cli === null}
-        onChange={(inherit) =>
+      <ModelPicker
+        value={{
+          agent_cli: value.agent_cli ?? general.agent_cli,
+          model: value.agent_cli ? value.model : general.model,
+          thinking: value.thinking ?? general.thinking ?? null,
+        }}
+        cliDefault={false}
+        modelInherit={{
+          inherited: value.agent_cli === null,
+          label: `${modelLabel(catalogue, general.agent_cli, general.model)} (dashboard)`,
+          onInherit: () => onChange({ ...value, agent_cli: null, model: null }),
+        }}
+        thinkingInherit={{
+          inherited: value.thinking === null,
+          label: `${thinkingLabel(general.thinking ?? null)} (dashboard)`,
+          onInherit: () => onChange({ ...value, thinking: null }),
+        }}
+        onChange={(c) =>
           onChange({
             ...value,
-            agent_cli: inherit ? null : general.agent_cli,
-            model: inherit ? null : general.model,
-            effort: inherit ? null : general.effort,
+            ...((c.agent_cli !== undefined || c.model !== undefined) && {
+              agent_cli: c.agent_cli ?? value.agent_cli ?? general.agent_cli,
+              model: c.model !== undefined ? c.model : value.agent_cli ? value.model : general.model,
+            }),
+            ...(c.thinking !== undefined && { thinking: c.thinking }),
           })
         }
+        hint="For the project's agents that inherit them, unless their group sets its own."
       />
-      {value.agent_cli !== null && (
-        <ModelPicker
-          value={{ agent_cli: value.agent_cli, model: value.model, effort: value.effort }}
-          onChange={(choice) => onChange({ ...value, ...choice })}
-        />
-      )}
     </>
   );
 }

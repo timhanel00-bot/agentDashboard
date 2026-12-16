@@ -17,6 +17,7 @@ from agent_dashboard.domain.graph import (
     Port,
     Position,
 )
+from agent_dashboard.domain.thinking import level_of
 from agent_dashboard.graph.core import GraphError, GraphState, apply_channel_options
 from agent_dashboard.graph.schemas import (
     AgentCreate,
@@ -33,6 +34,7 @@ from agent_dashboard.graph.schemas import (
     StackResult,
 )
 from agent_dashboard.services import Services, ServicesDep
+from agent_dashboard.settings import inherit
 from agent_dashboard.store import new_id
 
 router = APIRouter(tags=["graph"])
@@ -42,9 +44,7 @@ AGENT_ONLY = {
     "role_instructions",
     "runtime",
     "runtime_options",
-    "agent_cli",
-    "model",
-    "effort",
+    "model_inherited",
     "unrestricted",
     "options",
     "capabilities",
@@ -103,12 +103,29 @@ async def create_node(body: NodeCreate, services: ServicesDep) -> AnyNode:
             else body.runtime or services.projects.runtime_for(fields["project"])
         )
         services.runtimes.get(fields["runtime"])  # 400 if unknown
-        if not body.model_fields_set & {"agent_cli", "model", "effort"}:
-            fields |= services.settings.agent_defaults(fields["project"], fields["runtime"])
+        given = body.model_fields_set
+        effort = fields.pop("effort", None)
+        if "thinking" not in given and effort is not None:
+            fields["thinking"] = level_of(effort)  # an older client's effort
+        if fields["model_inherited"] is None:
+            fields["model_inherited"] = not given & {"agent_cli", "model"}
+        if fields["thinking_inherited"] is None:
+            fields["thinking_inherited"] = not given & {"thinking", "effort"}
         node: AnyNode = AgentNode(id=new_id(), **fields)
     else:
+        if not fields.get("agent_cli"):
+            fields["agent_cli"] = fields["model"] = None
         node = GroupNode(id=new_id(), **fields)
-    created = services.graph.mutate(lambda s: s.add_node(node))
+    settings = services.settings.for_project(fields["project"])
+    found = inherit.catalogue(services)
+
+    def add(state: GraphState) -> AnyNode:
+        if isinstance(node, AgentNode):
+            for key, value in inherit.resolve(state, node, settings, found).items():
+                setattr(node, key, value)
+        return state.add_node(node)
+
+    created = services.graph.mutate(add)
     bridge = services.extras.get("bridge")
     if bridge is not None and bridges is not None:
         bridge.set_task_offers(created.id, bridges)
@@ -142,18 +159,45 @@ async def patch_node(node_id: str, body: NodePatch, services: ServicesDep) -> An
         node = state.node(node_id)
         if isinstance(node, GroupNode) and AGENT_ONLY & changes.keys():
             raise GraphError(f"not a group field: {sorted(AGENT_ONLY & changes.keys())}")
+        given = dict(changes)
         if isinstance(node, AgentNode):
-            provider = changes.get("agent_cli") or node.agent_cli
-            runtime = changes.get("runtime") or node.runtime
+            provider = given.get("agent_cli") or node.agent_cli
+            runtime = given.get("runtime") or node.runtime
             if provider == "claude-api" and runtime != "terok":
                 raise GraphError("Claude API requires the Terok runtime")
-        for key, value in changes.items():
-            if value is None and key not in ("preset", "model", "effort"):
+            if "effort" in given and "thinking" not in given:
+                # An older client's effort: on the scale it is the thinking level; else (Codex
+                # ``ultra``) the agent keeps that stage as its own.
+                level = level_of(given["effort"])
+                if level or given["effort"] is None:
+                    given["thinking"] = level
+                    del given["effort"]
+                else:
+                    node.thinking = None
+            else:
+                given.pop("effort", None)  # derived from the thinking level
+            # Set by hand: its own from now on.
+            if given.keys() & {"agent_cli", "model"} and "model_inherited" not in given:
+                node.model_inherited = False
+            if given.keys() & {"thinking", "effort"} and "thinking_inherited" not in given:
+                node.thinking_inherited = False
+        else:
+            given.pop("effort", None)
+            if "agent_cli" in given and not given["agent_cli"]:
+                node.agent_cli = node.model = None  # inherits from above again
+                given.pop("agent_cli")
+                given.pop("model", None)
+        for key, value in given.items():
+            if value is None and key not in ("preset", "model", "effort", "thinking"):
                 continue
-            setattr(node, key, getattr(body, key))
+            setattr(node, key, value if key in ("thinking", "effort") else getattr(body, key))
         return node.model_copy(deep=True)
 
     node = services.graph.mutate(apply)
+    watched = {*inherit.FIELDS, "model_inherited", "thinking_inherited", "runtime"}
+    if changes.keys() & watched:
+        if node.id in inherit.reapply(services, node.project):
+            node = services.graph.get_node(node_id)
     if "skills" in changes and isinstance(node, AgentNode):
         skills = services.extras.get("skills")
         if skills is not None and node.id in skills.drop_inherited_duplicates():
@@ -176,6 +220,7 @@ async def stack_node(node_id: str, body: StackRequest, services: ServicesDep) ->
     group = await _move(
         services, lambda s: s.stack(node_id, body.target, body.group_name), body.close_bridges
     )
+    inherit.reapply(services, services.graph.get_node(group).project)
     return StackResult(group=group)
 
 
@@ -185,7 +230,10 @@ async def move_node(node_id: str, body: MoveRequest, services: ServicesDep) -> A
         state.move(node_id, body.parent, body.position)
         return state.node(node_id).model_copy(deep=True)
 
-    return await _move(services, apply, body.close_bridges)
+    node = await _move(services, apply, body.close_bridges)
+    if inherit.reapply(services, node.project):
+        node = services.graph.get_node(node_id)  # its agents take the new place's setting
+    return node
 
 
 # A copy pasted without a pointer position lands this far from its original.
@@ -232,7 +280,9 @@ async def paste_nodes(body: PasteRequest, services: ServicesDep) -> PasteResult:
                 state.move(root, body.parent, places[root] if body.position else None)
             return [state.node(r).model_copy(deep=True) for r in roots]
 
-        return PasteResult(nodes=await _move(services, move, body.close_bridges))
+        moved = await _move(services, move, body.close_bridges)
+        inherit.reapply(services, project)
+        return PasteResult(nodes=moved)
 
     state = services.graph.load()
     roots = state.top_nodes(body.nodes)
@@ -259,6 +309,7 @@ async def paste_nodes(body: PasteRequest, services: ServicesDep) -> PasteResult:
         return [state.node(r).model_copy(deep=True) for r in new]
 
     created = services.graph.mutate(copy)
+    inherit.reapply(services, project)  # copies elsewhere take what they find there
     bridge = services.extras.get("bridge")
     if bridge is not None:
         bridge.copy_offers(copies)

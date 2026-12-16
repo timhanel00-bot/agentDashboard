@@ -12,7 +12,7 @@ def test_create_patch_and_network(client):
     # The legacy name migrates to the coordinator option and is not returned.
     assert patched["name"] == "renamed" and patched["options"]["coordinator"] is True
     assert "super_mode" not in patched["options"]
-    assert client.patch(f"/api/nodes/{group['id']}", json={"model": "x"}).status_code == 400
+    assert client.patch(f"/api/nodes/{group['id']}", json={"unrestricted": True}).status_code == 400
     net = client.get("/api/network").json()
     assert {n["id"] for n in net["nodes"]} == {agent["id"], group["id"]}
     assert net["levels"] == {agent["id"]: 0, group["id"]: 0}

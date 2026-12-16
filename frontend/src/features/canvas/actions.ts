@@ -1,6 +1,6 @@
 /** Graph changes the canvas makes, all through the WP-0 graph endpoints. */
 import { api, unwrap } from '../../api/client';
-import type { Endpoint, GraphNode } from '../../api/types';
+import type { Endpoint, GraphNode, NodePatch } from '../../api/types';
 import { confirmed } from '../../app/confirmed';
 import { useDashboard } from '../../app/store';
 import { confirmAction } from '../../ui';
@@ -109,6 +109,11 @@ export function renameChannel(id: string, name: string) {
       body: { name },
     }),
   );
+}
+
+/** A group's provider and model, or thinking level, for the inheriting agents inside; null clears. */
+export function setGroupModel(id: string, body: Pick<NodePatch, 'agent_cli' | 'model' | 'thinking'>) {
+  return unwrap(api.PATCH('/api/nodes/{node_id}', { params: { path: { node_id: id } }, body }));
 }
 
 export function renameNode(id: string, name: string) {

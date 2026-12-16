@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from agent_dashboard.config import Config
 from agent_dashboard.domain.projects import Project
 from agent_dashboard.domain.settings import Settings
@@ -45,10 +43,3 @@ class SettingsService:
         if row is None:
             return self.general()
         return self.of(Project.model_validate_json(row["data"]))
-
-    def agent_defaults(self, project_id: str, runtime: str) -> dict[str, Any]:
-        """``agent_cli``, ``model`` and ``effort`` of a new agent that names none of them."""
-        settings = self.for_project(project_id)
-        if settings.agent_cli == "claude-api" and runtime != "terok":
-            return {"agent_cli": "claude", "model": None, "effort": None}  # needs terok
-        return settings.model_dump(include={"agent_cli", "model", "effort"})

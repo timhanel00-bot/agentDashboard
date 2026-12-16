@@ -16,12 +16,12 @@ from pydantic import Field, field_validator
 from agent_dashboard.presets.loader import ORDER_FILE, PresetFile
 from agent_dashboard.presets.logo import MAX_LOGO_BYTES, MEDIA_TYPES, LogoKind
 
-_CLI_FIELDS = ("agent_cli", "model", "effort")
+_CLI_FIELDS = ("agent_cli", "model")
 
 
 class PresetWrite(PresetFile):
-    """A user preset as the dashboard saves it. Leave out ``agent_cli``, ``model`` and
-    ``effort`` to give new agents the project's."""
+    """A user preset as the dashboard saves it. Leave out ``agent_cli`` and ``model``, or
+    ``thinking``, for new agents to inherit them (groups, project, dashboard)."""
 
     name: str = Field(min_length=1, max_length=100)
     instructions: str = ""
@@ -40,6 +40,8 @@ def preset_yml(preset: PresetWrite) -> str:
     if preset.model_fields_set & set(_CLI_FIELDS):
         # Named, also when it is the default: otherwise it would mean "as the project".
         values |= {field: getattr(preset, field) for field in _CLI_FIELDS}
+    if "thinking" in preset.model_fields_set:
+        values["thinking"] = preset.thinking
     return yaml.safe_dump(values, sort_keys=False, allow_unicode=True)
 
 

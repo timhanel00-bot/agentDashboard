@@ -9,7 +9,7 @@ const general: Settings = {
   unrestricted: false,
   agent_cli: 'claude',
   model: 'sonnet',
-  effort: null,
+  thinking: null,
   guidance: '',
 };
 
@@ -53,11 +53,16 @@ describe('settings', () => {
     fireEvent.blur(tokens);
     expect(onValue).toHaveBeenLastCalledWith(NO_OVERRIDES);
 
-    const [provider] = screen.getAllByRole('checkbox');
-    fireEvent.click(provider);
-    expect(onValue).toHaveBeenLastCalledWith({ ...NO_OVERRIDES, agent_cli: 'claude', model: 'sonnet' });
-    fireEvent.click(provider);
+    // Provider and thinking level each inherit until the project picks its own.
+    const provider = screen.getByLabelText('Provider') as HTMLSelectElement;
+    expect(provider.value).toBe('__inherit__');
+    expect(provider.options[0].textContent).toBe('Inherited: claude · sonnet (dashboard)');
+    fireEvent.change(provider, { target: { value: 'codex' } });
+    expect(onValue).toHaveBeenLastCalledWith({ ...NO_OVERRIDES, agent_cli: 'codex', model: null });
+    fireEvent.change(screen.getByLabelText('Provider'), { target: { value: '__inherit__' } });
     expect(onValue).toHaveBeenLastCalledWith(NO_OVERRIDES);
+    fireEvent.change(screen.getByLabelText('Thinking level'), { target: { value: 'high' } });
+    expect(onValue).toHaveBeenLastCalledWith({ ...NO_OVERRIDES, thinking: 'high' });
   });
 
   it('saves the general limit and refuses one that is too small', async () => {

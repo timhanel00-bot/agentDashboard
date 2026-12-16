@@ -26,7 +26,7 @@ def test_defaults_come_from_the_config_file_until_saved(app, client):
         "unrestricted": True,
         "agent_cli": "claude",
         "model": None,
-        "effort": None,
+        "thinking": None,
         "guidance": "",
     }
     _save(client, unrestricted=False)

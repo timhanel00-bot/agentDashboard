@@ -4,7 +4,10 @@ import { useMemo, useState } from 'react';
 import { isGroup, type Edge, type GraphNode, type GroupNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, EmptyState, ErrorText, Field, Row, Section, TextInput, Topic } from '../../ui';
-import { moveNode, renameNode } from '../canvas/actions';
+import { moveNode, renameNode, setGroupModel } from '../canvas/actions';
+import { useInherited } from '../../app/CreateAgentDialog';
+import { useModelCatalogue } from '../models/catalogue';
+import { ModelPicker, modelLabel, thinkingLabel } from '../models/ModelPicker';
 import { useCanvas } from '../canvas/canvasStore';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { childrenOf, derivePorts } from '../canvas/model';
@@ -22,6 +25,8 @@ function GroupForm({ group }: { group: GroupNode }) {
   const scope = useCanvas((s) => s.scope);
   const enter = useCanvas((s) => s.enter);
   const [name, setName] = useState(group.name);
+  const inherited = useInherited(group.project, group.parent);
+  const catalogue = useModelCatalogue();
   const [error, setError] = useState<unknown>(null);
   const members = useMemo(() => childrenOf(Object.values(nodes), group.id), [nodes, group.id]);
   const ports = useMemo(() => derivePorts(group, Object.values(edges) as Edge[], channels), [group, edges, channels]);
@@ -57,6 +62,35 @@ function GroupForm({ group }: { group: GroupNode }) {
             <Users size={13} /> Expand group
           </Button>
         )}
+      </Section>
+      <Section title="Model and thinking level">
+        <p className="ad-muted">For the agents inside that inherit them, groups inside included unless they set their own. Agents take a change at their next start.</p>
+        <ModelPicker
+          value={{
+            agent_cli: group.agent_cli ?? inherited.agent_cli,
+            model: group.agent_cli ? (group.model ?? null) : inherited.model,
+            thinking: group.thinking ?? inherited.thinking,
+          }}
+          cliDefault={false}
+          modelInherit={{
+            inherited: !group.agent_cli,
+            label: `${modelLabel(catalogue, inherited.agent_cli, inherited.model)} (${inherited.modelFrom})`,
+            onInherit: () => void run(setGroupModel(group.id, { agent_cli: null })),
+          }}
+          thinkingInherit={{
+            inherited: !group.thinking,
+            label: `${thinkingLabel(inherited.thinking)} (${inherited.thinkingFrom})`,
+            onInherit: () => void run(setGroupModel(group.id, { thinking: null })),
+          }}
+          onChange={(c) => {
+            if (c.agent_cli !== undefined || c.model !== undefined)
+              void run(setGroupModel(group.id, {
+                agent_cli: c.agent_cli ?? group.agent_cli ?? inherited.agent_cli,
+                model: c.model !== undefined ? c.model : c.agent_cli ? null : (group.model ?? inherited.model),
+              }));
+            if (c.thinking !== undefined) void run(setGroupModel(group.id, { thinking: c.thinking }));
+          }}
+        />
       </Section>
       <Section title={`Members (${members.length})`}>
         {!members.length && <EmptyState>Drop agents onto this group to add them.</EmptyState>}
