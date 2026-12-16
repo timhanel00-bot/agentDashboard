@@ -31,7 +31,11 @@ environment: they need different `agent-client-protocol` versions). It uses, in 
    not be on `PATH`.
 2. The `terok` command on `PATH`.
 3. Its own terok, `terok==0.10.1` in `~/.local/share/agentDashboard/terok`, which
-   `agentDashboard --setup` installs when there is no `terok` on `PATH`.
+   `agentDashboard --setup` installs when neither of the above is there.
+
+`agentDashboard --setup` (part of `make setup`) asks terok whether its setup is current and
+runs `terok setup` only when it is not: a terok you already use, whose containers run, is left
+as it is.
 
 terok ties its setup to the exact interpreter path that ran `terok setup`; the dashboard takes
 that path from the first line of the `terok` command next to the interpreter (or on `PATH`), so
@@ -56,11 +60,22 @@ micromamba create -n dashboard -c conda-forge "python>=3.12" nodejs git   # new 
 micromamba install -n <env> -c conda-forge nodejs git                     # or into an existing one
 micromamba activate dashboard
 pip install git+https://github.com/timhanel00-bot/agentDashboard.git
-agentDashboard --setup   # reuses the terok on PATH, else installs its own; runs `terok setup`
+agentDashboard --setup   # reuses your terok, else installs its own; `terok setup` if needed
 agentDashboard
 ```
 
-To reuse a terok that is not on `PATH`: `TEROK_PYTHON=<terok's env>/bin/python agentDashboard`.
+**terok in another env.** Keep terok where it is and point the dashboard at it, either way:
+
+```
+TEROK_PYTHON=<terok's env>/bin/python agentDashboard --setup   # once
+TEROK_PYTHON=<terok's env>/bin/python agentDashboard
+# or put that env's bin/ on PATH:  PATH=<terok's env>/bin:$PATH agentDashboard
+```
+
+When installing terok into an env with `pip`, set `PYTHONNOUSERSITE=1`: otherwise pip may skip
+dependencies it finds in `~/.local/lib/python3.x`, and terok breaks where that folder is not
+seen.
+
 Without terok (scripted replies, to try things out): `agentDashboard --fake`. Otherwise the
 dashboard does not start when it finds no usable terok, and says why.
 
@@ -76,7 +91,16 @@ bin/agentDashboard
 installs the checkout editable into `~/.local/share/agentDashboard/venv`, one venv for every
 checkout: the last checkout that ran `make setup` is the code that runs. For a second checkout
 use its own venv: `make setup VENV=$PWD/.venv` and `AGENT_DASHBOARD_VENV=$PWD/.venv
-bin/agentDashboard`; into a conda env: `make setup VENV=$CONDA_PREFIX`. Development: `make check` (linters and tests), `make e2e` (browser
+bin/agentDashboard`. In a conda or micromamba env, a venv inside the env keeps the dashboard's
+packages apart from the env's own (with terok in another env):
+
+```
+micromamba activate dashboard
+TEROK_PYTHON=<terok's env>/bin/python make setup VENV=$CONDA_PREFIX/venv
+TEROK_PYTHON=<terok's env>/bin/python AGENT_DASHBOARD_VENV=$CONDA_PREFIX/venv bin/agentDashboard
+```
+
+`make setup VENV=$CONDA_PREFIX` installs into the env itself instead. Development: `make check` (linters and tests), `make e2e` (browser
 walk-through, see `docs/DEVELOPING.md`).
 
 ## First use
@@ -86,7 +110,7 @@ middle. Press Start on the orchestrator (on its card, or in the inspector after 
 and talk to it with "Open chat". There is nothing to set up first. The very first Start of a
 project prepares its terok project in the background (a second or so; the card shows the
 progress). If terok's credential vault is locked, the card says so: run `terok vault unlock`
-in a terminal and press Start again. With `--fake`, everything runs on the fake runtime.
+(the terok the dashboard uses) in a terminal and press Start again. With `--fake`, everything runs on the fake runtime.
 
 ## Tour
 
