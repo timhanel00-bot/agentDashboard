@@ -56,9 +56,12 @@ Into an env that already exists (for example the one terok is in), add what is m
 micromamba install -n <env> -c conda-forge nodejs make git
 ```
 
-The dashboard never imports terok: it runs terok as a separate process with the Python of the
-`terok` command on `PATH`, so start the dashboard from the activated env (or point at terok with
-`TEROK_PYTHON=$CONDA_PREFIX/bin/python`). Then choose where the dashboard's own packages go:
+The dashboard never imports terok: it runs a small helper with the Python that has terok
+installed, which it reads from the first line (`#!...`) of the `terok` command on `PATH`. So
+install terok into the env and start the dashboard from
+the activated env. To start it without activating, set `TEROK_PYTHON` to that Python: the
+interpreter in which `import terok` works, not a path to terok itself; with terok in the env
+that is `TEROK_PYTHON=$CONDA_PREFIX/bin/python`. Then choose where the dashboard's own packages go:
 
 - **Own venv (default, recommended).** Built from the env's Python; the dashboard's packages
   cannot clash with terok's.
