@@ -33,6 +33,29 @@ from agent_dashboard.store import new_id
 
 log = logging.getLogger(__name__)
 
+
+class _UnknownNotifications(logging.Filter):
+    """Agents send notifications of their own outside ACP (e.g. ``quota/status_update``).
+
+    A notification needs no answer, so one the client does not know is harmless; the acp
+    library still logs a traceback for each. This filter turns that into one debug line and
+    leaves every other error alone.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        unknown = (
+            isinstance(exc, acp.RequestError)
+            and exc.code == -32601  # JSON-RPC: method not found
+            and record.getMessage().startswith("Unhandled error while handling notification")
+        )
+        if unknown:
+            log.debug("ignoring unknown ACP notification: %s", record.getMessage())
+        return not unknown
+
+
+logging.getLogger("acp.connection").addFilter(_UnknownNotifications())
+
 HANDOVER_PROMPT = (
     "Your context is about to be reset. Write a hand-over summary for your successor: the goal, "
     "what is done, what is in progress, open questions, decisions made, and the files and "
