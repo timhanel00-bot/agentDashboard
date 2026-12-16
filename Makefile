@@ -3,6 +3,8 @@ DATA_HOME := $(or $(XDG_DATA_HOME),$(HOME)/.local/share)
 VENV ?= $(DATA_HOME)/agentDashboard/venv
 PY := $(VENV)/bin/python
 NPM := npm --prefix frontend
+# The newest python3.1x on PATH that is 3.12 or newer (override: make setup PYTHON=/path/to/python).
+PYTHON ?= $(firstword $(foreach v,3.14 3.13 3.12,$(shell command -v python$(v))) python3)
 export PYTHONDONTWRITEBYTECODE := 1
 
 .PHONY: setup setup-backend setup-frontend check test test-backend test-frontend lint build types run dev clean-venv e2e
@@ -10,7 +12,9 @@ export PYTHONDONTWRITEBYTECODE := 1
 setup: setup-backend setup-frontend
 
 setup-backend:
-	test -x $(PY) || python3.12 -m venv $(VENV)
+	$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 12))' || \
+		{ echo "$(PYTHON) is older than 3.12: make setup PYTHON=python3.12"; exit 1; }
+	test -x $(PY) || $(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install --quiet --upgrade pip
 	$(PY) -m pip install --quiet -e '.[dev]'
 
