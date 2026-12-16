@@ -8,7 +8,9 @@ other agents have in the dashboard (``repos.drop``, ``repos.bundle``, sharing) t
 caller's level and below (``RepoService.manages``). ``repos.share`` and
 ``repos.unshare`` hand a repo over to the caller's level or below it: allowed with
 ``repos.manage`` for the repo, or for a manager and the repos it sees
-(``RepoService.hand_over_refusal``). No operation adds, removes or edits a repo.
+(``RepoService.hand_over_refusal``). With the ``repos.configure`` option on top,
+``repos.add``, ``repos.set`` and ``repos.remove`` edit the project's repo entries as the Repos
+view does: a forge URL only (never a path on the host), at the top level of the project.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from agent_dashboard.capabilities.registry import ControlDenied, ControlError
 from agent_dashboard.graph.core import GraphError, NotFound
 from agent_dashboard.repos import ci
 from agent_dashboard.repos.git import GitError, check_branch
+from agent_dashboard.repos.models import RepoCreate, RepoPatch
 from agent_dashboard.repos.service import RepoConflict, RepoService, RepoSide
 from agent_dashboard.repos.shares import RepoShares
 
@@ -136,6 +139,105 @@ async def repos_submit(call: Call, args: SubmitArgs) -> dict[str, Any]:
         )
     except (ValueError, PermissionError, RepoConflict, GitError) as exc:
         raise _errors(exc, "repos.submit") from None
+
+
+class RepoAddArgs(Args):
+    url: str = Field(max_length=2000, description="forge URL: https://, ssh:// or user@host:path")
+    name: str | None = Field(None, max_length=100, description="name (default: from the URL)")
+    default_branch: str | None = Field(None, max_length=200, description="default: remote HEAD")
+    protected: list[str] | None = Field(None, max_length=50, description="protected branch globs")
+
+
+class RepoSetArgs(Args):
+    repo: str = Field(max_length=200, description="repo name")
+    default_branch: str | None = Field(None, max_length=200)
+    protected: list[str] | None = Field(None, max_length=50)
+    # "" clears, as in the Repos view.
+    ci_project: str | None = Field(None, max_length=300, description="owner/name whose CI is read")
+    change_project: str | None = Field(
+        None, max_length=300, description="owner/name pull or merge requests go to"
+    )
+    forge_account: str | None = Field(None, max_length=100, description="login for requests")
+
+
+def _forge_url(url: str) -> str:
+    """Agents add forge repos only: a path or ``file://`` would mirror a folder of the host."""
+    url = url.strip()
+    if url.startswith(("https://", "ssh://")) or (
+        "@" in url.split(":", 1)[0] and ":" in url and not url.startswith("/")
+    ):
+        return url
+    raise ControlDenied(
+        "repos.add: give a forge URL (https://, ssh:// or user@host:path); paths and file:// "
+        "URLs are for the user only"
+    )
+
+
+def _summary(repo) -> dict[str, Any]:
+    return {
+        "repo": repo.name,
+        "url": repo.url,
+        "status": repo.status,
+        "default_branch": repo.default_branch,
+        "protected": repo.protected,
+        "ci_project": repo.ci_project,
+        "change_project": repo.change_project,
+        "forge_account": repo.forge_account,
+    }
+
+
+@operation(
+    "repos.add",
+    "repos.configure",
+    "Add a forge repo to the project's Repos (top level); the dashboard clones it.",
+    RepoAddArgs,
+)
+async def repos_add(call: Call, args: RepoAddArgs) -> dict[str, Any]:
+    body = RepoCreate(
+        project_id=call.caller.project,
+        url=_forge_url(args.url),
+        name=args.name,
+        default_branch=args.default_branch,
+        level=None,
+        protected=args.protected,
+    )
+    try:
+        repo = await _service(call).create(body)
+    except (GraphError, RepoConflict, ValueError) as exc:
+        raise _errors(exc, "repos.add") from None
+    return _summary(repo)
+
+
+@operation(
+    "repos.set",
+    "repos.configure",
+    "Edit a repo entry: default and protected branches, CI project, where pull requests go, "
+    "the forge account.",
+    RepoSetArgs,
+)
+async def repos_set(call: Call, args: RepoSetArgs) -> dict[str, Any]:
+    repo = _find(call, args.repo, "forge")
+    given = args.model_dump(exclude_unset=True)
+    given.pop("repo", None)
+    if not given:
+        raise ControlError("repos.set: name at least one field to change")
+    try:
+        repo = await _service(call).update(repo.id, RepoPatch(**given))
+    except (GraphError, RepoConflict, ValueError) as exc:
+        raise _errors(exc, "repos.set") from None
+    return _summary(repo)
+
+
+@operation(
+    "repos.remove",
+    "repos.configure",
+    "Remove a repo entry and its mirror (agents' unpublished branches in it go too).",
+    RepoRef,
+)
+async def repos_remove(call: Call, args: RepoRef) -> dict[str, Any]:
+    repo = _find(call, args.repo, "forge")
+    await _service(call).remove(repo.id)
+    return {"removed": repo.name}
 
 
 @operation("repos.fetch", "repos.manage", "Fetch a repo from its forge into the mirror.", RepoRef)

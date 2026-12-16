@@ -27,6 +27,9 @@ repos.
 | `anet repo fetch <repo>` | host fetches from the forge; says which branches moved |
 | `anet repo publish <repo> <branch> [--to <target>] [--force --reason <why>]` | option `repos.publish`: push a branch of the mirror; answers `published`, `failed` or `waiting for the user` |
 | `anet repo drop <repo> <branch>` | delete an `agents/<slug>/<branch>` ref |
+| `anet repo add <url> [--name <n>] [--default-branch <b>] [--protected <glob>...]` | option `repos.configure`: add a forge repo (https://, ssh:// or user@host:path) at the project's top level; the host clones it |
+| `anet repo set <repo> [--pr-to owner/name] [--ci-from owner/name] [--account <login>] [--default-branch <b>] [--protected <glob>...]` | option `repos.configure`: edit the entry as the user does in Repos; `--pr-to` sets the project pull or merge requests go to; `""` clears a field |
+| `anet repo remove <repo>` | option `repos.configure`: remove the entry and its mirror, with any unpublished agent branches in it |
 | `anet repo ci <repo> [--mr/--pr N \| --branch B] [--project owner/name]` | host reads the failed jobs of the current CI runs, GitLab or GitHub, with the user's token (no `--mr`/`--branch`: the default branch and every open merge or pull request, of the repo's "Merge requests in" project when set, else of its CI project); prints them and the folder with `summary.json` and the logs |
 | `anet repo share <repo> [--at <group\|agent>] [--as checkout\|mirror] [--ref <branch>] [--name <folder>]` | hand a repo over to your level or below it |
 | `anet repo unshare <repo> [--at ...] [--name <folder>]` | remove such a share |
