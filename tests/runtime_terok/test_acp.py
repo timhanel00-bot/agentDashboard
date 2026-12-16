@@ -316,3 +316,29 @@ async def test_abandoned_turn_is_cancelled_at_the_agent(fake_terok):
         assert "sleep 1.5" not in text.data["text"]  # the abandoned turn never completed
     finally:
         await session.close()
+
+
+def test_unknown_notifications_log_no_traceback(caplog):
+    import logging
+
+    import acp
+
+    from agent_dashboard.runtime.terok import session  # noqa: F401 - installs the filter
+
+    logger = logging.getLogger("acp.connection")
+    with caplog.at_level(logging.DEBUG):
+        try:
+            raise acp.RequestError.method_not_found("quota/status_update")
+        except acp.RequestError as exc:
+            logger.exception(
+                "Unhandled error while handling notification method=%s",
+                "quota/status_update",
+                exc_info=exc,
+            )
+        try:
+            raise ValueError("a real failure")
+        except ValueError as exc:
+            logger.exception("Unhandled error while handling notification method=x", exc_info=exc)
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert [r.exc_info[1].args for r in errors] == [("a real failure",)]
+    assert any("ignoring unknown ACP notification" in r.getMessage() for r in caplog.records)
