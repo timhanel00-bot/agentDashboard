@@ -7527,6 +7527,11 @@
             "title": "Force",
             "type": "boolean"
           },
+          "forge_project": {
+            "default": "",
+            "title": "Forge Project",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7534,6 +7539,25 @@
           "output": {
             "default": "",
             "title": "Output",
+            "type": "string"
+          },
+          "overwrites": {
+            "items": {
+              "$ref": "#/components/schemas/PublishCommit"
+            },
+            "title": "Overwrites",
+            "type": "array"
+          },
+          "push": {
+            "default": "",
+            "enum": [
+              "",
+              "new",
+              "fast_forward",
+              "force",
+              "diverged"
+            ],
+            "title": "Push",
             "type": "string"
           },
           "reason": {
@@ -7596,7 +7620,10 @@
           "sha",
           "reason",
           "attention",
-          "decided_at"
+          "decided_at",
+          "push",
+          "overwrites",
+          "forge_project"
         ],
         "title": "PublishRequest",
         "type": "object"

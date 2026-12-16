@@ -6216,6 +6216,11 @@ export interface components {
              * @default false
              */
             force: boolean;
+            /**
+             * Forge Project
+             * @default
+             */
+            forge_project: string;
             /** Id */
             id: string;
             /**
@@ -6223,6 +6228,14 @@ export interface components {
              * @default
              */
             output: string;
+            /** Overwrites */
+            overwrites: components["schemas"]["PublishCommit"][];
+            /**
+             * Push
+             * @default
+             * @enum {string}
+             */
+            push: "" | "new" | "fast_forward" | "force" | "diverged";
             /**
              * Reason
              * @default

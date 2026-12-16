@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDashboard } from '../../app/store';
 import { defaultTarget } from './api';
 import { ReposView } from './ReposView';
+import { PublishDetails } from './Requests';
 import type { PublishRequest, Repo } from './types';
 
 const json = (body: unknown) =>
@@ -26,6 +27,7 @@ const pending: PublishRequest = {
   commits: [{ sha: 'abcdef1234', subject: 'Fix the login form' }], status: 'pending', error: null, output: '',
   created_at: '2026-12-04T11:00:00Z',
   sha: 'abcdef1234', reason: '', attention: 'att1', decided_at: null,
+  push: 'new', overwrites: [], forge_project: 'acme/webapp',
 };
 
 describe('repos view', () => {
@@ -55,6 +57,25 @@ describe('repos view', () => {
     expect(await screen.findByText('Fix the login form')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(calls).toContain('POST /api/repos/requests/q1/approve'));
+  });
+
+  it('names repo, source, target and the kind of push of a request', async () => {
+    render(<ReposView params={{}} close={() => {}} />);
+    const card = await screen.findByTestId('publish-q1');
+    expect(card.textContent).toContain('acme/webapp');
+    expect(card.textContent).toContain('agents/coder/fix-login');
+    expect(card.textContent).toContain('New branch on the forge');
+    expect(card.textContent).toContain('No pull request is opened');
+  });
+
+  it('marks a force push and lists the commits it removes', async () => {
+    render(
+      <PublishDetails
+        request={{ ...pending, force: true, push: 'force', overwrites: [{ sha: '99887766aa', subject: 'Lost work' }] }}
+      />,
+    );
+    expect(screen.getByText('FORCE PUSH: overwrites 1 commit')).toBeTruthy();
+    expect(screen.getByText('Lost work')).toBeTruthy();
   });
 
   it('shows the repositories above the requests and names the waiting ones on top', async () => {

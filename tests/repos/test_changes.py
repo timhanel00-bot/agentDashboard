@@ -99,6 +99,7 @@ async def test_repos_manage_alone_only_reads(services, repo, forge):
         ("repos.publish", {"branch": "main"}),
         ("repos.pr_open", OPEN),
         ("repos.pr_edit", {"number": 7, "title": "New"}),
+        ("repos.pr_close", {"number": 7}),
         ("repos.pr_comment", {"number": 7, "body": "hi"}),
         ("repos.pr_approve", {"number": 7}),
         ("repos.pr_automerge", {"number": 7}),
@@ -166,7 +167,7 @@ async def test_open_waits_for_the_user_and_sends_what_was_approved(services, rep
 
 
 async def test_close_waits_for_the_user_and_closes_without_merging(services, repo, forge):
-    agent = agent_with(services, "repos.pr")
+    agent = agent_with(services, "repos.close")
     answer = await ask(services, agent, "repos.pr_close", number=7, reason="superseded by #9")
     assert answer["result"] == "waiting for the user" and not forge.calls
     [item] = items(services, "change")
@@ -202,7 +203,7 @@ async def test_reject_sends_nothing(services, repo, forge):
         ("repos.merge", "repos.pr_merge", {"number": 7}, {"sha": "c" * 40}, "other commits"),
         ("repos.approve", "repos.pr_approve", {"number": 7}, {"target": "main"}, "other commits"),
         ("repos.automerge", "repos.pr_automerge", {"number": 7}, {"state": "closed"}, "closed"),
-        ("repos.pr", "repos.pr_close", {"number": 7}, {"state": "merged"}, "merged"),
+        ("repos.close", "repos.pr_close", {"number": 7}, {"state": "merged"}, "merged"),
     ],
 )
 async def test_refused_when_it_changed_after_the_request(

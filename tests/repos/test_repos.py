@@ -178,12 +178,41 @@ async def test_every_publish_of_an_agent_waits_for_the_user(services, forge):
     services.store.execute("UPDATE repos SET data=? WHERE id=?", [json.dumps(data), repo.id])
     repo = repos.get(repo.id)
     ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
-    marks = {("main", False): " (protected branch);", ("other", True): " (forced);"}
-    for (target, force), mark in (marks | {("other", False): "forge:other; "}).items():
+    marks = {
+        ("main", False): "UPDATE a branch (fast-forward): main -> main (protected branch) in",
+        ("other", True): "PUSH A NEW BRANCH: main -> other in forge",
+        ("other", False): "PUSH A NEW BRANCH: main -> other in forge",
+    }
+    for (target, force), mark in marks.items():
         req = await repos.request_publish(ctl, repo, "main", target, force, "why")
         assert req.status == "pending"
-        assert mark in services.get("attention").get(req.attention).summary
+        summary = services.get("attention").get(req.attention).summary
+        assert mark in summary and "no pull or merge request is opened" in summary
     assert "other" not in git(bare, "for-each-ref")
+
+
+async def test_a_publish_request_says_whether_it_creates_updates_or_overwrites(services, forge):
+    bare, work = forge
+    repos = services.get("repos")
+    repo = await add_repo(services, bare)
+    git(work, "checkout", "-q", "-b", "side")
+    lost = commit(work, "side.txt")
+    git(work, "push", "-q", "origin", "side")
+    await repos.fetch(repo.id)
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+    new = await repos.request_publish(ctl, repo, "main", "fresh", False, "")
+    ahead = await repos.request_publish(ctl, repo, "main", "main", False, "")
+    diverged = await repos.request_publish(ctl, repo, "main", "side", False, "")
+    forced = await repos.request_publish(ctl, repo, "main", "side", True, "")
+    assert [r.push for r in (new, ahead, diverged, forced)] == [
+        "new",
+        "fast_forward",
+        "diverged",
+        "force",
+    ]
+    assert [c.sha for c in forced.overwrites] == [lost] and not diverged.overwrites
+    summary = services.get("attention").get(forced.attention).summary
+    assert "FORCE-PUSH (overwrites 1 commit(s) on the forge): main -> side" in summary
 
 
 async def test_push_goes_only_to_the_repos_url(services, forge, tmp_path):

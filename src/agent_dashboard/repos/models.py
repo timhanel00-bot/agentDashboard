@@ -223,3 +223,11 @@ class PublishRequest(DomainModel):
     attention: str | None = None
     # and when it was decided.
     decided_at: str | None = None
+    # What the push does to the target, as of the last fetch: ``new`` branch, ``fast_forward``,
+    # ``force`` (overwrites ``overwrites``) or ``diverged`` (refused unless forced); "" for
+    # requests made before this was recorded.
+    push: Literal["", "new", "fast_forward", "force", "diverged"] = ""
+    # Commits on the forge's target that a forced push removes (at most ``MAX_COMMITS``).
+    overwrites: list[PublishCommit] = Field(default_factory=list)
+    # ``owner/name`` of the repo's URL on its forge, "" when it has none (a local path).
+    forge_project: str = ""
