@@ -4391,6 +4391,11 @@ export interface components {
             /** Project */
             project: string;
             /**
+             * Project Fork Of
+             * @default
+             */
+            project_fork_of: string;
+            /**
              * Reason
              * @default
              */

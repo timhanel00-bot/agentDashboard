@@ -2,7 +2,7 @@
  * Pull and merge requests agents ask to write (PLAN.md 11.16). The card shows everything that
  * would be sent, so that Approve means exactly that.
  */
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, EmptyState, ErrorText, Row } from '../../ui';
@@ -57,23 +57,57 @@ function Text({ label, text, was }: { label: string; text: string; was?: string 
 export function ChangeDetails({ request: r }: { request: ChangeRequest }) {
   const before = r.before;
   const changed = (now: string | null, old?: string) => now !== null && now !== old;
+  const forkOf = r.project_fork_of;
+  const from = r.action === 'open' ? `${r.source_project}:${r.source}` : before?.source;
+  const into = r.action === 'open' ? r.target : before?.target;
   return (
     <>
-      <div>
-        <code>{r.project}</code>{' '}
-        {r.action === 'open' ? (
+      <dl className="rp-publish__facts" data-testid={`change-facts-${r.id}`}>
+        <dt>In</dt>
+        <dd className="rp-publish__kind">
+          <strong>{r.project}</strong>
+          {forkOf ? (
+            <Badge tone="warning" title={`Stays in ${r.project}; nothing reaches ${forkOf}`}>
+              your fork of {forkOf}, not upstream
+            </Badge>
+          ) : (
+            <Badge tone="accent">not a fork</Badge>
+          )}
+        </dd>
+        {r.action !== 'open' && before && (
           <>
-            <code>{r.source_project === r.project ? r.source : `${r.source_project}:${r.source}`}</code> to <code>{r.target}</code>
+            <dt>Request</dt>
+            <dd>
+              <a href={before.web_url} target="_blank" rel="noreferrer noopener">
+                {r.forge === 'github' ? '#' : '!'}
+                {before.number} {before.title}
+              </a>
+            </dd>
           </>
-        ) : (
-          before && (
-            <a href={before.web_url} target="_blank" rel="noreferrer noopener">
-              {before.title}
-            </a>
-          )
-        )}{' '}
-        as <strong>{r.account}</strong>
-      </div>
+        )}
+        {from && (
+          <>
+            <dt>From</dt>
+            <dd>
+              <code>{from}</code>
+            </dd>
+          </>
+        )}
+        {into && (
+          <>
+            <dt>Into</dt>
+            <dd>
+              <code>
+                {r.project}:{into}
+              </code>
+            </dd>
+          </>
+        )}
+        <dt>As</dt>
+        <dd>
+          <strong>{r.account}</strong>
+        </dd>
+      </dl>
       {r.action === 'open' && <Text label="Title" text={r.title ?? ''} />}
       {r.action === 'open' && <Text label="Description" text={r.body ?? ''} />}
       {r.action === 'edit' && changed(r.title, before?.title) && <Text label="New title" text={r.title ?? ''} was={before?.title} />}
@@ -165,14 +199,14 @@ export function ChangesSection({ recent = 10 }: { recent?: number }) {
 }
 
 /** On an attention item of kind `change`: what would be sent, with the buttons. */
-export function ChangeRequestActions({ itemId }: { itemId: string }) {
+export function ChangeRequestActions({ itemId, summary }: { itemId: string; summary: ReactNode }) {
   const request = useRepos((s) => s.changes.find((r) => r.status === 'pending' && r.attention === itemId));
   const loaded = useRepos((s) => s.loaded);
   useEffect(() => {
     wireReposEvents();
     if (!loaded) void useRepos.getState().load();
   }, [loaded]);
-  if (!request) return null;
+  if (!request) return <>{summary}</>;
   return (
     <div className="rp-attention">
       <ChangeDetails request={request} />

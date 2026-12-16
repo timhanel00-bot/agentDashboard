@@ -10,7 +10,7 @@ const request = (id: string, more: Partial<ChangeRequest>): ChangeRequest => ({
   id, repo_id: 'r1', requested_by: 'a1', action: 'open', forge: 'github', account: 'me', project: 'up/lib',
   source_project: 'me/lib', number: null, source: 'fix', target: 'dev', title: 'Fix it', body: 'Because.', draft: false,
   method: null, sha: 'abcdef1234567', before: null, reason: '', status: 'pending', error: null, url: '',
-  created_at: '2026-12-10T11:00:00Z', attention: `item-${id}`, decided_at: null, ...more,
+  created_at: '2026-12-10T11:00:00Z', attention: `item-${id}`, decided_at: null, project_fork_of: '', ...more,
 });
 
 describe('change requests', () => {
@@ -27,11 +27,21 @@ describe('change requests', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('warns when the request stays in a fork', () => {
+    useRepos.setState({ loaded: true, changes: [request('f', { project: 'me/lib', project_fork_of: 'up/lib' })] });
+    render(<ChangeRequestActions itemId="item-f" summary="raw" />);
+    expect(screen.getByText('your fork of up/lib, not upstream')).toBeTruthy();
+    expect(screen.getByText('me/lib:dev')).toBeTruthy();
+  });
+
   it('shows all that would be sent and approves the request of that very item', async () => {
     useRepos.setState({ loaded: true, changes: [request('x', { title: 'Other' }), request('y', {})] });
-    render(<ChangeRequestActions itemId="item-y" />);
+    render(<ChangeRequestActions itemId="item-y" summary="raw summary" />);
     expect(screen.getByText('Because.')).toBeTruthy();
     expect(screen.getByText('me/lib:fix')).toBeTruthy();
+    expect(screen.getByText('up/lib:dev')).toBeTruthy();
+    expect(screen.getByText('not a fork')).toBeTruthy();
+    expect(screen.queryByText('raw summary')).toBeNull();
     expect(screen.queryByText('Other')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
     await waitFor(() => expect(calls[0]?.path).toBe('POST /api/repos/changes/y/approve'));

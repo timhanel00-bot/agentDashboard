@@ -12,8 +12,9 @@ export PYTHONDONTWRITEBYTECODE := 1
 setup: setup-backend setup-frontend
 
 setup-backend:
-	$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 12))' || \
-		{ echo "$(PYTHON) is older than 3.12: make setup PYTHON=python3.12"; exit 1; }
+	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 12))' || \
+		{ echo "error: $(PYTHON) is older than 3.12; choose one with make setup PYTHON=..."; exit 1; }
+	@echo "using $(PYTHON)"
 	test -x $(PY) || $(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install --quiet --upgrade pip
 	$(PY) -m pip install --quiet -e '.[dev]'

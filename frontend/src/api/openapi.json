@@ -2760,6 +2760,11 @@
             "title": "Project",
             "type": "string"
           },
+          "project_fork_of": {
+            "default": "",
+            "title": "Project Fork Of",
+            "type": "string"
+          },
           "reason": {
             "default": "",
             "title": "Reason",
@@ -2843,6 +2848,7 @@
           "account",
           "project",
           "source_project",
+          "project_fork_of",
           "number",
           "source",
           "target",
