@@ -36,7 +36,10 @@ with `pipx reinstall agent-dashboard`. From a clone, `pipx install .` works the 
 
 `agentDashboard --setup` uses the terok you already have (the `terok` on `PATH`, e.g. a pipx
 terok), or installs terok 0.10.1 for the dashboard when there is none. It runs `terok setup`
-only when terok reports it is needed, so running containers are left alone.
+only when terok reports it is needed, so running containers are left alone, and checks that
+terok really runs. The dashboard runs terok exactly as your `terok` command does; when terok's
+setup does not fit (after a terok update, or when another terok install ran `terok setup`), it
+does not start and asks for `agentDashboard --setup`.
 
 **terok not on `PATH`** (e.g. in a conda or micromamba env): name its `terok` command once;
 setup saves it for later starts.
