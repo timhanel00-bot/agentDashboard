@@ -20,7 +20,7 @@ repos.
 | `anet repo pr show <repo> [N]` | read a pull or merge request, or list the open ones (`mr` works too) |
 | `anet repo pr open <repo> <branch> --title <t> [--body-file <f>] [--to <target>] [--draft]` | option `repos.pr`: open one from a published branch; for a fork, in its upstream |
 | `anet repo pr edit <repo> <N> [--title <t>] [--body-file <f>] [--to <target>]` | option `repos.pr`: the body replaces the old one, so start from `pr show` |
-| `anet repo pr close <repo> <N> --reason <why>` | option `repos.pr`: closes it without merging (superseded, abandoned) |
+| `anet repo pr close <repo> <N> --reason <why>` | option `repos.close`: closes it without merging (superseded, abandoned) |
 | `anet repo pr comment <repo> <N> --body-file <f>` | option `repos.comment` |
 | `anet repo pr approve <repo> <N>` | option `repos.approve` |
 | `anet repo pr automerge\|merge <repo> <N> [--method merge\|squash\|rebase]` | options `repos.automerge`, `repos.merge` |

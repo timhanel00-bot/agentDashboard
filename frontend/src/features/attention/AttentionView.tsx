@@ -100,9 +100,15 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
             {relativeTime(item.created_at)}
           </time>
         </div>
-        <div className="ad-attention__summary">{item.summary}</div>
+        {item.kind === 'publish' ? (
+          <PublishRequestActions
+            itemId={item.id}
+            summary={<div className="ad-attention__summary">{item.summary}</div>}
+          />
+        ) : (
+          <div className="ad-attention__summary">{item.summary}</div>
+        )}
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
-        {item.kind === 'publish' && <PublishRequestActions itemId={item.id} />}
         {item.kind === 'change' && <ChangeRequestActions itemId={item.id} />}
         {item.kind === 'option' && <OptionActions agentId={item.agent} summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}

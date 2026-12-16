@@ -52,6 +52,7 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
       { id: 'repos.manage', label: 'Read the repos of its level: fetch, CI, pull requests; sort handed-in branches' },
       { id: 'repos.publish', label: 'Push branches to GitHub or GitLab. You approve each push', optionOf: 'repos.manage' },
       { id: 'repos.pr', label: 'Open and edit pull or merge requests. You approve each one', optionOf: 'repos.manage' },
+      { id: 'repos.close', label: 'Close pull or merge requests without merging. You approve each one', optionOf: 'repos.manage' },
       { id: 'repos.comment', label: 'Comment on pull or merge requests. You approve each comment', optionOf: 'repos.manage' },
       { id: 'repos.approve', label: 'Give a pull or merge request an approving review, under your login. You confirm each one', optionOf: 'repos.manage' },
       { id: 'repos.automerge', label: 'Switch on auto-merge for a pull or merge request. You confirm each one', optionOf: 'repos.manage' },

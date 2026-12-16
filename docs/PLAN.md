@@ -355,7 +355,7 @@ instructions and the "holds more than the caller" comparison all use it.
 | Capability added in WP-R | Allows |
 |---|---|
 | `repos.manage` | read every repo of the caller's project from the forge (fetch, CI, pull and merge requests); for the repos of the caller's level and below drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Writes nothing on the forge. Not part of the manager role. |
-| `repos.publish`, `repos.pr`, `repos.comment`, `repos.approve`, `repos.automerge`, `repos.merge` | options of `repos.manage` (11.16) |
+| `repos.publish`, `repos.pr`, `repos.close`, `repos.comment`, `repos.approve`, `repos.automerge`, `repos.merge` | options of `repos.manage` (11.16) |
 
 | Capability added with agents' bridge requests (2026-12-11) | Allows |
 |---|---|
@@ -2090,7 +2090,7 @@ Agents with `repos.manage` and the matching option ask the host to write on the 
 | `anet repo pr show <repo> [N]` | `repos.manage` | reads one, or lists the open ones |
 | `anet repo pr open <repo> <branch> --title T [--to B] [--body-file F] [--draft]` | `repos.pr` | opens one from a published branch |
 | `anet repo pr edit <repo> N [--title T] [--body-file F] [--to B]` | `repos.pr` | changes title, text or target |
-| `anet repo pr close <repo> N` | `repos.pr` | closes it without merging; refused once it is no longer open |
+| `anet repo pr close <repo> N` | `repos.close` | closes it without merging; refused once it is no longer open |
 | `anet repo pr comment <repo> N --body-file F` | `repos.comment` | |
 | `anet repo pr approve <repo> N [--body T]` | `repos.approve` | |
 | `anet repo pr automerge <repo> N [--method M]` | `repos.automerge` | merges once checks pass, at once if they have |
