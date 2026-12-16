@@ -19,7 +19,7 @@ setup-backend:
 	$(PY) -m pip install --quiet --upgrade pip
 	$(PY) -m pip install --quiet -e '.[dev]'
 
-# Last: reuse the user's terok (TEROK_PYTHON, PATH) or install the pinned one, then `terok setup`.
+# Last: reuse the user's terok (TEROK_PATH, TEROK_PYTHON, PATH) or install the pinned one, then `terok setup`.
 setup-terok:
 	$(PY) -m agent_dashboard --setup
 

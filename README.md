@@ -28,8 +28,8 @@ Status: alpha, built for one user on one Linux machine. See [SECURITY.md](SECURI
 **terok.** The dashboard runs terok as a separate program (terok cannot share its Python
 environment: they need different `agent-client-protocol` versions). It uses, in this order:
 
-1. `TEROK_PYTHON`: the Python your terok is installed in, e.g. `<env>/bin/python`. terok need
-   not be on `PATH`.
+1. `TEROK_PATH`: your `terok` command, e.g. `<env>/bin/terok`. terok need not be on `PATH`.
+   (`TEROK_PYTHON` names terok's Python instead, for a terok without a `terok` command.)
 2. The `terok` command on `PATH`.
 3. Its own terok, `terok==0.10.1` in `~/.local/share/agentDashboard/terok`, which
    `agentDashboard --setup` installs when neither of the above is there.
@@ -68,8 +68,8 @@ agentDashboard
 **terok in another env.** Keep terok where it is and point the dashboard at it, either way:
 
 ```
-TEROK_PYTHON=<terok's env>/bin/python agentDashboard --setup   # once
-TEROK_PYTHON=<terok's env>/bin/python agentDashboard
+TEROK_PATH=<terok's env>/bin/terok agentDashboard --setup   # once
+TEROK_PATH=<terok's env>/bin/terok agentDashboard
 # or put that env's bin/ on PATH:  PATH=<terok's env>/bin:$PATH agentDashboard
 ```
 
@@ -105,8 +105,8 @@ packages apart from the env's own (with terok in another env):
 
 ```
 micromamba activate dashboard
-TEROK_PYTHON=<terok's env>/bin/python make setup VENV=$CONDA_PREFIX/venv
-TEROK_PYTHON=<terok's env>/bin/python AGENT_DASHBOARD_VENV=$CONDA_PREFIX/venv bin/agentDashboard
+TEROK_PATH=<terok's env>/bin/terok make setup VENV=$CONDA_PREFIX/venv
+TEROK_PATH=<terok's env>/bin/terok AGENT_DASHBOARD_VENV=$CONDA_PREFIX/venv bin/agentDashboard
 ```
 
 `make setup VENV=$CONDA_PREFIX` installs into the env itself instead. Development: `make check` (linters and tests), `make e2e` (browser
@@ -176,7 +176,7 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
 
 ## terok
 
-- The dashboard calls terok's own Python (found automatically; override with `TEROK_PYTHON`).
+- The dashboard calls terok's own Python (found automatically; override with `TEROK_PATH`).
 - Every dashboard project runs its agents in one terok project. By default the dashboard
   creates it at the first Start, named `agentdash-<project id>`, with an empty repository of
   its own and the shared folder mounted read-only at `/agentdash`; deleting the dashboard
