@@ -849,6 +849,49 @@ def cmd_repo_pr(box: str, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _print_repo(result: dict) -> None:
+    print("{} {} ({})".format(result.get("repo"), result.get("url"), result.get("status")))
+    for key, label in (
+        ("default_branch", "default branch"),
+        ("change_project", "pull requests go to"),
+        ("ci_project", "CI read from"),
+        ("forge_account", "account"),
+    ):
+        if result.get(key):
+            print(f"  {label}: {result[key]}")
+    if result.get("protected"):
+        print("  protected: " + ", ".join(result["protected"]))
+
+
+def cmd_repo_add(box: str, args: argparse.Namespace) -> int:
+    params = {"url": args.url}
+    for key in ("name", "default_branch"):
+        if getattr(args, key):
+            params[key] = getattr(args, key)
+    if args.protected is not None:
+        params["protected"] = args.protected
+    _print_repo(control(box, "repos.add", params, args.timeout))
+    return EXIT_OK
+
+
+def cmd_repo_set(box: str, args: argparse.Namespace) -> int:
+    params = {"repo": args.repo}
+    for key in ("default_branch", "ci_project", "change_project", "forge_account"):
+        value = getattr(args, key)
+        if value is not None:
+            params[key] = value
+    if args.protected is not None:
+        params["protected"] = args.protected
+    _print_repo(control(box, "repos.set", params, args.timeout))
+    return EXIT_OK
+
+
+def cmd_repo_remove(box: str, args: argparse.Namespace) -> int:
+    result = control(box, "repos.remove", {"repo": args.repo}, args.timeout)
+    print("removed " + str(result.get("removed")))
+    return EXIT_OK
+
+
 def cmd_repo_drop(box: str, args: argparse.Namespace) -> int:
     result = control(box, "repos.drop", {"repo": args.repo, "branch": args.branch}, args.timeout)
     print("dropped " + str(result.get("dropped")))
@@ -1145,6 +1188,35 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--method", choices=("merge", "squash", "rebase"))
         if name != "show":
             p.add_argument("--reason", help="why, shown to the user")
+    p = add_repo("add", "repos.configure: add a forge repo to the project's Repos", cmd_repo_add)
+    p.add_argument("url", help="https://, ssh:// or user@host:path")
+    p.add_argument("--name", help="repo name (default: from the URL)")
+    p.add_argument("--default-branch", dest="default_branch", help="default: the remote's HEAD")
+    p.add_argument(
+        "--protected", nargs="*", metavar="GLOB", help="protected branches (default: the default)"
+    )
+    p = add_repo(
+        "set",
+        "repos.configure: edit a repo entry (an empty value clears a field)",
+        cmd_repo_set,
+    )
+    p.add_argument("repo", help="repo name")
+    p.add_argument("--default-branch", dest="default_branch")
+    p.add_argument("--protected", nargs="*", metavar="GLOB", help="replaces the list")
+    p.add_argument(
+        "--pr-to",
+        dest="change_project",
+        metavar="OWNER/NAME",
+        help="project pull or merge requests go to (\"\": the CI project, else the URL's)",
+    )
+    p.add_argument(
+        "--ci-from", dest="ci_project", metavar="OWNER/NAME", help="project whose CI is read"
+    )
+    p.add_argument(
+        "--account", dest="forge_account", help="login for pull or merge requests (\"\": any)"
+    )
+    p = add_repo("remove", "repos.configure: remove a repo entry and its mirror", cmd_repo_remove)
+    p.add_argument("repo", help="repo name")
     p = add_repo("drop", "repos.manage: delete an agents/<slug>/<branch> ref", cmd_repo_drop)
     p.add_argument("repo", help="repo name")
     p.add_argument("branch", help="agents/<slug>/<branch>")
