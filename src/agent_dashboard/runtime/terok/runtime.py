@@ -35,7 +35,7 @@ from agent_dashboard.runtime.claude_api.runtime import (
     headless_launch,
 )
 from agent_dashboard.runtime.claude_api.session import ClaudeApiSession
-from agent_dashboard.runtime.providers import Providers
+from agent_dashboard.runtime.providers import OPENCODE_PROVIDERS, Providers
 from agent_dashboard.runtime.terok.cli import TerokCli, TerokError
 from agent_dashboard.runtime.terok.container import ContainerFiles, candidates
 from agent_dashboard.runtime.terok.session import TerokSession
@@ -1099,7 +1099,7 @@ class TerokRuntime(AgentRuntime):
             # project settings (CLAUDE.md, MCP servers, skills of other work), PLAN.md 9.8.
             env |= CLAUDE_ISOLATION_ENV
             meta = CLAUDE_SESSION_META
-        if provider == "opencode":
+        if provider == "opencode" or provider in OPENCODE_PROVIDERS:
             if agent.unrestricted:
                 env["OPENCODE_PERMISSION"] = '{"*":"allow"}'
             # opencode also reads Claude's files (~/.claude/CLAUDE.md, .claude/skills); the
@@ -1108,7 +1108,17 @@ class TerokRuntime(AgentRuntime):
             env["OPENCODE_CONFIG_CONTENT"] = json.dumps(
                 {"instructions": [f"{CONTAINER_CONFIG}/instructions.md"]}
             )
-            argv = cli.acp_argv(state["container"], "opencode", env, "acp")
+            if provider in OPENCODE_PROVIDERS:
+                # ``<id> --version`` writes the provider's config (base URL, key, models) and
+                # runs ``opencode --version``; its output goes to stderr, stdout is ACP's.
+                script = (
+                    f"command -v {provider}-acp >/dev/null || {{ echo 'this image has no "
+                    f"{provider}; rebuild it (terok project build)' >&2; exit 127; }}; "
+                    f"{provider} --version >&2 && exec {provider}-acp"
+                )
+                argv = cli.acp_argv(state["container"], "sh", env, "-c", script)
+            else:
+                argv = cli.acp_argv(state["container"], "opencode", env, "acp")
         else:
             argv = cli.acp_argv(state["container"], f"terok-{provider}-acp", env)
         session = TerokSession(

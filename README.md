@@ -19,7 +19,8 @@ Status: alpha, built for one user on one Linux machine. See [SECURITY.md](SECURI
 ## Requirements
 
 - Linux with podman and Python 3.12+, and [pipx](https://pipx.pypa.io)
-- An account for the agent CLI you use (Claude Code, Codex, OpenCode or a Claude API key)
+- An account for the agent CLI you use (Claude Code, Codex, OpenCode or a Claude API key), or an
+  API key of Helmholtz Blablador, KISSKI, OpenRouter or Opper
 - Optional: a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway for the
   compute bridge
 
@@ -155,6 +156,7 @@ provider you intend to use and complete its sign-in before selecting it on the a
 | **Codex** | Click **Sign in** and select the ChatGPT account you want Terok to use. Restart the agent session. The host Codex sign-in and the account in the Terok vault can differ. The dashboard’s picker can show models that the Terok account cannot use. |
 | **Claude API** | Save an Anthropic API key under this provider. The dashboard stores it in the Terok vault as `anthropicapi`. Start a new Terok task with **Claude API** selected so it gets the vault route. Claude runs headless in that task and resumes its conversation across turns. |
 | **OpenCode** | Start a Terok task and select it to open the sign-in terminal. Credential scope follows Terok’s OpenCode mounts. |
+| **Blablador, KISSKI, OpenRouter, Opper** | OpenCode with that provider. Click **Sign in** and paste the provider’s API key into `terok auth <provider>`; Terok keeps it in its vault. New tasks get it; the model list comes from the provider at the first start. Images built before Terok 0.10.1 lack Opper: rebuild them. |
 
 ### Register a custom ACP adapter
 

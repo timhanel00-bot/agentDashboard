@@ -158,7 +158,7 @@ class ProviderAuthRequest(BaseModel):
 
 @router.post("/api/runtimes/terok/auth/{provider}", status_code=204)
 async def authenticate_provider(
-    provider: Literal["claude", "codex", "opencode"],
+    provider: Literal["claude", "codex", "opencode", "blablador", "kisski", "openrouter", "opper"],
     body: ProviderAuthRequest,
     services: ServicesDep,
 ) -> None:

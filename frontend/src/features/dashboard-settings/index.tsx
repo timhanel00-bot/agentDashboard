@@ -13,8 +13,12 @@ import { ClaudeApiSettings } from '../claude-api/ClaudeApiSettings';
 import { ForgeTokens } from '../repos/ForgeTokens';
 import { CliConfigEditor } from '../settings/CliConfigEditor';
 
-function supportsTerokSignIn(provider: string): provider is 'claude' | 'codex' | 'opencode' {
-  return provider === 'claude' || provider === 'codex' || provider === 'opencode';
+/** OpenCode with a provider of terok's (key in terok's vault, `terok auth <id>`). */
+const OPENCODE_PROVIDERS = ['blablador', 'kisski', 'openrouter', 'opper'] as const;
+type SignInProvider = 'claude' | 'codex' | 'opencode' | (typeof OPENCODE_PROVIDERS)[number];
+
+function supportsTerokSignIn(provider: string): provider is SignInProvider {
+  return ['claude', 'codex', 'opencode', ...OPENCODE_PROVIDERS].includes(provider);
 }
 
 function Providers() {
@@ -71,7 +75,7 @@ function Providers() {
     }
   };
 
-  const signIn = async (provider: 'claude' | 'codex' | 'opencode') => {
+  const signIn = async (provider: SignInProvider) => {
     setAuthPending(true);
     setAuthStatus('');
     setAuthError(null);
@@ -98,6 +102,7 @@ function Providers() {
           <li><strong>Claude Code and Codex.</strong> Select the provider and use <strong>Sign in</strong> to authenticate through Terok. Check the account in the sign-in flow, then restart the agent session. The model picker can include models that the signed-in account cannot use.</li>
           <li><strong>Claude API.</strong> Save an Anthropic API key here, then select Claude API for a new Terok task so the task gets its vault route.</li>
           <li><strong>OpenCode.</strong> Start a Terok agent and use its task to open the sign-in terminal. Credential scope follows the task’s Terok mounts.</li>
+          <li><strong>Helmholtz Blablador, KISSKI, OpenRouter and Opper.</strong> OpenCode with that provider. <strong>Sign in</strong> opens <code>terok auth &lt;provider&gt;</code>, where you paste the provider’s API key; it stays in Terok’s vault. Tasks created afterwards get it. The model list comes from the provider at the first start.</li>
           <li><strong>Custom provider.</strong> Install and configure its ACP adapter and credentials in Terok first. <strong>Add provider</strong> registers a name in the picker. It expects <code>terok-&lt;id&gt;-acp</code> on the task’s <code>PATH</code>. Custom providers have no sign-in or API-key form here.</li>
         </ul>
       </details>

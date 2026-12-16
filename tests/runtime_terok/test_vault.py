@@ -27,6 +27,10 @@ def test_provider_sign_in_uses_terok_project_and_keeps_auth_in_terminal(
     assert client.post(path, json={}).status_code == 204
     assert launched == [("auth", "codex", "--project", "agent-dashboard-test"), ("auth", "codex")]
     assert client.post("/api/runtimes/terok/auth/opencode", json={}).status_code == 422
+    # OpenCode's providers store their key with terok, like Codex.
+    launched.clear()
+    assert client.post("/api/runtimes/terok/auth/blablador", json={}).status_code == 204
+    assert launched == [("auth", "blablador")]
 
 
 def test_opencode_sign_in_opens_the_running_agents_task(app, client, fake_terok, monkeypatch):

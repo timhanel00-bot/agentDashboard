@@ -20467,7 +20467,11 @@
               "enum": [
                 "claude",
                 "codex",
-                "opencode"
+                "opencode",
+                "blablador",
+                "kisski",
+                "openrouter",
+                "opper"
               ],
               "title": "Provider",
               "type": "string"
