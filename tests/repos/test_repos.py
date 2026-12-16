@@ -145,11 +145,14 @@ async def test_whole_flow(services, forge, tmp_path):
     assert any("published" in m.body for m in notes)
 
 
-async def test_agents_cannot_add_or_edit_repos(services):
+async def test_agents_edit_repo_entries_only_with_repos_configure(services):
     from agent_dashboard.capabilities.operations import OPERATIONS
 
     names = {n for n in OPERATIONS if n.startswith("repos.")}
     assert names == {
+        "repos.add",
+        "repos.set",
+        "repos.remove",
         "repos.list",
         "repos.submit",
         "repos.fetch",
@@ -161,8 +164,11 @@ async def test_agents_cannot_add_or_edit_repos(services):
         "repos.bundle",
         *(f"repos.pr_{a}" for a in PR_ACTIONS),
     }
+    assert {OPERATIONS[n].capability for n in ("repos.add", "repos.set", "repos.remove")} == {
+        "repos.configure"
+    }
     agent = add_agent(services, "a", capabilities=["repos.manage"])
-    with pytest.raises(ControlError, match="unknown operation"):
+    with pytest.raises(ControlDenied, match="switched off for you"):
         await services.get("control").handle(agent.id, "repos.add", {"url": "/x"})
     plain = add_agent(services, "b")
     with pytest.raises(ControlDenied, match="repos.manage"):

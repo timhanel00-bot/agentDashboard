@@ -61,6 +61,10 @@ CAPABILITIES: dict[str, str] = {
         "handed-in branches and hand them (and bundles made by repo commands) over to your "
         "level and below. Writes nothing on the forge."
     ),
+    "repos.configure": (
+        "Add, edit and remove the project's repo entries in Repos: URL, branches, where pull "
+        "requests go, the forge account."
+    ),
     "repos.publish": "Push branches to the forge; the user approves each push.",
     "repos.pr": "Open pull or merge requests and edit their title, text and target.",
     "repos.close": "Close pull or merge requests without merging them.",
@@ -91,6 +95,7 @@ CAPABILITIES: dict[str, str] = {
 
 # Options and the capability each one widens (module docstring).
 OPTION_OF: dict[str, str] = {
+    "repos.configure": "repos.manage",
     "repos.publish": "repos.manage",
     "repos.pr": "repos.manage",
     "repos.close": "repos.manage",

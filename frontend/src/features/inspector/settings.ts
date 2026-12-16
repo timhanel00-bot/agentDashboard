@@ -54,6 +54,7 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
     label: 'Repositories',
     capabilities: [
       { id: 'repos.manage', label: 'Read the repos of its level: fetch, CI, pull requests; sort handed-in branches' },
+      { id: 'repos.configure', label: 'Add, edit and remove the repos of the project: branches, where pull requests go, the account', optionOf: 'repos.manage' },
       { id: 'repos.publish', label: 'Push branches to GitHub or GitLab. You approve each push', optionOf: 'repos.manage' },
       { id: 'repos.pr', label: 'Open and edit pull or merge requests. You approve each one', optionOf: 'repos.manage' },
       { id: 'repos.close', label: 'Close pull or merge requests without merging. You approve each one', optionOf: 'repos.manage' },
