@@ -1,17 +1,89 @@
 /**
- * The log book (PLAN.md 11.17): every finished item as it was when it was closed, newest
- * completion first, kept after the item, its team or its project are gone. The search is a
- * regular expression (case ignored) over title, goal, milestones, team and group.
+ * The log book (PLAN.md 11.17): every task by its state. Open ones (to do, not yet started,
+ * running, in review) come from the board as they are now; completed ones are kept as they were
+ * when they were closed, newest completion first, after the item, its team or its project are
+ * gone. A chip per state filters; the search is a regular expression (case ignored) over title,
+ * goal, milestones, team and group.
  */
 import { ChevronDown, ChevronRight, Flag, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { onEvent } from '../../app/store';
 import { Button, confirmAction, EmptyState, ErrorText, Select, Spinner, TextInput } from '../../ui';
 import { compact } from './size';
-import { fetchLog, forgetLogEntry, type BoardProject, type LogEntry } from './store';
-import { DIFFICULTY_TITLE, PRIORITY_TITLE } from './words';
+import { fetchLog, forgetLogEntry, useBoard, type BoardProject, type LogEntry, type TaskState, type TaskView } from './store';
+import { DIFFICULTY_TITLE, PRIORITY_TITLE, STATE_TONE } from './words';
 
 const PAGE = 100;
+
+/** The states in the order the log book lists them, with the log book's names for them. */
+export const LOG_STATES: [TaskState, string][] = [
+  ['todo', 'To do'],
+  ['staffing', 'Not yet started'],
+  ['running', 'Running'],
+  ['review', 'In review'],
+  ['done', 'Completed'],
+];
+const LOG_LABEL = Object.fromEntries(LOG_STATES) as Record<TaskState, string>;
+
+/** Whether an open task matches the search (the same fields as the server searches). */
+function matches(task: TaskView, pattern: RegExp | null): boolean {
+  if (!pattern) return true;
+  const text = [
+    task.title,
+    task.description ?? '',
+    task.group_name ?? '',
+    ...task.milestones.map((m) => m.text),
+    ...task.members.map((m) => m.name),
+  ].join('\n');
+  return pattern.test(text);
+}
+
+function OpenEntry({ task }: { task: TaskView }) {
+  const [open, setOpen] = useState(false);
+  const lead = task.members.find((m) => m.lead);
+  return (
+    <li className="tb-log__entry" data-open={open || undefined}>
+      <button type="button" className="tb-log__head" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+        <span className="tb-log__state" data-tone={STATE_TONE[task.state]}>
+          {LOG_LABEL[task.state]}
+        </span>
+        <span className="tb-log__title">{task.title}</span>
+        {task.priority !== null && (
+          <span className="tb-rating" data-kind="priority" data-level={task.priority} title={`Priority ${task.priority}`}>
+            <Flag size={11} aria-hidden />
+            {PRIORITY_TITLE[task.priority]}
+          </span>
+        )}
+      </button>
+      <div className="tb-log__line tb-muted">
+        {task.members.length ? task.members.map((m) => m.name).join(', ') : 'no team'}
+        {lead && ` · led by ${lead.name}`}
+        {task.started_at && ` · started ${day(task.started_at)}`}
+        {!open && task.milestones.length > 0 && ` · ${task.milestones.at(-1)!.text}`}
+      </div>
+      {open && (
+        <div className="tb-log__body">
+          {task.description && <p className="tb-log__goal">{task.description}</p>}
+          {task.milestones.length > 0 && (
+            <ol className="tb-log__milestones">
+              {task.milestones.map((m) => (
+                <li key={m.id}>
+                  <span className="tb-muted">{day(m.at)} </span>
+                  {m.text}
+                </li>
+              ))}
+            </ol>
+          )}
+          <div className="tb-log__facts tb-muted">
+            {task.group_name && <span>Group {task.group_name}</span>}
+            <span>created {day(task.created_at)}</span>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
@@ -104,6 +176,9 @@ export function LogBook({ projects }: { projects: BoardProject[] }) {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
+  const [shown, setShown] = useState<Set<TaskState>>(() => new Set(LOG_STATES.map(([s]) => s)));
+  const tasks = useBoard((s) => s.tasks);
+  const showDone = shown.has('done');
 
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(query.trim()), 250);
@@ -112,6 +187,12 @@ export function LogBook({ projects }: { projects: BoardProject[] }) {
 
   const load = useCallback(
     async (more = false) => {
+      if (!showDone) {
+        setEntries([]);
+        setTotal(0);
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         const page = await fetchLog({
@@ -131,7 +212,7 @@ export function LogBook({ projects }: { projects: BoardProject[] }) {
     },
     // entries.length only matters for "more", which the button passes explicitly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [debounced, project],
+    [debounced, project, showDone],
   );
 
   useEffect(() => {
@@ -162,6 +243,26 @@ export function LogBook({ projects }: { projects: BoardProject[] }) {
     }
   };
 
+  let pattern: RegExp | null = null;
+  try {
+    pattern = debounced ? new RegExp(debounced, 'i') : null;
+  } catch {
+    pattern = /(?!)/; // an invalid expression matches nothing; the server names the error
+  }
+  const openTasks = Object.values(tasks).filter(
+    (t) => t.state !== 'done' && shown.has(t.state) && (!project || t.project === project) && matches(t, pattern),
+  );
+  const openByState = LOG_STATES.filter(([s]) => s !== 'done')
+    .map(([s, label]) => [label, openTasks.filter((t) => t.state === s)] as const)
+    .filter(([, list]) => list.length > 0);
+  const toggle = (state: TaskState) =>
+    setShown((prev) => {
+      const next = new Set(prev);
+      if (next.has(state)) next.delete(state);
+      else next.add(state);
+      return next;
+    });
+
   const days: [string, LogEntry[]][] = [];
   for (const entry of entries) {
     const key = day(entry.done_at);
@@ -187,18 +288,49 @@ export function LogBook({ projects }: { projects: BoardProject[] }) {
           options={[{ value: '', label: 'All projects' }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
         />
         <span className="tb-muted tb-log__count">
-          {total} {total === 1 ? 'entry' : 'entries'} · newest completion first
+          {openTasks.length} open · {total} completed, newest first
         </span>
       </div>
+      <div className="tb-log__states" role="group" aria-label="Show tasks that are">
+        {LOG_STATES.map(([state, label]) => (
+          <button
+            key={state}
+            type="button"
+            className="tb-log__chip"
+            aria-pressed={shown.has(state)}
+            data-tone={STATE_TONE[state]}
+            onClick={() => toggle(state)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <ErrorText error={error} />
-      {loading && !entries.length ? (
+      {openByState.map(([label, list]) => (
+        <div key={label} className="tb-log__day">
+          <h4 className="tb-log__date">
+            {label} ({list.length})
+          </h4>
+          <ul className="tb-log__list">
+            {list.map((t) => (
+              <OpenEntry key={t.id} task={t} />
+            ))}
+          </ul>
+        </div>
+      ))}
+      {loading && !entries.length && showDone ? (
         <div className="tb-loading">
           <Spinner />
         </div>
       ) : !entries.length ? (
-        <EmptyState>{debounced || project ? 'Nothing matches.' : 'Closed tasks are written here.'}</EmptyState>
+        !openTasks.length && (
+          <EmptyState>
+            {!shown.size ? 'Choose a state above.' : debounced || project ? 'Nothing matches.' : 'No tasks yet.'}
+          </EmptyState>
+        )
       ) : (
         <>
+          {openByState.length > 0 && <h3 className="tb-log__section">Completed</h3>}
           {days.map(([label, list]) => (
             <div key={label} className="tb-log__day">
               <h4 className="tb-log__date">{label}</h4>
