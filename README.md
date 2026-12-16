@@ -18,63 +18,66 @@ Status: alpha, built for one user on one Linux machine. See [SECURITY.md](SECURI
 
 ## Requirements
 
-- Linux, `make`, `git`, Python 3.12+ with `venv` (Debian/Ubuntu: `python3-venv`), Node.js
-  (current LTS) and npm to build the frontend; `make setup` needs PyPI and npm reachable
-- For real agents: terok with podman, and an account for the agent CLI you use
+- Linux with podman (for terok's containers), Python 3.12+, Node.js and npm (to build the
+  frontend), `make` and `git` for a checkout; PyPI and npm must be reachable while installing
+- An account for the agent CLI you use (Claude Code, Codex, OpenCode or a Claude API key)
 - Optional: a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway for the
   compute bridge
 
-## Start
+**terok.** The dashboard runs terok as a separate program (terok cannot share its Python
+environment: they need different `agent-client-protocol` versions). It uses, in this order:
+
+1. `TEROK_PYTHON`: the Python your terok is installed in, e.g. `<env>/bin/python`. terok need
+   not be on `PATH`.
+2. The `terok` command on `PATH`.
+3. Its own terok, `terok==0.10.1` in `~/.local/share/agentDashboard/terok`, which
+   `agentDashboard --setup` installs when there is no `terok` on `PATH`.
+
+terok ties its setup to the exact interpreter path that ran `terok setup`; the dashboard takes
+that path from the first line of the `terok` command next to the interpreter (or on `PATH`), so
+`<env>/bin/python` and `<env>/bin/python3.14` both work. A terok of another version works with
+a note at start; the dashboard is tested with 0.10.1.
+
+## Install
+
+Into the active Python environment (a venv, a conda or micromamba env), as a package with an
+`agentDashboard` command:
+
+```
+pip install git+https://github.com/timhanel00-bot/agentDashboard.git
+agentDashboard        # serves http://127.0.0.1:8737; --port N for another port
+```
+
+`pip` builds the frontend while installing, so Node.js and npm must be on `PATH` then.
+With conda or micromamba, everything comes from conda-forge:
+
+```
+micromamba create -n dashboard -c conda-forge "python>=3.12" nodejs git   # new env
+micromamba install -n <env> -c conda-forge nodejs git                     # or into an existing one
+micromamba activate dashboard
+pip install git+https://github.com/timhanel00-bot/agentDashboard.git
+agentDashboard --setup   # reuses the terok on PATH, else installs its own; runs `terok setup`
+agentDashboard
+```
+
+To reuse a terok that is not on `PATH`: `TEROK_PYTHON=<terok's env>/bin/python agentDashboard`.
+Without terok (scripted replies, to try things out): `agentDashboard --fake`. Otherwise the
+dashboard does not start when it finds no usable terok, and says why.
+
+## From a checkout (development)
 
 ```
 git clone https://github.com/timhanel00-bot/agentDashboard.git && cd agentDashboard
-make setup            # once: virtualenv in ~/.local/share/agentDashboard/venv, npm install
-make build            # the frontend the server serves
-bin/agentDashboard    # serves http://127.0.0.1:8737
+make setup            # Python and npm packages, terok (as --setup does), frontend build
+bin/agentDashboard
 ```
 
 `make setup` picks the newest `python3.12`+ on PATH (`make setup PYTHON=...` to choose) and
 installs the checkout editable into `~/.local/share/agentDashboard/venv`, one venv for every
 checkout: the last checkout that ran `make setup` is the code that runs. For a second checkout
-use its own venv: `make setup VENV=$PWD/.venv` and `AGENT_DASHBOARD_VENV=$PWD/.venv bin/agentDashboard`. `bin/agentDashboard --port N` picks another port. `TEROK_PYTHON= bin/agentDashboard` runs with
-the fake runtime only. Development: `make check` (linters and tests), `make e2e` (browser
+use its own venv: `make setup VENV=$PWD/.venv` and `AGENT_DASHBOARD_VENV=$PWD/.venv
+bin/agentDashboard`; into a conda env: `make setup VENV=$CONDA_PREFIX`. Development: `make check` (linters and tests), `make e2e` (browser
 walk-through, see `docs/DEVELOPING.md`).
-
-### With conda or micromamba
-
-The env needs Python 3.12+, Node.js (with npm), `make` and `git`, all from conda-forge; terok
-can be installed in the same env (podman comes from the system):
-
-```
-micromamba create -n dashboard -c conda-forge "python>=3.12" nodejs make git
-micromamba activate dashboard
-```
-
-Into an env that already exists (for example the one terok is in), add what is missing:
-
-```
-micromamba install -n <env> -c conda-forge nodejs make git
-```
-
-The dashboard never imports terok: it runs a small helper with the Python that has terok
-installed, which it reads from the first line (`#!...`) of the `terok` command on `PATH`. So
-install terok into the env and start the dashboard from
-the activated env. To start it without activating, set `TEROK_PYTHON` to that Python: the
-interpreter in which `import terok` works, not a path to terok itself; with terok in the env
-that is `TEROK_PYTHON=$CONDA_PREFIX/bin/python`. Then choose where the dashboard's own packages go:
-
-- **Own venv (default, recommended).** Built from the env's Python; the dashboard's packages
-  cannot clash with terok's.
-  ```
-  make setup && make build
-  bin/agentDashboard
-  ```
-- **Directly in the env.** No extra venv; the dashboard's and terok's packages share the env, so
-  a version conflict between them is possible.
-  ```
-  make setup VENV=$CONDA_PREFIX && make build
-  AGENT_DASHBOARD_VENV=$CONDA_PREFIX bin/agentDashboard
-  ```
 
 ## First use
 
@@ -83,7 +86,7 @@ middle. Press Start on the orchestrator (on its card, or in the inspector after 
 and talk to it with "Open chat". There is nothing to set up first. The very first Start of a
 project prepares its terok project in the background (a second or so; the card shows the
 progress). If terok's credential vault is locked, the card says so: run `terok vault unlock`
-in a terminal and press Start again. Without terok, everything runs on the fake runtime.
+in a terminal and press Start again. With `--fake`, everything runs on the fake runtime.
 
 ## Tour
 

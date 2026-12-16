@@ -32,7 +32,9 @@ from agent_dashboard.services import Services, ServicesDep
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["runtimes"])
-NOT_INSTALLED = "terok runtime unavailable: terok is not installed (no `terok` launcher on PATH)"
+NOT_INSTALLED = (
+    "terok runtime unavailable: switched off (TEROK_PYTHON= or --fake), or not installed"
+)
 
 
 def build_runtime(services: Services) -> TerokRuntime | None:

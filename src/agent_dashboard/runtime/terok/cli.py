@@ -11,9 +11,12 @@ import json
 import logging
 import os
 import shutil
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
+
+from agent_dashboard.runtime.terok import install
 
 log = logging.getLogger(__name__)
 
@@ -26,16 +29,34 @@ class TerokError(Exception):
 
 
 def find_terok_python() -> Path | None:
-    """terok's interpreter, from the shebang of the ``terok`` launcher on ``PATH``.
+    """The interpreter terok runs with.
 
-    ``TEROK_PYTHON`` overrides the lookup (and an empty value disables terok).
+    In this order: ``TEROK_PYTHON`` (an empty value disables terok); the ``terok`` on ``PATH``,
+    with exactly the interpreter of its first line (a terok the user already has); the
+    dashboard's own pinned terok (``install``). terok ties its setup receipts to the interpreter
+    path that ran ``terok setup``, so the dashboard spells it as that ``terok`` command does.
     """
     override = os.environ.get("TEROK_PYTHON")
     if override is not None:
         path = Path(override)
-        return path if override and path.exists() else None
-    launcher = shutil.which("terok") or shutil.which("terokctl")
-    if not launcher:
+        if not override or not path.exists():
+            return None
+        # The terok command next to it (or on PATH) names the spelling `terok setup` used.
+        for spelled in (launcher_python(path.parent / "terok"), launcher_python()):
+            if spelled is not None and spelled != path and os.path.samefile(spelled, path):
+                return spelled
+        return path
+    launcher = launcher_python()
+    if launcher is not None:
+        return launcher
+    python = install.managed_python()
+    return python if python.exists() else None
+
+
+def launcher_python(launcher: Path | str | None = None) -> Path | None:
+    """The interpreter in the first line (``#!``) of a ``terok`` command (default: on PATH)."""
+    launcher = launcher or shutil.which("terok") or shutil.which("terokctl")
+    if not launcher or not Path(launcher).is_file():
         return None
     try:
         first = Path(launcher).read_text(errors="replace").splitlines()[0]
@@ -43,9 +64,93 @@ def find_terok_python() -> Path | None:
         return None
     if not first.startswith("#!"):
         return None
-    interpreter = first[2:].strip().split()[0]
-    path = Path(interpreter)
+    path = Path(first[2:].strip().split()[0])
     return path if path.exists() else None
+
+
+def terok_version(python: Path) -> str | None:
+    try:
+        done = subprocess.run(
+            [str(python), "-c", "import importlib.metadata as m; print(m.version('terok'))"],
+            capture_output=True, text=True, timeout=60, check=False,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def terok_command(python: Path | None = None) -> str:
+    """The ``terok`` command installed with ``python``, for what the user runs in a terminal."""
+    python = python or find_terok_python()
+    if python is None:
+        return str(install.managed_command())
+    command = python.parent / "terok"
+    return str(command) if command.exists() else "terok"
+
+
+SETUP_HINT = (
+    " terok's own setup is out of date (after a terok update, or when another terok ran its "
+    "setup): run `{command} setup` in a terminal, then press Start again."
+)
+
+
+def explain(error: str) -> str:
+    """terok's error, with what to do when it is one the user fixes in a terminal."""
+    if "SetupRequiredError" in error or "Run setup again" in error:
+        return error.rstrip() + SETUP_HINT.format(command=terok_command())
+    return error
+
+
+def terok_problem() -> str | None:
+    """Why the dashboard cannot run terok, None when it can (or terok is switched off)."""
+    override = os.environ.get("TEROK_PYTHON")
+    if override == "":
+        return None
+    python = find_terok_python()
+    if python is None:
+        if override is not None:
+            return f"TEROK_PYTHON={override} does not exist"
+        return (
+            "no terok found (no `terok` command on PATH, and the dashboard's own is not "
+            "installed): run `agentDashboard --setup`, or start it where your terok is on PATH"
+        )
+    if terok_version(python) is None:
+        where = f"TEROK_PYTHON={override}" if override is not None else str(python)
+        return f"{where} cannot import terok: it is not the Python terok is installed in"
+    return None
+
+
+SETUP_STATUS_SCRIPT = (
+    "from terok.lib.core.setup import check_setup\n"
+    "from terok_util.setup import setup_status\n"
+    "print(setup_status(check_setup()).value)\n"
+)
+
+
+def setup_status(python: Path) -> str | None:
+    """terok's own, read-only view of its setup: ``ready``, ``stale``, ``missing``, ...; None
+    when it cannot be read (an older terok without the check)."""
+    try:
+        done = subprocess.run(
+            [str(python), "-c", SETUP_STATUS_SCRIPT],
+            capture_output=True, text=True, timeout=120, check=False,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    lines = done.stdout.strip().splitlines()
+    return lines[-1] if done.returncode == 0 and lines else None
+
+
+def version_warning(python: Path | None = None) -> str | None:
+    """A note when the terok in use is not the version the dashboard is tested with."""
+    python = python or find_terok_python()
+    version = terok_version(python) if python else None
+    if version and version != install.TEROK_VERSION:
+        return (
+            f"terok {version} ({python}) is in use; this dashboard is tested with "
+            f"{install.TEROK_VERSION}"
+        )
+    return None
 
 
 class TerokCli:
@@ -122,7 +227,7 @@ class TerokCli:
             detail = "; ".join(tail[-3:]) or f"exit code {proc.returncode}"
             raise TerokError(f"terok {command} gave no result: {detail}")
         if not payload.get("ok"):
-            raise TerokError(str(payload.get("error") or "unknown terok error"))
+            raise TerokError(explain(str(payload.get("error") or "unknown terok error")))
         return payload.get("result")
 
     async def exec(

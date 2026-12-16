@@ -24,14 +24,14 @@ from pydantic import (
 )
 
 from agent_dashboard.capabilities.registry import CAPABILITIES
-from agent_dashboard.config import PROJECT_ROOT
 from agent_dashboard.domain.base import DomainModel
 from agent_dashboard.domain.graph import RankName
 from agent_dashboard.presets.logo import logo_file
+from agent_dashboard.resources import resource
 
 log = logging.getLogger(__name__)
 
-BUILTIN_PRESETS = PROJECT_ROOT / "presets"
+BUILTIN_PRESETS = resource("presets")
 # The user's order of the palette, in the directory of the user presets. ``BLANK`` is the entry
 # for an agent without a preset; no preset can have that id.
 ORDER_FILE = "order.yml"
