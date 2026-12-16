@@ -177,6 +177,10 @@ class Forge(ABC):
     @abstractmethod
     def branch_sha(self, project: str, branch: str) -> str: ...
 
+    def fork_of(self, project: str) -> str:
+        """The project ``project`` was forked from, "" when none (or it cannot be read)."""
+        return ""
+
     @abstractmethod
     def read_change(self, project: str, number: int) -> ChangeState: ...
 

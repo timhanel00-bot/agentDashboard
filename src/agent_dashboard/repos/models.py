@@ -146,6 +146,9 @@ class ChangeRequest(DomainModel):
     # Project of the pull or merge request, and the one of the source branch (a fork).
     project: str
     source_project: str
+    # The project ``project`` is a fork of, "" when it is none (shown so a pull request that
+    # stays in a fork is not mistaken for one upstream).
+    project_fork_of: str = ""
     number: int | None = None
     source: str = ""
     # Null (as for title and body): an edit leaves it as it is.

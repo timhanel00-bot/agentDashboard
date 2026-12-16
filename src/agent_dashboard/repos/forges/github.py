@@ -233,6 +233,13 @@ class GitHub(Forge):
     def login(self) -> str:
         return self.http.get("user")[0]["login"]
 
+    def fork_of(self, project: str) -> str:
+        try:
+            data, _ = self.http.get(f"repos/{project}")
+        except Exception:  # noqa: BLE001 - only shown on the card
+            return ""
+        return ((data or {}).get("parent") or {}).get("full_name") or ""
+
     def branch_sha(self, project: str, branch: str) -> str:
         data, _ = self.http.get(f"repos/{project}/branches/{quote(branch, safe='')}")
         return data["commit"]["sha"]

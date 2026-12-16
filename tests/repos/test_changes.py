@@ -38,6 +38,9 @@ class FakeForge:
     def open_changes(self, project, own):
         return [7]
 
+    def fork_of(self, project):
+        return {"me/lib": "up/lib"}.get(project, "")
+
     def branch_sha(self, project, branch):
         if branch != "fix":
             raise CiError("HTTP 404")
@@ -156,7 +159,10 @@ async def test_open_waits_for_the_user_and_sends_what_was_approved(services, rep
     answer = await ask(services, agent, "repos.pr_open", **OPEN, draft=True)
     assert answer["result"] == "waiting for the user" and not forge.calls
     [item] = items(services, "change")
-    assert "open a pull request in up/lib from fix to dev as me: Fix it" in item.summary
+    assert (
+        "open a pull request IN up/lib: from me/lib:fix into up/lib:dev, as me: Fix it"
+        in item.summary
+    )
     service = services.get("repos").changes
     done = await service.approve(answer["request"])
     assert (done.status, done.number, done.url) == ("done", 8, "https://forge/8")
@@ -164,6 +170,17 @@ async def test_open_waits_for_the_user_and_sends_what_was_approved(services, rep
     assert not items(services, "change")
     with pytest.raises(RepoConflict):
         await service.approve(answer["request"])
+
+
+async def test_a_request_that_stays_in_a_fork_says_so(services, repo, forge):
+    repo.ci_project = None
+    services.get("repos")._save(repo)
+    agent = agent_with(services, "repos.pr")
+    answer = await ask(services, agent, "repos.pr_open", **OPEN)
+    req = services.get("repos").changes.get(answer["request"])
+    assert req.project == "me/lib" and req.project_fork_of == "up/lib"
+    [item] = items(services, "change")
+    assert "IN me/lib (a fork of up/lib): from me/lib:fix into me/lib:dev" in item.summary
 
 
 async def test_close_waits_for_the_user_and_closes_without_merging(services, repo, forge):

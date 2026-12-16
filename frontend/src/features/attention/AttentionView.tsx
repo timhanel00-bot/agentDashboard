@@ -105,11 +105,15 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
             itemId={item.id}
             summary={<div className="ad-attention__summary">{item.summary}</div>}
           />
+        ) : item.kind === 'change' ? (
+          <ChangeRequestActions
+            itemId={item.id}
+            summary={<div className="ad-attention__summary">{item.summary}</div>}
+          />
         ) : (
           <div className="ad-attention__summary">{item.summary}</div>
         )}
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
-        {item.kind === 'change' && <ChangeRequestActions itemId={item.id} />}
         {item.kind === 'option' && <OptionActions agentId={item.agent} summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
         {item.kind === 'cleanup' && <CleanupActions itemId={item.id} />}
