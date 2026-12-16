@@ -26,12 +26,14 @@ Status: alpha, built for one user on one Linux machine. See [SECURITY.md](SECURI
 ## Start
 
 ```
+git clone https://github.com/timhanel00-bot/agentDashboard.git && cd agentDashboard
 make setup            # once: virtualenv in ~/.local/share/agentDashboard/venv, npm install
 make build            # the frontend the server serves
 bin/agentDashboard    # serves http://127.0.0.1:8737
 ```
 
-`bin/agentDashboard --port N` picks another port. `TEROK_PYTHON= bin/agentDashboard` runs with
+`make setup` installs the checkout editable into a venv shared by every checkout: the last
+checkout that ran it is the code that runs. `bin/agentDashboard --port N` picks another port. `TEROK_PYTHON= bin/agentDashboard` runs with
 the fake runtime only. Development: `make check` (linters and tests), `make e2e` (browser
 walk-through, see `docs/DEVELOPING.md`).
 
