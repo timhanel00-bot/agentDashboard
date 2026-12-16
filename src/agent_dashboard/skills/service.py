@@ -23,10 +23,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from agent_dashboard.capabilities.registry import reaches_scope
-from agent_dashboard.config import PROJECT_ROOT
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.events import Event
 from agent_dashboard.graph.core import GraphState
+from agent_dashboard.resources import resource
 from agent_dashboard.shared.folder import CONTAINER_PATH, SharedFolders
 from agent_dashboard.skills.schemas import EffectiveSkill, SkillSource, SkillUser
 from agent_dashboard.skills.store import (
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-BUILTIN_SKILLS = PROJECT_ROOT / "skills"
+BUILTIN_SKILLS = resource("skills")
 BUILTIN_AUTHOR = "builtin"
 # Skills every agent gets, with or without a preset: without them it cannot use its channels.
 BASE_SKILLS = ["network-messaging"]

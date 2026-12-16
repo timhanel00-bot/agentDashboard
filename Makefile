@@ -7,9 +7,9 @@ NPM := npm --prefix frontend
 PYTHON ?= $(firstword $(foreach v,3.14 3.13 3.12,$(shell command -v python$(v))) python3)
 export PYTHONDONTWRITEBYTECODE := 1
 
-.PHONY: setup setup-backend setup-frontend check test test-backend test-frontend lint build types run dev clean-venv e2e
+.PHONY: setup setup-backend setup-frontend setup-terok check test test-backend test-frontend lint build types run dev clean-venv e2e
 
-setup: setup-backend setup-frontend
+setup: setup-backend setup-frontend build setup-terok
 
 setup-backend:
 	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 12))' || \
@@ -18,6 +18,10 @@ setup-backend:
 	test -x $(PY) || $(PYTHON) -m venv $(VENV)
 	$(PY) -m pip install --quiet --upgrade pip
 	$(PY) -m pip install --quiet -e '.[dev]'
+
+# Last: reuse the user's terok (TEROK_PYTHON, PATH) or install the pinned one, then `terok setup`.
+setup-terok:
+	$(PY) -m agent_dashboard --setup
 
 setup-frontend:
 	$(NPM) install --no-fund --no-audit

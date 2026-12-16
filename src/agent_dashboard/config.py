@@ -14,6 +14,8 @@ from pathlib import Path
 
 import yaml
 
+from agent_dashboard.resources import resource
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8737
 APP_NAME = "agentDashboard"
@@ -32,7 +34,7 @@ class Config:
     config_dir: Path
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
-    frontend_dist: Path = field(default_factory=lambda: PROJECT_ROOT / "frontend" / "dist")
+    frontend_dist: Path = field(default_factory=lambda: resource("frontend"))
     # Runtime used by the create dialog when the user picks none. Falls back to "fake" when the
     # named runtime is not registered.
     default_runtime: str = "terok"
