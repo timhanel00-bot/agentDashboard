@@ -18,7 +18,8 @@ Status: alpha, built for one user on one Linux machine. See [SECURITY.md](SECURI
 
 ## Requirements
 
-- Linux, Python 3.12+, Node.js (current LTS) and npm to build the frontend
+- Linux, `make`, `git`, Python 3.12+ with `venv` (Debian/Ubuntu: `python3-venv`), Node.js
+  (current LTS) and npm to build the frontend; `make setup` needs PyPI and npm reachable
 - For real agents: terok with podman, and an account for the agent CLI you use
 - Optional: a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway for the
   compute bridge
@@ -32,8 +33,10 @@ make build            # the frontend the server serves
 bin/agentDashboard    # serves http://127.0.0.1:8737
 ```
 
-`make setup` installs the checkout editable into a venv shared by every checkout: the last
-checkout that ran it is the code that runs. `bin/agentDashboard --port N` picks another port. `TEROK_PYTHON= bin/agentDashboard` runs with
+`make setup` picks the newest `python3.12`+ on PATH (`make setup PYTHON=...` to choose) and
+installs the checkout editable into `~/.local/share/agentDashboard/venv`, one venv for every
+checkout: the last checkout that ran `make setup` is the code that runs. For a second checkout
+use its own venv: `make setup VENV=$PWD/.venv` and `AGENT_DASHBOARD_VENV=$PWD/.venv bin/agentDashboard`. `bin/agentDashboard --port N` picks another port. `TEROK_PYTHON= bin/agentDashboard` runs with
 the fake runtime only. Development: `make check` (linters and tests), `make e2e` (browser
 walk-through, see `docs/DEVELOPING.md`).
 
