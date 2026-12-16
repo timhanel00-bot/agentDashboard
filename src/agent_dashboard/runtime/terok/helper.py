@@ -53,9 +53,54 @@ def cmd_new(project: str, name: str = "") -> dict:
     return {"task_id": str(task_new(project, name=name or None))}
 
 
+def clear_stale_mountpoints(mounts_base, credential_paths) -> list[str]:
+    """Remove empty credential files that a container left owned by another uid.
+
+    terok-executor 0.5.x bind-mounts a read-only credential snapshot over a file
+    inside a shared, writable mount folder. When the file is missing, the runtime
+    creates an empty mount point there, owned by the container's root (a subuid
+    on the host). The next start then fails, because terok tightens that file's
+    permissions and may not chmod a file it does not own
+    (``PermissionError: [Errno 1] Operation not permitted``). An empty file holds
+    no credential, so removing it is safe; the folder belongs to the user.
+    """
+    import stat
+
+    removed = []
+    for relative in credential_paths:
+        path = mounts_base / relative
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        if stat.S_ISREG(info.st_mode) and info.st_size == 0 and info.st_uid != os.getuid():
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+                removed.append(str(path))
+    return removed
+
+
+def _clear_stale_credential_mountpoints(project: str) -> None:
+    """Workaround for the terok-executor mount point bug, before a container starts."""
+    try:
+        from terok.lib.api import load_project
+        from terok.lib.orchestration.environment import project_mounts_dir
+        from terok_executor.roster.loader import load_roster
+
+        mounts_base = project_mounts_dir(load_project(project))
+        paths = [
+            f"{m.host_dir}/{m.credential_file}" for m in load_roster().mounts if m.credential_file
+        ]
+    except Exception:  # noqa: BLE001 - a workaround must never block a start
+        return
+    for path in clear_stale_mountpoints(mounts_base, paths):
+        print(f"removed stale empty mount point {path}", file=sys.stderr)
+
+
 def cmd_start(project: str, task_id: str, unrestricted: str = "") -> dict:
     from terok.lib.api import ensure_task_running
 
+    _clear_stale_credential_mountpoints(project)
     flag = {"1": True, "0": False}.get(unrestricted)
     ensure_task_running(project, task_id, mode=TASK_MODE, unrestricted=flag)
     return cmd_status(project, task_id)
@@ -64,6 +109,7 @@ def cmd_start(project: str, task_id: str, unrestricted: str = "") -> dict:
 def cmd_restart(project: str, task_id: str) -> dict:
     from terok.lib.api import task_restart
 
+    _clear_stale_credential_mountpoints(project)
     task_restart(project, task_id)
     return cmd_status(project, task_id)
 
@@ -72,6 +118,7 @@ def cmd_recreate(project: str, task_id: str) -> dict:
     """Restart with a fresh container, so changed ``run.podman_args`` apply."""
     from terok.lib.api import task_restart
 
+    _clear_stale_credential_mountpoints(project)
     task_restart(project, task_id, fresh=True)
     return cmd_status(project, task_id)
 
