@@ -180,6 +180,8 @@ async def repos_publish(call: Call, args: PublishArgs) -> dict[str, Any]:
         "source": req.source,
         "target": req.target,
         "commits": len(req.commits),
+        "push": req.push,
+        "overwrites": len(req.overwrites),
         "error": req.error,
         "output": req.output,
     }

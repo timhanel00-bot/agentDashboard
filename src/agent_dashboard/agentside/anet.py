@@ -740,6 +740,11 @@ def cmd_repo_publish(box: str, args: argparse.Namespace) -> int:
             result.get("request"),
         )
     )
+    push = result.get("push")
+    if push == "diverged":
+        print("the target has commits your branch lacks: rebase on it, or --force with a reason")
+    elif push == "force":
+        print("force push: overwrites {} commit(s) on the forge".format(result.get("overwrites")))
     if result.get("error"):
         print("error: " + result["error"])
     if result.get("output"):

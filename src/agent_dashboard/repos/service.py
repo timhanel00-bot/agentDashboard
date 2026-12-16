@@ -29,7 +29,7 @@ from agent_dashboard import safefs
 from agent_dashboard.domain.graph import AgentNode, GroupNode
 from agent_dashboard.events import now_iso
 from agent_dashboard.graph.core import GraphError, GraphState, NotFound
-from agent_dashboard.repos import git
+from agent_dashboard.repos import ci, git
 from agent_dashboard.repos.changes import RepoChanges
 from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
@@ -71,6 +71,29 @@ def slugify(text: str) -> str:
 def branch_name(ref_or_name: str) -> str:
     return (
         ref_or_name[len("refs/heads/") :] if ref_or_name.startswith("refs/heads/") else ref_or_name
+    )
+
+
+def _count(commits: list[PublishCommit]) -> str:
+    return f"{len(commits)}{'+' if len(commits) >= MAX_COMMITS else ''} commit(s)"
+
+
+def publish_summary(agent: str, repo: str, req: PublishRequest, protected: bool) -> str:
+    """One line on a publish request that leads with what the push does and where."""
+    what = {
+        "new": "PUSH A NEW BRANCH",
+        "fast_forward": "UPDATE a branch (fast-forward)",
+        "force": f"FORCE-PUSH (overwrites {_count(req.overwrites)} on the forge)",
+        "diverged": "push to a branch that has DIVERGED (refused unless forced)",
+    }.get(req.push, "publish")
+    where = f"{repo} ({req.forge_project})" if req.forge_project else repo
+    subjects = "; ".join(c.subject for c in req.commits[:5]) or "no new commits"
+    return (
+        f"{agent} asks to {what}: {branch_name(req.source)} -> {req.target}"
+        f"{' (protected branch)' if protected else ''} in {where}; "
+        f"{_count(req.commits)}: {subjects}. Push only, no pull or merge request is opened."
+        + (f" Reason: {req.reason}" if req.reason else "")
+        + f" [request {req.id}]"
     )
 
 
@@ -497,19 +520,40 @@ class RepoService:
 
     # ------------------------------------------------------------------ publishing
 
-    async def _commits(self, git_dir: Path, sha: str, target: str) -> list[PublishCommit]:
-        base = f"refs/upstream/heads/{target}"
-        has_base = (
-            await git.run(["rev-parse", "--verify", "--quiet", base], git_dir, check=False)
-        ).ok
-        args = ["log", "--format=%H%x1f%s", "-n", str(MAX_COMMITS), sha, "--not"]
-        args += [base] if has_base else ["--glob=refs/upstream/heads/*"]
-        result = await git.run([*args, "--"], git_dir=git_dir)
+    @staticmethod
+    async def _log(git_dir: Path, *revs: str) -> list[PublishCommit]:
+        args = ["log", "--format=%H%x1f%s", "-n", str(MAX_COMMITS), *revs, "--"]
+        result = await git.run(args, git_dir=git_dir)
         commits = []
         for line in result.stdout.splitlines():
             sha_, _, subject = line.partition("\x1f")
             commits.append(PublishCommit(sha=sha_, subject=subject))
         return commits
+
+    async def _commits(self, git_dir: Path, sha: str, target: str) -> list[PublishCommit]:
+        base = f"refs/upstream/heads/{target}"
+        has_base = (
+            await git.run(["rev-parse", "--verify", "--quiet", base], git_dir, check=False)
+        ).ok
+        return await self._log(
+            git_dir, sha, "--not", *([base] if has_base else ["--glob=refs/upstream/heads/*"])
+        )
+
+    async def _push_kind(
+        self, git_dir: Path, sha: str, target: str, force: bool
+    ) -> tuple[Literal["new", "fast_forward", "force", "diverged"], list[PublishCommit]]:
+        """What pushing ``sha`` does to ``target`` as the last fetch saw it, and what it drops."""
+        base = f"refs/upstream/heads/{target}"
+        if not (await git.run(["rev-parse", "--verify", "--quiet", base], git_dir, check=False)).ok:
+            return "new", []
+        ancestor = await git.run(
+            ["merge-base", "--is-ancestor", base, sha], git_dir=git_dir, check=False
+        )
+        if ancestor.ok:
+            return "fast_forward", []
+        if not force:
+            return "diverged", []
+        return "force", await self._log(git_dir, base, "--not", sha)
 
     async def _prepare(
         self, repo: Repo, branch: str, target: str | None, force: bool, requested_by: str | None
@@ -530,6 +574,11 @@ class RepoService:
         if not result.ok:
             raise GraphError(f"repo {repo.name} has no branch {name}")
         sha = result.stdout.strip()
+        push, overwrites = await self._push_kind(path, sha, target, force)
+        try:
+            project = ci.forge_project(repo.url)[1]
+        except ci.CiError:
+            project = ""
         return PublishRequest(
             id=new_id(),
             repo_id=repo.id,
@@ -540,6 +589,9 @@ class RepoService:
             commits=await self._commits(path, sha, target),
             created_at=now_iso(),
             sha=sha,
+            push=push,
+            overwrites=overwrites,
+            forge_project=project,
         )
 
     async def publish_as_user(
@@ -888,15 +940,7 @@ class RepoService:
         req = await self._prepare(repo, branch, target, force, agent.id)
         req.reason = reason
         protected = any(fnmatch.fnmatchcase(req.target, glob) for glob in repo.protected)
-        marks = [m for m, on in (("protected branch", protected), ("forced", force)) if on]
-        subjects = "; ".join(c.subject for c in req.commits[:5]) or "no new commits"
-        summary = (
-            f"{agent.name} asks to publish {branch_name(req.source)} to {repo.name}:{req.target}"
-            f"{f' ({", ".join(marks)})' if marks else ''}; {len(req.commits)}"
-            f"{'+' if len(req.commits) >= MAX_COMMITS else ''} commit(s): {subjects}"
-            + (f". Reason: {reason}" if reason else "")
-            + f" [request {req.id}]"
-        )
+        summary = publish_summary(agent.name, repo.name, req, protected)
         attention = self._attention()
         if attention is not None:
             req.attention = attention.raise_item(agent.id, "publish", summary).id
