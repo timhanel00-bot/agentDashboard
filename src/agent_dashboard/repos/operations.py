@@ -189,7 +189,8 @@ def _summary(repo) -> dict[str, Any]:
 @operation(
     "repos.add",
     "repos.configure",
-    "Add a forge repo to the project's Repos (top level); the dashboard clones it.",
+    "Dashboard internal: add an entry for a forge repo to the project's Repos view (top "
+    "level); the dashboard clones it. Nothing changes on the forge.",
     RepoAddArgs,
 )
 async def repos_add(call: Call, args: RepoAddArgs) -> dict[str, Any]:
@@ -211,8 +212,8 @@ async def repos_add(call: Call, args: RepoAddArgs) -> dict[str, Any]:
 @operation(
     "repos.set",
     "repos.configure",
-    "Edit a repo entry: default and protected branches, CI project, where pull requests go, "
-    "the forge account.",
+    "Dashboard internal: edit a repo entry (default and protected branches, CI project, where "
+    "pull requests go, the forge account). Nothing changes on the forge.",
     RepoSetArgs,
 )
 async def repos_set(call: Call, args: RepoSetArgs) -> dict[str, Any]:
@@ -231,7 +232,8 @@ async def repos_set(call: Call, args: RepoSetArgs) -> dict[str, Any]:
 @operation(
     "repos.remove",
     "repos.configure",
-    "Remove a repo entry and its mirror (agents' unpublished branches in it go too).",
+    "Dashboard internal: remove a repo entry and its mirror (agents' unpublished branches in "
+    "it go too). The repository on the forge stays.",
     RepoRef,
 )
 async def repos_remove(call: Call, args: RepoRef) -> dict[str, Any]:

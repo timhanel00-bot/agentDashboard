@@ -16,6 +16,7 @@ from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.domain.settings import Settings
 from agent_dashboard.graph.core import NotFound
 from agent_dashboard.services import Services, ServicesDep
+from agent_dashboard.settings import inherit
 
 router = APIRouter(tags=["settings"])
 log = logging.getLogger(__name__)
@@ -69,6 +70,14 @@ async def put_settings(body: Settings, services: ServicesDep) -> Settings:
     settings = services.settings.save(body)
     for project in services.projects.list():  # their effective settings changed
         services.bus.publish("project.updated", services.projects.view(project))
+    inherit.reapply(services)
     if settings.guidance != before:
         await refresh_instructions(services)
     return settings
+
+
+async def startup(services: Services) -> None:
+    try:
+        inherit.settle(services)
+    except Exception:
+        log.exception("could not settle which agents inherit their model")

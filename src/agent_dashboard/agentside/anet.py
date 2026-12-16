@@ -1211,7 +1211,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--method", choices=("merge", "squash", "rebase"))
         if name != "show":
             p.add_argument("--reason", help="why, shown to the user")
-    p = add_repo("add", "repos.configure: add a forge repo to the project's Repos", cmd_repo_add)
+    p = add_repo("add", "repos.configure (dashboard internal): add a repo entry", cmd_repo_add)
     p.add_argument("url", help="https://, ssh:// or user@host:path")
     p.add_argument("--name", help="repo name (default: from the URL)")
     p.add_argument("--default-branch", dest="default_branch", help="default: the remote's HEAD")
@@ -1220,7 +1220,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p = add_repo(
         "set",
-        "repos.configure: edit a repo entry (an empty value clears a field)",
+        'repos.configure (dashboard internal): edit a repo entry; "" clears a field',
         cmd_repo_set,
     )
     p.add_argument("repo", help="repo name")
@@ -1238,7 +1238,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--account", dest="forge_account", help='login for pull or merge requests ("": any)'
     )
-    p = add_repo("remove", "repos.configure: remove a repo entry and its mirror", cmd_repo_remove)
+    p = add_repo(
+        "remove",
+        "repos.configure (dashboard internal): remove an entry, not the forge repo",
+        cmd_repo_remove,
+    )
     p.add_argument("repo", help="repo name")
     forge = repo_sub.add_parser(
         "forge",

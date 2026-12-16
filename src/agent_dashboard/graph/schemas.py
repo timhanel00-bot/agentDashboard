@@ -14,6 +14,7 @@ from agent_dashboard.domain.graph import (
     Node,
     Position,
 )
+from agent_dashboard.domain.thinking import Thinking
 
 
 class AgentCreate(BaseModel):
@@ -30,7 +31,14 @@ class AgentCreate(BaseModel):
     runtime_options: dict[str, Any] = Field(default_factory=dict)
     agent_cli: str = "claude"
     model: str | None = None
+    # Thinking level (``domain.thinking``); the effort the CLI gets follows from it. ``effort``
+    # from older clients is read as it.
+    thinking: Thinking | None = None
     effort: str | None = None
+    # Follow the groups, project and dashboard (``settings.inherit``). Null: true when neither
+    # ``agent_cli`` nor ``model`` is given (``thinking_inherited``: when no thinking level is).
+    model_inherited: bool | None = None
+    thinking_inherited: bool | None = None
     unrestricted: bool = False
     options: AgentOptions = Field(default_factory=AgentOptions)
     capabilities: list[str] = Field(default_factory=list)
@@ -48,6 +56,10 @@ class GroupCreate(BaseModel):
     parent: str | None = None
     position: Position = Field(default_factory=Position)
     skills: list[str] = Field(default_factory=list)
+    # For the inheriting agents inside; null: what the group's parent gives.
+    agent_cli: str | None = None
+    model: str | None = None
+    thinking: Thinking | None = None
 
 
 NodeCreate = Annotated[AgentCreate | GroupCreate, Field(discriminator="kind")]
@@ -63,9 +75,17 @@ class NodePatch(BaseModel):
     role_instructions: str | None = None
     runtime: str | None = None
     runtime_options: dict[str, Any] | None = None
+    # On a group, an explicit null clears its setting (its agents inherit from above); so does
+    # a null thinking level.
     agent_cli: str | None = None
     model: str | None = None
+    thinking: Thinking | None = None
+    # Older clients: read as the thinking level.
     effort: str | None = None
+    # True: follow groups, project and dashboard again; a given agent_cli or model (thinking)
+    # without it makes the agent's own (false).
+    model_inherited: bool | None = None
+    thinking_inherited: bool | None = None
     unrestricted: bool | None = None
     options: AgentOptions | None = None
     capabilities: list[str] | None = None

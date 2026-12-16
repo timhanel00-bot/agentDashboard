@@ -1,4 +1,5 @@
 /** Pure helpers for the agent settings form: the editable draft and the PATCH it produces. */
+import { isLevel, type Thinking } from '../models/thinking';
 import type { AgentCreate, AgentNode, GraphNode, NodePatch, Schemas } from '../../api/types';
 
 export interface Capability {
@@ -54,7 +55,7 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
     label: 'Repositories',
     capabilities: [
       { id: 'repos.manage', label: 'Read the repos of its level: fetch, CI, pull requests; sort handed-in branches' },
-      { id: 'repos.configure', label: 'Add, edit and remove the repos of the project: branches, where pull requests go, the account', optionOf: 'repos.manage' },
+      { id: 'repos.configure', label: 'Dashboard internal: add, edit and remove the entries of the Repos view (branches, where pull requests go, the account). Nothing changes on GitHub or GitLab', optionOf: 'repos.manage' },
       { id: 'repos.publish', label: 'Push branches to GitHub or GitLab. You approve each push', optionOf: 'repos.manage' },
       { id: 'repos.create', label: 'Create repositories on GitHub or GitLab with your token. You approve each one', optionOf: 'repos.manage' },
       { id: 'repos.archive', label: 'Archive or unarchive repositories on the forge. You approve each one', optionOf: 'repos.manage' },
@@ -117,7 +118,13 @@ export interface AgentDraft {
   agent_cli: string;
   /** Empty: the CLI default (PLAN.md 11.11). */
   model: string;
+  /** Follows groups, project and dashboard (then `agent_cli` and `model` show what it gets). */
+  model_inherited: boolean;
+  /** Null: the CLI default. */
+  thinking: Thinking | null;
+  /** An own stage outside the scale (Codex `ultra`); else derived and not edited. */
   effort: string;
+  thinking_inherited: boolean;
   unrestricted: boolean;
   wake_interval_s: number;
   wake_prompt: string;
@@ -168,7 +175,10 @@ export function draftOf(node: AgentNode): AgentDraft {
     runtime_options: { ...(node.runtime_options as Record<string, unknown>) },
     agent_cli: node.agent_cli,
     model: node.model ?? '',
+    model_inherited: !!node.model_inherited,
+    thinking: node.thinking ?? null,
     effort: node.effort ?? '',
+    thinking_inherited: !!node.thinking_inherited,
     unrestricted: node.unrestricted,
     wake_interval_s: node.options.wake_interval_s,
     wake_prompt: node.options.wake_prompt,
@@ -207,7 +217,8 @@ export function draftFromPreset(preset: Schemas['Preset']): Partial<AgentCreate>
       rank: preset.rank ?? null,
       spawns: preset.spawns ?? null,
     },
-    ...(!preset.default_cli && { agent_cli: preset.agent_cli, model: preset.model, effort: preset.effort ?? null }),
+    ...(!preset.default_cli && { agent_cli: preset.agent_cli, model: preset.model, model_inherited: false }),
+    ...(!preset.default_thinking && { thinking: preset.thinking ?? null, thinking_inherited: false }),
     ...(preset.runtime && { runtime: preset.runtime, runtime_options: preset.runtime_options }),
   };
 }
@@ -244,9 +255,17 @@ export function patchOf(node: AgentNode, draft: AgentDraft): NodePatch {
   if (draft.role_instructions !== base.role_instructions) patch.role_instructions = draft.role_instructions;
   if (draft.runtime !== base.runtime) patch.runtime = draft.runtime;
   if (!same(draft.runtime_options, base.runtime_options) || patch.runtime) patch.runtime_options = draft.runtime_options;
-  if (draft.agent_cli !== base.agent_cli) patch.agent_cli = draft.agent_cli;
-  if (draft.model.trim() !== base.model) patch.model = draft.model.trim() || null;
-  if (draft.effort !== base.effort) patch.effort = draft.effort || null;
+  if (draft.model_inherited !== base.model_inherited) patch.model_inherited = draft.model_inherited;
+  if (!draft.model_inherited) {
+    if (draft.agent_cli !== base.agent_cli || patch.model_inherited === false) patch.agent_cli = draft.agent_cli;
+    if (draft.model.trim() !== base.model || patch.model_inherited === false) patch.model = draft.model.trim() || null;
+  }
+  if (draft.thinking_inherited !== base.thinking_inherited) patch.thinking_inherited = draft.thinking_inherited;
+  if (!draft.thinking_inherited) {
+    const own = !draft.thinking && draft.effort && !isLevel(draft.effort);
+    if (own && (draft.effort !== base.effort || patch.thinking_inherited === false)) patch.effort = draft.effort;
+    else if (!own && (draft.thinking !== base.thinking || patch.thinking_inherited === false)) patch.thinking = draft.thinking;
+  }
   if (draft.unrestricted !== base.unrestricted) patch.unrestricted = draft.unrestricted;
   const options = {
     wake_interval_s: Math.max(0, Math.round(Number(draft.wake_interval_s) || 0)),

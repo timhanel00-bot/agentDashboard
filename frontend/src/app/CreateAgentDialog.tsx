@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from 'react';
 import { api, unwrap } from '../api/client';
-import type { RuntimeInfo } from '../api/types';
+import type { GraphNode, RuntimeInfo } from '../api/types';
 import {
   Button,
   Checkbox,
@@ -17,8 +17,9 @@ import {
   TextArea,
   TextInput,
 } from '../ui';
-import { ModelPicker } from '../features/models/ModelPicker';
-import { CLAUDE_API } from '../features/models/catalogue';
+import { ModelPicker, modelLabel, thinkingLabel } from '../features/models/ModelPicker';
+import { CLAUDE_API, useModelCatalogue } from '../features/models/catalogue';
+import { inheritedFor, type Inherited } from '../features/models/thinking';
 import { createAgentSections, useRegistry, type AgentDraft } from './registry';
 import { useDashboard } from './store';
 
@@ -125,12 +126,48 @@ export function RuntimeFields({ draft, update }: DraftProps) {
   );
 }
 
-export function ModelFields({ draft, update }: DraftProps) {
+/** What a new agent at `parent` of `project` inherits, with where each part comes from. */
+export function useInherited(project: string | null | undefined, parent: string | null | undefined): Inherited {
+  const nodes = useDashboard((s) => s.nodes) as Record<string, GraphNode>;
+  const settings = useDashboard((s) => s.projects.find((p) => p.id === project)?.effective_settings);
+  return inheritedFor(
+    nodes,
+    parent,
+    { agent_cli: settings?.agent_cli ?? 'claude', model: settings?.model ?? null, thinking: settings?.thinking ?? null },
+  );
+}
+
+/** `inheritFrom`: name the source in words instead of the values (the preset dialog). */
+export function ModelFields({ draft, update, inheritFrom }: DraftProps & { inheritFrom?: string }) {
+  const catalogue = useModelCatalogue();
+  const inherited = useInherited(draft.project, draft.parent);
+  const modelInherited = draft.model_inherited !== false;
+  const thinkingInherited = draft.thinking_inherited !== false;
   return (
     <ModelPicker
-      value={{ agent_cli: draft.agent_cli ?? 'claude', model: draft.model ?? null, effort: draft.effort ?? null }}
+      value={{
+        agent_cli: modelInherited ? inherited.agent_cli : (draft.agent_cli ?? 'claude'),
+        model: modelInherited ? inherited.model : (draft.model ?? null),
+        thinking: thinkingInherited ? inherited.thinking : (draft.thinking ?? null),
+        effort: draft.effort ?? null,
+      }}
+      modelInherit={{
+        inherited: modelInherited,
+        label: inheritFrom ?? `${modelLabel(catalogue, inherited.agent_cli, inherited.model)} (${inherited.modelFrom})`,
+        onInherit: () => update({ model_inherited: true }),
+      }}
+      thinkingInherit={{
+        inherited: thinkingInherited,
+        label: inheritFrom ?? `${thinkingLabel(inherited.thinking)} (${inherited.thinkingFrom})`,
+        onInherit: () => update({ thinking_inherited: true, effort: null }),
+      }}
       onChange={(choice) => update({
-        ...choice,
+        ...((choice.agent_cli !== undefined || choice.model !== undefined) && {
+          model_inherited: false,
+          agent_cli: choice.agent_cli ?? (modelInherited ? inherited.agent_cli : draft.agent_cli),
+          model: choice.model !== undefined ? choice.model : modelInherited ? inherited.model : draft.model,
+        }),
+        ...(choice.thinking !== undefined && { thinking_inherited: false, thinking: choice.thinking, effort: choice.effort ?? null }),
         ...(choice.agent_cli === CLAUDE_API && { runtime: 'terok', runtime_options: {} }),
       })}
     />
@@ -143,10 +180,13 @@ export function emptyDraft(defaults: Record<string, unknown>): AgentDraft {
   const { projectId, projects } = useDashboard.getState();
   const project = (defaults.project as string | undefined) ?? projectId;
   const settings = projects.find((p) => p.id === project)?.effective_settings;
+  // Provider, model and thinking level inherit unless a preset names them (`draftFromPreset`).
   const choice = {
     agent_cli: settings?.agent_cli ?? 'claude',
     model: settings?.model ?? null,
-    effort: settings?.effort ?? null,
+    thinking: settings?.thinking ?? null,
+    model_inherited: true,
+    thinking_inherited: true,
   };
   return { kind: 'agent', name: '', runtime: null, project, ...choice, role_instructions: '', ...defaults } as AgentDraft;
 }

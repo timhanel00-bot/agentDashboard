@@ -117,8 +117,7 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
           {(id) => <TextArea id={id} rows={5} value={agent.role_instructions ?? ''} onChange={(e) => update({ role_instructions: e.target.value })} />}
         </Field>
         <RoleField agent={agent} update={update} />
-        <Checkbox label="Use the project's model" checked={draft.projectModel} onChange={(projectModel) => change({ projectModel })} />
-        {!draft.projectModel && <ModelFields draft={agent} update={update} />}
+        <ModelFields draft={agent} update={update} inheritFrom="where the agent is created" />
         <RuntimeFields draft={agent} update={update} />
       </Stack>
       {sections.map(({ id, title, component: SectionBody }) => (

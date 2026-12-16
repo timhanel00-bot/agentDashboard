@@ -8,8 +8,9 @@ import { Button, Checkbox, ErrorText, Field, Select, TextArea, TextInput, Topic 
 import { BridgeFoldout } from '../bridge/BridgeFoldout';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { usePresets } from '../palette/presets';
-import { ModelPicker } from '../models/ModelPicker';
-import { applyModel, CLAUDE_API } from '../models/catalogue';
+import { ModelPicker, modelLabel, thinkingLabel } from '../models/ModelPicker';
+import { useInherited } from '../../app/CreateAgentDialog';
+import { applyModel, CLAUDE_API, useModelCatalogue } from '../models/catalogue';
 import { CapabilityPicker } from './CapabilityPicker';
 import {
   RANKS,
@@ -41,6 +42,8 @@ function AgentForm({ node }: { node: AgentNode }) {
     if (!presetsLoaded) void loadPresets();
   }, [presetsLoaded, loadPresets]);
   const [draft, setDraft] = useState<AgentDraft>(() => draftOf(node));
+  const inherited = useInherited(node.project, node.parent);
+  const catalogue = useModelCatalogue();
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -157,14 +160,31 @@ function AgentForm({ node }: { node: AgentNode }) {
           )}
           </details>
           <ModelPicker
-            value={{ agent_cli: draft.agent_cli, model: draft.model || null, effort: draft.effort || null }}
+            value={{
+              agent_cli: draft.model_inherited ? inherited.agent_cli : draft.agent_cli,
+              model: draft.model_inherited ? inherited.model : draft.model || null,
+              thinking: draft.thinking_inherited ? inherited.thinking : draft.thinking,
+              effort: draft.effort || null,
+            }}
+            ownStages
+            modelInherit={{
+              inherited: draft.model_inherited,
+              label: `${modelLabel(catalogue, inherited.agent_cli, inherited.model)} (${inherited.modelFrom})`,
+              onInherit: () => update({ model_inherited: true, agent_cli: inherited.agent_cli, model: inherited.model ?? '' }),
+            }}
+            thinkingInherit={{
+              inherited: draft.thinking_inherited,
+              label: `${thinkingLabel(inherited.thinking)} (${inherited.thinkingFrom})`,
+              onInherit: () => update({ thinking_inherited: true, thinking: inherited.thinking }),
+            }}
             providerAllowed={locked && node.runtime !== 'terok' ? (id) => id !== CLAUDE_API : undefined}
             onChange={(c) =>
               update({
+                ...((c.agent_cli !== undefined || c.model !== undefined) && { model_inherited: false }),
                 ...(c.agent_cli !== undefined && { agent_cli: c.agent_cli }),
                 ...(c.agent_cli === CLAUDE_API && draft.runtime !== 'terok' && { runtime: 'terok', runtime_options: {} }),
                 ...(c.model !== undefined && { model: c.model ?? '' }),
-                ...(c.effort !== undefined && { effort: c.effort ?? '' }),
+                ...(c.thinking !== undefined && { thinking_inherited: false, thinking: c.thinking, effort: c.effort ?? '' }),
               })
             }
             hint={

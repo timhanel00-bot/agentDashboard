@@ -358,7 +358,7 @@ instructions and the "holds more than the caller" comparison all use it.
 | Capability added in WP-R | Allows |
 |---|---|
 | `repos.manage` | read every repo of the caller's project from the forge (fetch, CI, pull and merge requests); for the repos of the caller's level and below drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Writes nothing on the forge. Not part of the manager role. |
-| `repos.configure`, `repos.publish`, `repos.pr`, `repos.close`, `repos.comment`, `repos.approve`, `repos.automerge`, `repos.merge` | options of `repos.manage` (11.16); `repos.configure` edits the project's repo entries (`anet repo add/set/remove`), forge URLs only, at the top level, without a further approval |
+| `repos.configure`, `repos.publish`, `repos.pr`, `repos.close`, `repos.comment`, `repos.approve`, `repos.automerge`, `repos.merge` | options of `repos.manage` (11.16); `repos.configure` edits the project's repo entries, dashboard internal (nothing on the forge), (`anet repo add/set/remove`), forge URLs only, at the top level, without a further approval |
 | `repos.create`, `repos.archive`, `repos.delete` | options of `repos.manage`: `anet repo forge create/archive/delete` ask the user (attention kind `forge`); the host sends with the token of this machine for the host and reads the repository again on approval |
 
 | Capability added with agents' bridge requests (2026-12-11) | Allows |
@@ -1939,8 +1939,30 @@ independent of the runtime).
 
 ### 11.11 Models and effort (WP-N)
 
-An agent has `agent_cli` (the vendor), `model` and `effort`; null model or effort is the CLI's
-default. Presets may name `model` and `effort` in `preset.yml`.
+An agent has `agent_cli` (the vendor), `model`, a **thinking level** `thinking` and the
+`effort` it runs with; null model or thinking level is the CLI's default. Presets may name
+`agent_cli`, `model` and `thinking` in `preset.yml` (an older `effort` is read as `thinking`).
+
+**Thinking level** (`domain/thinking.py`): one scale for every vendor, `low`, `medium`, `high`,
+`xhigh`, `max`. It belongs to the agent, not to the vendor: a planner on `xhigh` stays on `xhigh`
+when it moves from Claude Opus to Codex Astra. `effort`, what the CLI is sent, is the model's own
+stage that fits the level (`modelcatalog/thinking.py`: the stage of the same name, else the
+nearest on the order none < minimal < low < medium < high < xhigh < max < ultra, ties to the
+lower; unknown stage names by relative height; a model without stages gets none). At start the
+session picks the stage again from the stages the model reports (`TerokSession._fit_thinking`),
+so a model the catalogue does not know yet (an OpenCode DeepSeek variant) gets one at once. One
+agent may also pick a stage outside the scale (Codex `ultra`); on a model without it, it takes
+the nearest level (`max`).
+
+**Inheritance** (`settings/inherit.py`): provider and model, and the thinking level, each come
+from the nearest source that sets them: the enclosing groups (`GroupNode.agent_cli`, `model`,
+`thinking`), the project (`SettingsOverrides`), the dashboard (`Settings`). An agent with
+`model_inherited` / `thinking_inherited` follows them; setting a value by hand makes it its own,
+`*_inherited: true` follows again. The stored values are rewritten (`reapply`) after a change of
+the dashboard or project settings, a group, a move, stack or paste, and after a session reported
+its model's stages; a live session takes them at its next start. Presets that name no provider
+and model (no level) give inheriting agents. Agents stored before inherit what they already ran
+with (`settle`, at startup and after a restore).
 
 **How they reach the CLI.** Over ACP session config options (`runtime/terok/model_config.py`),
 found by category (`model`, `thought_level`), else by id (`model`; `effort`,
