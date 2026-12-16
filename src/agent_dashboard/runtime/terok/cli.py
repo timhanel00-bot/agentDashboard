@@ -31,15 +31,21 @@ class TerokError(Exception):
 def find_terok_python() -> Path | None:
     """The interpreter terok runs with.
 
-    In this order: ``TEROK_PYTHON`` (an empty value disables terok); the ``terok`` on ``PATH``,
-    with exactly the interpreter of its first line (a terok the user already has); the
-    dashboard's own pinned terok (``install``). terok ties its setup receipts to the interpreter
-    path that ran ``terok setup``, so the dashboard spells it as that ``terok`` command does.
+    In this order: an empty ``TEROK_PYTHON`` disables terok; ``TEROK_PATH``, the ``terok``
+    command to use, with the interpreter of its first line; ``TEROK_PYTHON``, terok's
+    interpreter; the ``terok`` on ``PATH``, again by its first line; the dashboard's own pinned
+    terok (``install``). terok ties its setup receipts to the interpreter path that ran
+    ``terok setup``, so the dashboard spells it as that ``terok`` command does.
     """
     override = os.environ.get("TEROK_PYTHON")
+    if override == "":
+        return None
+    command = os.environ.get("TEROK_PATH")
+    if command:
+        return launcher_python(command)
     if override is not None:
         path = Path(override)
-        if not override or not path.exists():
+        if not path.exists():
             return None
         # The terok command next to it (or on PATH) names the spelling `terok setup` used.
         for spelled in (launcher_python(path.parent / "terok"), launcher_python()):
@@ -81,6 +87,9 @@ def terok_version(python: Path) -> str | None:
 
 def terok_command(python: Path | None = None) -> str:
     """The ``terok`` command installed with ``python``, for what the user runs in a terminal."""
+    command = os.environ.get("TEROK_PATH")
+    if command and (python is None or launcher_python(command) == python):
+        return command
     python = python or find_terok_python()
     if python is None:
         return str(install.managed_command())
@@ -106,8 +115,16 @@ def terok_problem() -> str | None:
     override = os.environ.get("TEROK_PYTHON")
     if override == "":
         return None
+    command = os.environ.get("TEROK_PATH")
     python = find_terok_python()
     if python is None:
+        if command:
+            if not Path(command).is_file():
+                return f"TEROK_PATH={command} does not exist (it names the `terok` command)"
+            return (
+                f"TEROK_PATH={command} is not a terok command: its first line names no "
+                "existing Python"
+            )
         if override is not None:
             return f"TEROK_PYTHON={override} does not exist"
         return (
@@ -115,7 +132,13 @@ def terok_problem() -> str | None:
             "installed): run `agentDashboard --setup`, or start it where your terok is on PATH"
         )
     if terok_version(python) is None:
-        where = f"TEROK_PYTHON={override}" if override is not None else str(python)
+        where = (
+            f"TEROK_PATH={command}"
+            if command
+            else f"TEROK_PYTHON={override}"
+            if override is not None
+            else str(python)
+        )
         return f"{where} cannot import terok: it is not the Python terok is installed in"
     return None
 

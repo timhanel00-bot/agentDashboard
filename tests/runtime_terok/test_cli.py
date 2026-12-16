@@ -112,6 +112,32 @@ def test_find_terok_python(monkeypatch, tmp_path):
     assert find_terok_python() == managed / "python"
 
 
+def test_terok_path_names_the_command(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.delenv("TEROK_PYTHON")
+    alias = tmp_path / "python3.99"
+    alias.symlink_to(sys.executable)
+    launcher = tmp_path / "terok"
+    launcher.write_text(f"#!{alias} -E\nprint('x')\n")
+    monkeypatch.setenv("TEROK_PATH", str(launcher))
+    # The interpreter exactly as the command's first line spells it, and that command.
+    assert find_terok_python() == alias
+    assert cli.terok_command() == str(launcher)
+    assert terok_problem() is None or "cannot import terok" in terok_problem()
+    # It wins over TEROK_PYTHON; an empty TEROK_PYTHON still switches terok off.
+    monkeypatch.setenv("TEROK_PYTHON", str(tmp_path / "other"))
+    assert find_terok_python() == alias
+    monkeypatch.setenv("TEROK_PYTHON", "")
+    assert find_terok_python() is None
+    monkeypatch.delenv("TEROK_PYTHON")
+    # Clear errors: a missing path, and a file that is not a terok command.
+    monkeypatch.setenv("TEROK_PATH", str(tmp_path / "missing"))
+    assert "TEROK_PATH=" in terok_problem() and "does not exist" in terok_problem()
+    (tmp_path / "notes").write_text("hello\n")
+    monkeypatch.setenv("TEROK_PATH", str(tmp_path / "notes"))
+    assert "is not a terok command" in terok_problem()
+
+
 def test_terok_setup_errors_name_the_command(monkeypatch, tmp_path):
     (tmp_path / "terok").write_text("#!/bin/sh\n")
     monkeypatch.setenv("TEROK_PYTHON", str(tmp_path / "python"))

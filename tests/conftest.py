@@ -17,6 +17,7 @@ def dashboard_home(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_DASHBOARD_HOME", str(home))
     monkeypatch.delenv("AGENT_DASHBOARD_DEFAULT_RUNTIME", raising=False)
     monkeypatch.setenv("TEROK_PYTHON", "")  # tests never reach a real terok (WP-B)
+    monkeypatch.delenv("TEROK_PATH", raising=False)
     monkeypatch.setenv("AGENT_DASHBOARD_AUTO_ORCHESTRATOR", "0")  # tests start empty (WP-D)
     # Tests never reach a real computeMCP gateway (PLAN.md 7.2); bridge tests install a fake.
     monkeypatch.setenv("AGENT_DASHBOARD_COMPUTEMCP_CONFIG", str(tmp_path / "no-computemcp"))

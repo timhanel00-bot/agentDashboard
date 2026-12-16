@@ -1,6 +1,7 @@
 """Registers ``TerokRuntime`` (PLAN.md 5, 9) when terok is installed. Without terok the runtime
 is not registered and ``GET /api/health`` lists the reason under ``failed["runtime.terok"]``.
-Set ``TEROK_PYTHON`` to terok's interpreter to override discovery (empty disables terok).
+Set ``TEROK_PATH`` to the ``terok`` command (or ``TEROK_PYTHON`` to its interpreter) to
+override discovery; an empty ``TEROK_PYTHON`` disables terok.
 
 Events: ``runtime.progress`` ``{agent, runtime, text}`` carries terok's progress lines while a
 long operation (create, start, stop, delete) runs; ``terok.vault`` the vault state (``vault.py``).
