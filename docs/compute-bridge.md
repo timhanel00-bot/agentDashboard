@@ -153,8 +153,9 @@ and time limit your site wants. Everything else is in the machine's settings aft
 ### By hand
 
 1. Install computeMCP 0.2.0+ (Python 3.11+), for example
-   `pipx install git+https://github.com/timhanel00-bot/computeMCP@fdbe40619d6903681db7b607b82d7bd40360aa2c`
-   (0.2.0 with environments, PR #30 of computeMCP: the commit the dashboard is tested against).
+   `pipx install git+https://github.com/timhanel00-bot/computeMCP@f96dd257abffe83adab9c4069efcc02fa3ef8cb9`
+   (computeMCP main with the container limits of PR #41: the commit the dashboard is tested
+   against).
 2. Run `computeMCP-gateway --bootstrap` once. It writes `config.toml`, `tokens.toml` and
    `operator.token` to `~/.config/computeMCP-gateway/`. Or start from
    [examples/computemcp](examples/computemcp) (hal: a GPU host with Docker; rosi: a Slurm
@@ -174,7 +175,7 @@ and time limit your site wants. Everything else is in the machine's settings aft
 | `AGENT_DASHBOARD_COMPUTEMCP_URL` | `http://127.0.0.1:2222` | The gateway as the dashboard reaches it. |
 | `AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL` | unset: the socket in the client kit | Another address at which task containers reach the gateway. |
 | `AGENT_DASHBOARD_COMPUTEMCP_TOKEN` | contents of `operator.token` | The operator token. |
-| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/timhanel00-bot/computeMCP@7239f51…` (0.2.0 with environments, PR #30, and the SSH agent fixes, PRs #31 to #33) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
+| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/timhanel00-bot/computeMCP@f96dd25…` (computeMCP main with the container limits of PR #41) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
 
 ## Set up a project
 
