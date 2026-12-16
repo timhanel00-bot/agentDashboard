@@ -31,6 +31,29 @@ def managed_command() -> Path:
     return terok_home() / "bin" / "terok"
 
 
+def saved_command_file() -> Path:
+    """Where ``agentDashboard --setup`` notes the user's terok command it chose."""
+    return load_config().state_dir / "terok-command"
+
+
+def saved_command() -> str | None:
+    """The terok command ``--setup`` chose (from ``TEROK_PATH``, ``TEROK_PYTHON`` or ``PATH``)."""
+    try:
+        return saved_command_file().read_text().strip() or None
+    except OSError:
+        return None
+
+
+def save_command(command: str | None) -> None:
+    """Note ``command`` for later starts; None forgets it (the dashboard's own terok)."""
+    path = saved_command_file()
+    if command is None:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(command + "\n")
+
+
 def installed_version() -> str | None:
     """The terok version in the dashboard's terok venv, None when there is none."""
     for info in sorted(terok_home().glob("lib/python*/site-packages/terok-*.dist-info")):

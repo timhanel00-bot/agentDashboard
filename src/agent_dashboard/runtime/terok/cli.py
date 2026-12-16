@@ -33,9 +33,10 @@ def find_terok_python() -> Path | None:
 
     In this order: an empty ``TEROK_PYTHON`` disables terok; ``TEROK_PATH``, the ``terok``
     command to use, with the interpreter of its first line; ``TEROK_PYTHON``, terok's
-    interpreter; the ``terok`` on ``PATH``, again by its first line; the dashboard's own pinned
-    terok (``install``). terok ties its setup receipts to the interpreter path that ran
-    ``terok setup``, so the dashboard spells it as that ``terok`` command does.
+    interpreter; the terok command ``agentDashboard --setup`` chose and saved; the ``terok`` on
+    ``PATH``, again by its first line; the dashboard's own pinned terok (``install``). terok
+    ties its setup receipts to the interpreter path that ran ``terok setup``, so the dashboard
+    spells it as that ``terok`` command does.
     """
     override = os.environ.get("TEROK_PYTHON")
     if override == "":
@@ -52,6 +53,9 @@ def find_terok_python() -> Path | None:
             if spelled is not None and spelled != path and os.path.samefile(spelled, path):
                 return spelled
         return path
+    saved = install.saved_command()
+    if saved:
+        return launcher_python(saved)
     launcher = launcher_python()
     if launcher is not None:
         return launcher
@@ -87,9 +91,9 @@ def terok_version(python: Path) -> str | None:
 
 def terok_command(python: Path | None = None) -> str:
     """The ``terok`` command installed with ``python``, for what the user runs in a terminal."""
-    command = os.environ.get("TEROK_PATH")
-    if command and (python is None or launcher_python(command) == python):
-        return command
+    for command in (os.environ.get("TEROK_PATH"), install.saved_command()):
+        if command and (python is None or launcher_python(command) == python):
+            return command
     python = python or find_terok_python()
     if python is None:
         return str(install.managed_command())
@@ -127,6 +131,12 @@ def terok_problem() -> str | None:
             )
         if override is not None:
             return f"TEROK_PYTHON={override} does not exist"
+        saved = install.saved_command()
+        if saved:
+            return (
+                f"the terok that `agentDashboard --setup` chose, {saved}, is no longer a terok "
+                "command: run `TEROK_PATH=<your terok> agentDashboard --setup` again"
+            )
         return (
             "no terok found (no `terok` command on PATH, and the dashboard's own is not "
             "installed): run `agentDashboard --setup`, or start it where your terok is on PATH"
