@@ -138,6 +138,27 @@ def test_terok_path_names_the_command(monkeypatch, tmp_path):
     assert "is not a terok command" in terok_problem()
 
 
+def test_terok_chosen_at_setup_is_used_later(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.delenv("TEROK_PYTHON")
+    alias = tmp_path / "python3.99"
+    alias.symlink_to(sys.executable)
+    launcher = tmp_path / "terok"
+    launcher.write_text(f"#!{alias} -E\nprint('x')\n")
+    cli.install.save_command(str(launcher))
+    assert find_terok_python() == alias
+    assert cli.terok_command() == str(launcher)
+    # TEROK_PATH still overrides the saved one; a vanished saved terok is named.
+    monkeypatch.setenv("TEROK_PATH", str(tmp_path / "missing"))
+    assert find_terok_python() is None
+    monkeypatch.delenv("TEROK_PATH")
+    launcher.unlink()
+    assert find_terok_python() is None
+    assert "agentDashboard --setup" in terok_problem() and str(launcher) in terok_problem()
+    cli.install.save_command(None)
+    assert cli.install.saved_command() is None
+
+
 def test_terok_setup_errors_name_the_command(monkeypatch, tmp_path):
     (tmp_path / "terok").write_text("#!/bin/sh\n")
     monkeypatch.setenv("TEROK_PYTHON", str(tmp_path / "python"))

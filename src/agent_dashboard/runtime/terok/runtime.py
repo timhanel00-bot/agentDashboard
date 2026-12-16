@@ -93,6 +93,12 @@ def explain_terok_error(command: str, text: str) -> str:
     return f"terok {command}: {text}"
 
 
+def outdated_image(error: str) -> bool:
+    """terok refused an image or container built before its read-only task-input protocol."""
+    lowered = error.lower()
+    return "input protocol" in lowered and "rebuild the agent and project images" in lowered
+
+
 def task_slug(agent: AgentNode) -> str:
     """terok task name: lowercase letters, digits, ``-`` and ``_``."""
     base = re.sub(r"[^a-z0-9_-]+", "-", agent.name.lower()).strip("-_")[:32] or "agent"
@@ -570,16 +576,12 @@ class TerokRuntime(AgentRuntime):
         async with self._lock(agent.id):
             self.busy[agent.id] = "starting"
             try:
-                if state.get("recreate"):
-                    status = await self._call(agent, "status", state["project"], state["task_id"])
-                    if status.get("container_state"):
-                        await self._call(agent, "recreate", state["project"], state["task_id"])
-                    else:
-                        await self._start(agent, state)
-                    state["recreate"] = False
-                    self._save_state(agent.id, state)
-                else:
-                    await self._start(agent, state)
+                try:
+                    await self._start_or_recreate(agent, state)
+                except RuntimeFailure as exc:
+                    if not outdated_image(str(exc)):
+                        raise
+                    await self._rebuild_and_recreate(agent, state)
             finally:
                 self.busy.pop(agent.id, None)
         state["shared_mounted"] = True
@@ -587,6 +589,38 @@ class TerokRuntime(AgentRuntime):
         self._ensure_mailbox(state)
         if state.get("instructions") is not None:
             await self._write_instructions(state, state["instructions"])
+
+    async def _start_or_recreate(self, agent: AgentNode, state: dict[str, Any]) -> None:
+        if state.get("recreate"):
+            status = await self._call(agent, "status", state["project"], state["task_id"])
+            if status.get("container_state"):
+                await self._call(agent, "recreate", state["project"], state["task_id"])
+            else:
+                await self._start(agent, state)
+            state["recreate"] = False
+            self._save_state(agent.id, state)
+        else:
+            await self._start(agent, state)
+
+    async def _rebuild_and_recreate(self, agent: AgentNode, state: dict[str, Any]) -> None:
+        """The project's images predate this terok (no task-input protocol label): build
+        them again, then give the task a fresh container. Its workspace and the shared vendor
+        configuration stay; only the container's own files are new."""
+        project = state["project"]
+        if not project.startswith("agentdash-"):
+            raise RuntimeFailure(
+                f"the images of the terok project {project} are from an older terok: run "
+                f"`terok project build {project}` in a terminal, then press Start again"
+            )
+        self._report(
+            agent.id,
+            "the container image is from an older terok: building it again (this can take "
+            "several minutes), then recreating the container",
+        )
+        await self._call(agent, "build-image", project)
+        state["recreate"] = True
+        self._save_state(agent.id, state)
+        await self._start_or_recreate(agent, state)
 
     async def _start(self, agent: AgentNode, state: dict[str, Any]) -> None:
         flag = "1" if agent.unrestricted else "0"

@@ -30,8 +30,10 @@ environment: they need different `agent-client-protocol` versions). It uses, in 
 
 1. `TEROK_PATH`: your `terok` command, e.g. `<env>/bin/terok`. terok need not be on `PATH`.
    (`TEROK_PYTHON` names terok's Python instead, for a terok without a `terok` command.)
-2. The `terok` command on `PATH`.
-3. Its own terok, `terok==0.10.1` in `~/.local/share/agentDashboard/terok`, which
+2. The terok that `agentDashboard --setup` used last: it saves its choice, so `TEROK_PATH` is
+   needed once, at setup.
+3. The `terok` command on `PATH`.
+4. Its own terok, `terok==0.10.1` in `~/.local/share/agentDashboard/terok`, which
    `agentDashboard --setup` installs when neither of the above is there.
 
 `agentDashboard --setup` (part of `make setup`) asks terok whether its setup is current and
@@ -68,8 +70,8 @@ agentDashboard
 **terok in another env.** Keep terok where it is and point the dashboard at it, either way:
 
 ```
-TEROK_PATH=<terok's env>/bin/terok agentDashboard --setup   # once
-TEROK_PATH=<terok's env>/bin/terok agentDashboard
+TEROK_PATH=<terok's env>/bin/terok agentDashboard --setup   # once; the choice is saved
+agentDashboard
 # or put that env's bin/ on PATH:  PATH=<terok's env>/bin:$PATH agentDashboard
 ```
 

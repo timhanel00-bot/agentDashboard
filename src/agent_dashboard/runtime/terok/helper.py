@@ -320,6 +320,19 @@ def _podman(*args: str) -> tuple[int, str]:
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
+def _has_input_protocol(image: str) -> bool:
+    """Whether ``image`` carries the task-input protocol this terok wants (terok 0.10+
+    refuses images without it); True for a terok that has no such protocol."""
+    try:
+        from terok_executor.task_files import INPUTS_PROTOCOL, INPUTS_PROTOCOL_LABEL
+    except ImportError:
+        return True
+    code, out = _podman(
+        "image", "inspect", "--format", f'{{{{index .Labels "{INPUTS_PROTOCOL_LABEL}"}}}}', image
+    )
+    return code == 0 and out.strip() == INPUTS_PROTOCOL
+
+
 def _image_ready(name: str, sources: list[str]) -> str:
     """Give the project its L2 image without a build: tag an existing L2 image whose build
     context is identical (with gatekeeping it does not depend on the project). Returns
@@ -329,7 +342,10 @@ def _image_ready(name: str, sources: list[str]) -> str:
     from terok.lib.orchestration.image import build_context_hash
 
     if project_image_exists(name):
-        return "present"
+        if _has_input_protocol(project_cli_image(name)):
+            return "present"
+        print("the project's image is from an older terok", file=sys.stderr)
+        return "missing"
     wanted = build_context_hash(name)
     for source in sources:
         if source == name:
@@ -346,7 +362,7 @@ def _image_ready(name: str, sources: list[str]) -> str:
             '{{index .Labels "terok.build_context_hash"}}',
             project_cli_image(source),
         )
-        if code or out.strip() != wanted:
+        if code or out.strip() != wanted or not _has_input_protocol(project_cli_image(source)):
             continue
         print(f"reusing the image of {source}", file=sys.stderr)
         code, out = _podman("tag", project_cli_image(source), project_cli_image(name))

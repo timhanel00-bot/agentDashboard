@@ -243,3 +243,39 @@ async def test_link_into_foreign_project_needs_confirmation(
     assert fake_terok.projects["new"]["podman_args"] == []
     await runtime.embed(agent, tmp_path, "link", confirm_project="new")
     assert fake_terok.projects["new"]["podman_args"][1].endswith(":ro,z")
+
+
+OLD_IMAGE = (
+    "InputProtocolMismatch: Image 'agentdash-abcd:l2-cli' lacks the read-only task-input "
+    "protocol. Rebuild the agent and project images, then recreate the task."
+)
+
+
+async def test_image_of_an_older_terok_is_rebuilt_then_recreated(runtime, make_agent, fake_terok):
+    project = "agentdash-abcd"
+    fake_terok.projects[project] = {**fake_terok.projects["agent-dashboard-test"], "name": project}
+    fake_terok.mount_shared(project, load_config().shared_dir)
+    agent = await created(runtime, make_agent, runtime_options={"project": project})
+    fake_terok.fail["start"] = OLD_IMAGE
+    plain_call = fake_terok.call
+
+    async def call(command, *args, progress=None):
+        if command == "build-image":
+            fake_terok.fail.pop("start")  # the new image has the protocol
+        return await plain_call(command, *args, progress=progress)
+
+    fake_terok.call = call
+    await runtime.start(agent)
+    assert fake_terok.builds == [project]
+    assert (await runtime.status(agent)).state == "running"
+    assert any("older terok" in line for _, line in runtime.progress_log)
+
+
+async def test_older_image_of_an_adopted_project_names_the_build_command(
+    runtime, make_agent, fake_terok
+):
+    agent = await created(runtime, make_agent)
+    fake_terok.fail["start"] = OLD_IMAGE
+    with pytest.raises(RuntimeFailure, match="terok project build agent-dashboard-test"):
+        await runtime.start(agent)
+    assert fake_terok.builds == []
