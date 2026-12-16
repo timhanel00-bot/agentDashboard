@@ -108,6 +108,9 @@ async def test_repos_manage_alone_only_reads(services, repo, forge):
         ("repos.pr_automerge", {"number": 7}),
         ("repos.pr_merge", {"number": 7}),
         ("repos.set", {"change_project": "me/lib"}),
+        ("repos.forge_create", {"path": "me/new"}),
+        ("repos.forge_archive", {"path": "me/lib"}),
+        ("repos.forge_delete", {"path": "me/lib"}),
     ):
         with pytest.raises(ControlDenied, match="switched off for you"):
             await ask(services, agent, operation, **args)

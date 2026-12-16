@@ -892,6 +892,29 @@ def cmd_repo_remove(box: str, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_repo_forge(box: str, args: argparse.Namespace) -> int:
+    params = {"path": args.path, "host": args.host}
+    if args.reason:
+        params["reason"] = args.reason
+    action = args.forge_action
+    if action == "create":
+        params["public"] = bool(args.public)
+        if args.description:
+            params["description"] = args.description
+    elif action == "archive" and args.undo:
+        params["undo"] = True
+    result = control(box, f"repos.forge_{action}", params, args.timeout)
+    print(
+        "{} {} on {} as {}: {}".format(
+            action, result.get("path"), args.host, result.get("account"), result.get("status")
+        )
+    )
+    print(
+        "the dashboard tells you when the user decided (request {})".format(result.get("request"))
+    )
+    return EXIT_OK
+
+
 def cmd_repo_drop(box: str, args: argparse.Namespace) -> int:
     result = control(box, "repos.drop", {"repo": args.repo, "branch": args.branch}, args.timeout)
     print("dropped " + str(result.get("dropped")))
@@ -1207,16 +1230,39 @@ def build_parser() -> argparse.ArgumentParser:
         "--pr-to",
         dest="change_project",
         metavar="OWNER/NAME",
-        help="project pull or merge requests go to (\"\": the CI project, else the URL's)",
+        help='project pull or merge requests go to ("": the CI project, else the URL\'s)',
     )
     p.add_argument(
         "--ci-from", dest="ci_project", metavar="OWNER/NAME", help="project whose CI is read"
     )
     p.add_argument(
-        "--account", dest="forge_account", help="login for pull or merge requests (\"\": any)"
+        "--account", dest="forge_account", help='login for pull or merge requests ("": any)'
     )
     p = add_repo("remove", "repos.configure: remove a repo entry and its mirror", cmd_repo_remove)
     p.add_argument("repo", help="repo name")
+    forge = repo_sub.add_parser(
+        "forge",
+        help="repositories on GitHub or GitLab: create, archive, delete (the user approves)",
+        description="Ask the user to create, archive or delete a repository on the forge, "
+        "with this machine's token for that host.",
+    )
+    forge_sub = forge.add_subparsers(dest="forge_action", metavar="<action>", required=True)
+    for name, text in (
+        ("create", "repos.create: create owner/name (private unless --public)"),
+        ("archive", "repos.archive: archive it (read-only; --undo unarchives)"),
+        ("delete", "repos.delete: delete it for good"),
+    ):
+        p = forge_sub.add_parser(name, help=text, description=text)
+        p.set_defaults(fn=cmd_repo_forge)
+        p.add_argument("path", help="owner/name (GitLab: group/subgroup/name)")
+        p.add_argument("--host", default="github.com", help="forge host (default %(default)s)")
+        p.add_argument("--reason", help="why, shown to the user")
+        p.add_argument("--timeout", type=float, default=120.0, help=argparse.SUPPRESS)
+        if name == "create":
+            p.add_argument("--public", action="store_true", help="public instead of private")
+            p.add_argument("--description", help="one line shown on the forge")
+        if name == "archive":
+            p.add_argument("--undo", action="store_true", help="unarchive instead")
     p = add_repo("drop", "repos.manage: delete an agents/<slug>/<branch> ref", cmd_repo_drop)
     p.add_argument("repo", help="repo name")
     p.add_argument("branch", help="agents/<slug>/<branch>")

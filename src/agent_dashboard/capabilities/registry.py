@@ -66,6 +66,11 @@ CAPABILITIES: dict[str, str] = {
         "requests go, the forge account."
     ),
     "repos.publish": "Push branches to the forge; the user approves each push.",
+    "repos.create": (
+        "Create repositories on GitHub or GitLab with this machine's token; the user approves each."
+    ),
+    "repos.archive": "Archive or unarchive forge repositories; the user approves each.",
+    "repos.delete": "Delete forge repositories for good; the user approves each.",
     "repos.pr": "Open pull or merge requests and edit their title, text and target.",
     "repos.close": "Close pull or merge requests without merging them.",
     "repos.comment": "Comment on pull or merge requests.",
@@ -97,6 +102,9 @@ CAPABILITIES: dict[str, str] = {
 OPTION_OF: dict[str, str] = {
     "repos.configure": "repos.manage",
     "repos.publish": "repos.manage",
+    "repos.create": "repos.manage",
+    "repos.archive": "repos.manage",
+    "repos.delete": "repos.manage",
     "repos.pr": "repos.manage",
     "repos.close": "repos.manage",
     "repos.comment": "repos.manage",

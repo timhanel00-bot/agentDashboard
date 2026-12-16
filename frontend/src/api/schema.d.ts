@@ -2500,6 +2500,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repos/forge-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Forge Requests
+         * @description What agents asked to create, archive or delete on a forge, newest first.
+         */
+        get: operations["list_forge_requests_api_repos_forge_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/forge-requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Forge Request */
+        post: operations["approve_forge_request_api_repos_forge_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/repos/forge-requests/{request_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Forge Request */
+        post: operations["reject_forge_request_api_repos_forge_requests__request_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/repos/requests": {
         parameters: {
             query?: never;
@@ -3707,7 +3761,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "option" | "fanout" | "bridge" | "cleanup";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "cleanup";
             /**
              * Project
              * @default
@@ -5297,6 +5351,70 @@ export interface components {
             project: string;
             /** Project Name */
             project_name: string;
+        };
+        /**
+         * ForgeRepoRequest
+         * @description An agent asks to create, archive or delete a repository on a forge, with the token of
+         *     this machine for that host. Waits for the user like a change request.
+         */
+        ForgeRepoRequest: {
+            /** Account */
+            account: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "create" | "archive" | "unarchive" | "delete";
+            /** Attention */
+            attention: string | null;
+            /** Before */
+            before: {
+                [key: string]: unknown;
+            } | null;
+            /** Created At */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Error */
+            error: string | null;
+            /** Forge */
+            forge: string;
+            /** Host */
+            host: string;
+            /** Id */
+            id: string;
+            /** Path */
+            path: string;
+            /**
+             * Private
+             * @default true
+             */
+            private: boolean;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Requested By */
+            requested_by: string | null;
+            /**
+             * Status
+             * @default pending
+             * @enum {string}
+             */
+            status: "pending" | "running" | "done" | "rejected" | "failed";
+            /**
+             * Url
+             * @default
+             */
+            url: string;
         };
         /**
          * ForgeStatus
@@ -13022,6 +13140,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChangeRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_forge_requests_api_repos_forge_requests_get: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeRepoRequest"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_forge_request_api_repos_forge_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeRepoRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_forge_request_api_repos_forge_requests__request_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeRepoRequest"];
                 };
             };
             /** @description Validation Error */

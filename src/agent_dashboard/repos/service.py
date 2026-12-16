@@ -31,6 +31,7 @@ from agent_dashboard.events import now_iso
 from agent_dashboard.graph.core import GraphError, GraphState, NotFound
 from agent_dashboard.repos import ci, git
 from agent_dashboard.repos.changes import RepoChanges
+from agent_dashboard.repos.forgerepos import ForgeRepos
 from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
     Branch,
@@ -112,6 +113,7 @@ class RepoService:
         self._tasks: set[asyncio.Task] = set()
         self.shares = RepoShares(self)
         self.changes = RepoChanges(self)
+        self.forge_repos = ForgeRepos(self)
 
     # ------------------------------------------------------------------ storage
 
@@ -311,6 +313,7 @@ class RepoService:
         self.changed(repo.project_id)
 
     def remove_project(self, project_id: str) -> None:
+        self.forge_repos.drop_project(project_id)
         for repo in self.list(project_id):
             self.changes.drop_repo(repo.id)
             with self.store.tx():
@@ -321,6 +324,7 @@ class RepoService:
     async def resume(self) -> None:
         """At startup: clones an earlier run left half done start again."""
         self.changes.resume()
+        self.forge_repos.resume()
         for repo in self.list():
             if repo.status == "cloning":
                 self.spawn(self._clone(repo.id, protect_default=not repo.protected))
@@ -721,7 +725,7 @@ class RepoService:
         except LookupError:
             return None
 
-    def _resolve_attention(self, req: PublishRequest | ChangeRequest) -> None:
+    def _resolve_attention(self, req: Any) -> None:
         attention = self._attention()
         if attention is not None and req.attention:
             try:

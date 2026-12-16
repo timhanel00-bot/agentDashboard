@@ -253,3 +253,36 @@ class GitLab(Forge):
 
     def merge(self, project: str, number: int, sha: str, method: str) -> str:
         return self._merge(project, number, sha, method)
+
+    def read_repo(self, path: str) -> dict[str, Any] | None:
+        try:
+            data, _ = self.http.get(f"projects/{_q(path)}")
+        except CiError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        return {
+            "path": data["path_with_namespace"],
+            "archived": bool(data.get("archived")),
+            "private": data.get("visibility") != "public",
+            "url": data.get("web_url") or "",
+        }
+
+    def create_repo(self, path: str, private: bool, description: str, login: str) -> str:
+        owner, name = path.rsplit("/", 1)
+        fields: dict[str, Any] = {
+            "path": name,
+            "name": name,
+            "visibility": "private" if private else "public",
+            "description": description,
+        }
+        if owner.lower() != login.lower():
+            fields["namespace_id"] = self.http.get(f"namespaces/{_q(owner)}")[0]["id"]
+        return self.http.send("POST", "projects", fields)["web_url"]
+
+    def archive_repo(self, path: str, archived: bool) -> str:
+        verb = "archive" if archived else "unarchive"
+        return self.http.send("POST", f"projects/{_q(path)}/{verb}", {}).get("web_url", "")
+
+    def delete_repo(self, path: str) -> None:
+        self.http.send("DELETE", f"projects/{_q(path)}", {})
