@@ -12,7 +12,7 @@ describe('capability options', () => {
       ['Network 0 of 5 on', false],
       ['Agents 0 of 3 on', false],
       ['Skills 1 of 2 on', true],
-      ['Repositories 0 of 9 on', false],
+      ['Repositories 0 of 12 on', false],
       ['Compute 0 of 3 on', false],
     ]);
     expect(screen.getByRole('checkbox', { name: /attention\.manage/ }).closest('details')).toBeNull();
@@ -22,7 +22,7 @@ describe('capability options', () => {
       ['Network 3 of 5 on', true],
       ['Agents 3 of 3 on', true],
       ['Skills 0 of 2 on', true],
-      ['Repositories 0 of 9 on', false],
+      ['Repositories 0 of 12 on', false],
       ['Compute 0 of 3 on', false],
     ]);
   });
@@ -39,7 +39,7 @@ describe('capability options', () => {
   it('shows the repo options below repos.manage, each with its own box and off by default', () => {
     const onChange = vi.fn();
     render(<CapabilityPicker value={['repos.manage']} role="plain" onChange={onChange} />);
-    expect(screen.getByText('1 of 9 on')).toBeTruthy();
+    expect(screen.getByText('1 of 12 on')).toBeTruthy();
     for (const name of [/repos\.publish/, /repos\.pr/, /repos\.comment/, /repos\.approve/, /repos\.automerge/, /repos\.merge/])
       expect((screen.getByRole('checkbox', { name }) as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByRole('checkbox', { name: /repos\.pr/ }));

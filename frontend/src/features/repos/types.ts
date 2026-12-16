@@ -11,6 +11,7 @@ export type Branches = Schemas['Branches'];
 export type PublishRequest = Schemas['PublishRequest'];
 export type PublishStatus = PublishRequest['status'];
 export type ChangeRequest = Schemas['ChangeRequest'];
+export type ForgeRepoRequest = Schemas['ForgeRepoRequest'];
 export type PublishBody = Schemas['PublishBody'];
 export type RepoCreate = Schemas['RepoCreate'];
 export type RepoPatch = Schemas['RepoPatch'];

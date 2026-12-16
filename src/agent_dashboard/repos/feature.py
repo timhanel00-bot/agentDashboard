@@ -19,6 +19,7 @@ from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
     Branches,
     ChangeRequest,
+    ForgeRepoRequest,
     ForgeStatus,
     ForgeToken,
     PublishBody,
@@ -201,6 +202,24 @@ async def approve_change_request(request_id: str, services: ServicesDep) -> Chan
 @router.post("/api/repos/changes/{request_id}/reject", response_model=ChangeRequest)
 async def reject_change_request(request_id: str, services: ServicesDep) -> ChangeRequest:
     return await repos(services).changes.reject(request_id)
+
+
+@router.get("/api/repos/forge-requests", response_model=list[ForgeRepoRequest])
+async def list_forge_requests(
+    services: ServicesDep, project: str | None = None
+) -> list[ForgeRepoRequest]:
+    """What agents asked to create, archive or delete on a forge, newest first."""
+    return repos(services).forge_repos.list(services.projects.resolve(project))
+
+
+@router.post("/api/repos/forge-requests/{request_id}/approve", response_model=ForgeRepoRequest)
+async def approve_forge_request(request_id: str, services: ServicesDep) -> ForgeRepoRequest:
+    return await repos(services).forge_repos.approve(request_id)
+
+
+@router.post("/api/repos/forge-requests/{request_id}/reject", response_model=ForgeRepoRequest)
+async def reject_forge_request(request_id: str, services: ServicesDep) -> ForgeRepoRequest:
+    return await repos(services).forge_repos.reject(request_id)
 
 
 @router.patch("/api/repos/{repo_id}", response_model=Repo)

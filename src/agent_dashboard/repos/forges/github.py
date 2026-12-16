@@ -313,3 +313,31 @@ class GitHub(Forge):
         path = f"repos/{project}/pulls/{number}/merge"
         self.http.send("PUT", path, {"merge_method": method, "sha": sha})
         return ""
+
+    def read_repo(self, path: str) -> dict[str, Any] | None:
+        try:
+            data, _ = self.http.get(f"repos/{path}")
+        except CiError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        return {
+            "path": data["full_name"],
+            "archived": bool(data.get("archived")),
+            "private": bool(data.get("private")),
+            "url": data.get("html_url") or "",
+        }
+
+    def create_repo(self, path: str, private: bool, description: str, login: str) -> str:
+        owner, name = path.split("/", 1)
+        where = "user/repos" if owner.lower() == login.lower() else f"orgs/{owner}/repos"
+        made = self.http.send(
+            "POST", where, {"name": name, "private": private, "description": description}
+        )
+        return made["html_url"]
+
+    def archive_repo(self, path: str, archived: bool) -> str:
+        return self.http.send("PATCH", f"repos/{path}", {"archived": archived})["html_url"]
+
+    def delete_repo(self, path: str) -> None:
+        self.http.send("DELETE", f"repos/{path}", {})

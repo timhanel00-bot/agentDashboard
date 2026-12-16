@@ -30,6 +30,9 @@ repos.
 | `anet repo add <url> [--name <n>] [--default-branch <b>] [--protected <glob>...]` | option `repos.configure`: add a forge repo (https://, ssh:// or user@host:path) at the project's top level; the host clones it |
 | `anet repo set <repo> [--pr-to owner/name] [--ci-from owner/name] [--account <login>] [--default-branch <b>] [--protected <glob>...]` | option `repos.configure`: edit the entry as the user does in Repos; `--pr-to` sets the project pull or merge requests go to; `""` clears a field |
 | `anet repo remove <repo>` | option `repos.configure`: remove the entry and its mirror, with any unpublished agent branches in it |
+| `anet repo forge create <owner/name> [--host <h>] [--public] [--description <d>] [--reason <why>]` | option `repos.create`: ask the user to create a repository with this machine's token (default host github.com, private); then `anet repo add` it if you have `repos.configure` |
+| `anet repo forge archive <owner/name> [--undo] [--host <h>] [--reason <why>]` | option `repos.archive`: archive (read-only, can be undone) or unarchive |
+| `anet repo forge delete <owner/name> [--host <h>] --reason <why>` | option `repos.delete`: delete for good; prefer archive |
 | `anet repo ci <repo> [--mr/--pr N \| --branch B] [--project owner/name]` | host reads the failed jobs of the current CI runs, GitLab or GitHub, with the user's token (no `--mr`/`--branch`: the default branch and every open merge or pull request, of the repo's "Merge requests in" project when set, else of its CI project); prints them and the folder with `summary.json` and the logs |
 | `anet repo share <repo> [--at <group\|agent>] [--as checkout\|mirror] [--ref <branch>] [--name <folder>]` | hand a repo over to your level or below it |
 | `anet repo unshare <repo> [--at ...] [--name <folder>]` | remove such a share |

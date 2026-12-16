@@ -359,6 +359,7 @@ instructions and the "holds more than the caller" comparison all use it.
 |---|---|
 | `repos.manage` | read every repo of the caller's project from the forge (fetch, CI, pull and merge requests); for the repos of the caller's level and below drop handed-in branches; share a repo whose home is the caller's level at that level, and put repos into bundles marked `managed_by: repos` (11.10). Writes nothing on the forge. Not part of the manager role. |
 | `repos.configure`, `repos.publish`, `repos.pr`, `repos.close`, `repos.comment`, `repos.approve`, `repos.automerge`, `repos.merge` | options of `repos.manage` (11.16); `repos.configure` edits the project's repo entries (`anet repo add/set/remove`), forge URLs only, at the top level, without a further approval |
+| `repos.create`, `repos.archive`, `repos.delete` | options of `repos.manage`: `anet repo forge create/archive/delete` ask the user (attention kind `forge`); the host sends with the token of this machine for the host and reads the repository again on approval |
 
 | Capability added with agents' bridge requests (2026-12-11) | Allows |
 |---|---|

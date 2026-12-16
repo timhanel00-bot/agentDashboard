@@ -43,6 +43,7 @@ describe('repos view', () => {
         if (url.pathname === '/api/repos') return json([repo]);
         if (url.pathname === '/api/repos/requests') return json([pending]);
         if (url.pathname === '/api/repos/changes') return json([]);
+        if (url.pathname === '/api/repos/forge-requests') return json([]);
         if (url.pathname === '/api/repos/shares/s1') return new Response(null, { status: 204 });
         if (url.pathname === '/api/repos/requests/q1/approve') return json({ ...pending, status: 'published' });
         return new Response('{}', { status: 404 });
