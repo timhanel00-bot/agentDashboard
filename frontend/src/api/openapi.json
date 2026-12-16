@@ -632,6 +632,11 @@
             ],
             "title": "Spawns"
           },
+          "wake_for_bridges": {
+            "default": false,
+            "title": "Wake For Bridges",
+            "type": "boolean"
+          },
           "wake_interval_s": {
             "default": 0,
             "title": "Wake Interval S",
@@ -696,6 +701,11 @@
             ],
             "title": "Spawns"
           },
+          "wake_for_bridges": {
+            "default": false,
+            "title": "Wake For Bridges",
+            "type": "boolean"
+          },
           "wake_interval_s": {
             "default": 0,
             "title": "Wake Interval S",
@@ -710,6 +720,7 @@
         "required": [
           "wake_interval_s",
           "wake_prompt",
+          "wake_for_bridges",
           "autocompact",
           "coordinator",
           "manager",
@@ -1946,6 +1957,76 @@
         "title": "Bridge",
         "type": "object"
       },
+      "BridgeAction": {
+        "description": "One thing done under a mandate.",
+        "properties": {
+          "action": {
+            "enum": [
+              "open",
+              "close",
+              "decline"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "agent_name": {
+            "default": "",
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "error": {
+            "default": "",
+            "title": "Error",
+            "type": "string"
+          },
+          "forced": {
+            "default": false,
+            "title": "Forced",
+            "type": "boolean"
+          },
+          "own": {
+            "default": false,
+            "title": "Own",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_name": {
+            "default": "",
+            "title": "Unit Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "action",
+          "agent",
+          "agent_name",
+          "unit",
+          "unit_name",
+          "reason",
+          "forced",
+          "own",
+          "error"
+        ],
+        "title": "BridgeAction",
+        "type": "object"
+      },
       "BridgeApproval": {
         "description": "The user's approval; ``factor`` goes once to the gateway's login and is never stored.",
         "properties": {
@@ -1966,6 +2047,134 @@
         "title": "BridgeApproval",
         "type": "object"
       },
+      "BridgeMandate": {
+        "description": "The user's one approval for an agent holding ``bridges.spawn`` to manage the bridges of\none machine: open and close what the user offers to the agents in its scope (PLAN.md 7.2).",
+        "properties": {
+          "access": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Access",
+            "type": "array"
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/BridgeAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "agent_name": {
+            "default": "",
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "approved_at": {
+            "title": "Approved At",
+            "type": "string"
+          },
+          "end_reason": {
+            "default": "",
+            "title": "End Reason",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "machine_name": {
+            "default": "",
+            "title": "Machine Name",
+            "type": "string"
+          },
+          "needs_restart": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Needs Restart",
+            "type": "array"
+          },
+          "own": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "title": "Own",
+            "type": "object"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request": {
+            "title": "Request",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "scope_name": {
+            "default": "",
+            "title": "Scope Name",
+            "type": "string"
+          },
+          "state": {
+            "default": "active",
+            "enum": [
+              "active",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agent",
+          "agent_name",
+          "project",
+          "machine",
+          "machine_name",
+          "scope",
+          "scope_name",
+          "reason",
+          "request",
+          "approved_at",
+          "state",
+          "ended_at",
+          "end_reason",
+          "own",
+          "access",
+          "needs_restart",
+          "actions"
+        ],
+        "title": "BridgeMandate",
+        "type": "object"
+      },
       "BridgeName": {
         "properties": {
           "name": {
@@ -1982,13 +2191,14 @@
         "type": "object"
       },
       "BridgeRequest": {
-        "description": "An agent's request to open, create or delete a bridge; carried out only after the user\napproved exactly this (PLAN.md 7.2).",
+        "description": "An agent's request to open, create or delete a bridge, or to manage the bridges of a\nmachine; carried out only after the user approved exactly this (PLAN.md 7.2).",
         "properties": {
           "action": {
             "enum": [
               "open",
               "create",
-              "delete"
+              "delete",
+              "manage"
             ],
             "title": "Action",
             "type": "string"
@@ -2009,6 +2219,13 @@
               "type": "string"
             },
             "title": "Closes",
+            "type": "array"
+          },
+          "covers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Covers",
             "type": "array"
           },
           "created_at": {
@@ -2087,6 +2304,16 @@
             "title": "Result",
             "type": "string"
           },
+          "scope": {
+            "default": "",
+            "title": "Scope",
+            "type": "string"
+          },
+          "scope_name": {
+            "default": "",
+            "title": "Scope Name",
+            "type": "string"
+          },
           "slurm_jobs": {
             "anyOf": [
               {
@@ -2119,6 +2346,13 @@
             "default": "",
             "title": "Target Name",
             "type": "string"
+          },
+          "units": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Units",
+            "type": "array"
           }
         },
         "required": [
@@ -2134,6 +2368,10 @@
           "environment",
           "closes",
           "slurm_jobs",
+          "scope",
+          "scope_name",
+          "units",
+          "covers",
           "reason",
           "state",
           "created_at",
@@ -3377,6 +3615,13 @@
             "title": "Jobs",
             "type": "array"
           },
+          "mandates": {
+            "items": {
+              "$ref": "#/components/schemas/BridgeMandate"
+            },
+            "title": "Mandates",
+            "type": "array"
+          },
           "scopes": {
             "items": {
               "$ref": "#/components/schemas/ScopeLine"
@@ -3397,7 +3642,8 @@
           "units",
           "scopes",
           "entries",
-          "jobs"
+          "jobs",
+          "mandates"
         ],
         "title": "ComputeTopology",
         "type": "object"
@@ -4561,6 +4807,94 @@
           "project_name"
         ],
         "title": "ForeignNode",
+        "type": "object"
+      },
+      "ForgeStatus": {
+        "description": "A forge host the repos are on, and the token the dashboard would use there.",
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "github",
+              "gitlab"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "repos": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Repos",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "token_set": {
+            "default": false,
+            "title": "Token Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "host",
+          "kind",
+          "repos",
+          "token_set",
+          "source",
+          "login",
+          "problem"
+        ],
+        "title": "ForgeStatus",
+        "type": "object"
+      },
+      "ForgeToken": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 400,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "ForgeToken",
         "type": "object"
       },
       "FsEntry": {
@@ -6347,7 +6681,7 @@
         "type": "object"
       },
       "OpenTask": {
-        "description": "A task the user opened a bridge for.",
+        "description": "A task a bridge is open for.",
         "properties": {
           "active": {
             "default": false,
@@ -6357,6 +6691,11 @@
           "agent": {
             "title": "Agent",
             "type": "string"
+          },
+          "by_mandate": {
+            "default": false,
+            "title": "By Mandate",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -6384,7 +6723,8 @@
           "name",
           "project",
           "state",
-          "active"
+          "active",
+          "by_mandate"
         ],
         "title": "OpenTask",
         "type": "object"
@@ -6834,6 +7174,11 @@
             ],
             "title": "Spawns"
           },
+          "wake_for_bridges": {
+            "default": false,
+            "title": "Wake For Bridges",
+            "type": "boolean"
+          },
           "wake_interval_s": {
             "title": "Wake Interval S",
             "type": "integer"
@@ -6860,6 +7205,7 @@
           "default_cli",
           "wake_interval_s",
           "wake_prompt",
+          "wake_for_bridges",
           "coordinator",
           "manager",
           "rank",
@@ -7042,6 +7388,11 @@
               }
             ],
             "title": "Spawns"
+          },
+          "wake_for_bridges": {
+            "default": false,
+            "title": "Wake For Bridges",
+            "type": "boolean"
           },
           "wake_interval_s": {
             "default": 0,
@@ -7691,6 +8042,17 @@
       },
       "Repo": {
         "properties": {
+          "change_project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Project"
+          },
           "ci_project": {
             "anyOf": [
               {
@@ -7815,6 +8177,7 @@
           "last_fetch_at",
           "local_path",
           "ci_project",
+          "change_project",
           "forge_account",
           "shares"
         ],
@@ -7890,6 +8253,17 @@
       "RepoPatch": {
         "additionalProperties": false,
         "properties": {
+          "change_project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Project"
+          },
           "ci_project": {
             "anyOf": [
               {
@@ -8337,6 +8711,11 @@
       "ScopeBridge": {
         "description": "One bridge as seen from a scope.",
         "properties": {
+          "by_mandate": {
+            "default": false,
+            "title": "By Mandate",
+            "type": "boolean"
+          },
           "configured": {
             "default": true,
             "title": "Configured",
@@ -8403,6 +8782,7 @@
           "configured",
           "offered",
           "origin",
+          "by_mandate",
           "open"
         ],
         "title": "ScopeBridge",
@@ -10925,6 +11305,11 @@
             ],
             "title": "Age S"
           },
+          "by_mandate": {
+            "default": false,
+            "title": "By Mandate",
+            "type": "boolean"
+          },
           "confirmed_at": {
             "anyOf": [
               {
@@ -11023,6 +11408,7 @@
           "confirmed_at",
           "age_s",
           "wanted",
+          "by_mandate",
           "enrolled",
           "needs_restart",
           "route",
@@ -14434,6 +14820,49 @@
         ]
       }
     },
+    "/api/bridge/mandates/{mandate_id}/revoke": {
+      "post": {
+        "description": "End the user's approval that an agent manages the bridges of a machine. Its own access\ncloses; the bridges it opened for other agents stay open.",
+        "operationId": "revoke_mandate_api_bridge_mandates__mandate_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "mandate_id",
+            "required": true,
+            "schema": {
+              "title": "Mandate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeMandate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Mandate",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridge/requests": {
       "get": {
         "description": "Requests of agents to open, create or delete bridges, newest first; one project's when\n``project`` is given.",
@@ -16706,6 +17135,83 @@
         "summary": "Preview Embed",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/api/forges": {
+      "get": {
+        "operationId": "list_forges_api_forges_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ForgeStatus"
+                  },
+                  "title": "Response List Forges Api Forges Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Forges",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/forges/{host}/token": {
+      "put": {
+        "operationId": "put_forge_token_api_forges__host__token_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "title": "Host",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgeToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Forge Token",
+        "tags": [
+          "repos"
         ]
       }
     },

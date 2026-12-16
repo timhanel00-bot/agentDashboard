@@ -61,8 +61,18 @@ def test_builtin_presets_match_the_plan(tmp_path):
     assert "task-board" in presets["reporter"].skills
     assert presets["reporter"].wake_interval_s > 0
     assert presets["repo-controller"].capabilities == ["repos.manage"]
-    # The only preset with bridges.spawn; the user decides on it at creation.
-    assert presets["bridge-operator"].capabilities == ["bridges.spawn", "network.read"]
+    # The only preset with bridges.spawn; the user decides on it at creation. Skill, timer and
+    # capabilities are starting values that every agent's settings have.
+    operator = presets["bridge-operator"]
+    assert operator.capabilities == [
+        "bridges.inspect",
+        "bridges.manage",
+        "bridges.spawn",
+        "messages.scope",
+        "network.read",
+    ]
+    assert "compute-sharing" in operator.skills
+    assert operator.wake_interval_s == 900 and operator.wake_for_bridges
     assert [p for p in presets.values() if "bridges.spawn" in p.capabilities] == [
         presets["bridge-operator"]
     ]

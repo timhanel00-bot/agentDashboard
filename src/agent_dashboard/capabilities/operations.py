@@ -11,8 +11,8 @@ Authority rules, enforced here and in the control service:
 * An agent never grants what it does not hold: ``agents.configure`` may only add capabilities
   the caller can use, and ``tasks.spawn`` refuses presets that carry more. An orchestrator (a
   manager at level 0) is exempt: it may hand out, and target agents holding, any capability
-  but the options and the user-granted ones (``bridges.spawn``), which only the user switches
-  on (``may_hand_out``).
+  but the options and the user-granted ones (``bridges.*``), which only the user switches on
+  (``may_hand_out``).
   The same holds for the roles: only a coordinator or manager may switch the coordinator
   option on, and only a manager may make a manager, and then only below its own level (so
   never at level 0).
@@ -1131,6 +1131,10 @@ async def groups_create(call: Call, args: GroupCreateArgs) -> dict[str, Any]:
 class BridgeArgs(Args):
     agent: str = Field(min_length=1, max_length=200, description="agent id or name (or yours)")
     target: str = Field(min_length=1, max_length=80, description="bridge id, e.g. hal, rosi")
+    reason: str = Field(
+        "", max_length=2000, description="sent to the agent; needed with bridges.manage"
+    )
+    force: bool = Field(False, description="with bridges.manage: also end running work")
 
 
 def closes_bridges(agent: AgentNode) -> bool:
@@ -1143,12 +1147,14 @@ def closes_bridges(agent: AgentNode) -> bool:
     "bridges.close",
     None,
     "Orchestrator or bridges.spawn: close a bridge of an agent in your scope or yourself; this "
-    "ends its sessions and its own jobs there. Needs no approval.",
+    "ends its sessions and its own jobs there. Needs no approval. With bridges.manage it needs "
+    "a reason, spares running work unless forced, and declines a waiting request.",
     BridgeArgs,
     available=closes_bridges,
 )
 async def bridges_close(call: Call, args: BridgeArgs) -> dict[str, Any]:
-    """Opening is the user's own act: directly, or by approving a ``bridges.open`` request."""
+    """Opening needs the user: directly, by approving a ``bridges.open`` request, or once per
+    machine for an agent that manages its bridges (``bridge/mandates.py``)."""
     if not closes_bridges(call.caller):
         raise ControlDenied(
             "bridges are closed by the orchestrator, an agent holding bridges.spawn or the user; "
@@ -1157,7 +1163,20 @@ async def bridges_close(call: Call, args: BridgeArgs) -> dict[str, Any]:
     state = call.state()
     agent = find_agent(state, args.agent)
     if agent.id != call.caller.id:
-        check_target(call, state, agent, "close bridges of")
+        manages = "bridges.manage" in effective_capabilities(call.caller)
+        mandates = call.service("bridge").mandates if manages else None
+        if mandates is None or not mandates.covers(call.caller, agent, args.target):
+            check_target(call, state, agent, "close bridges of")
+        if mandates is not None:
+            from agent_dashboard.bridge.requests import Refused  # noqa: PLC0415 - imports this
+
+            try:
+                done = await mandates.close(
+                    call.caller, agent, args.target, args.reason, args.force
+                )
+            except Refused as exc:
+                raise ControlDenied(f"bridges.close: {exc}") from None
+            return {"agent": agent.id, "target": args.target, **done}
     try:
         status = await call.service("bridge").close(agent.id, args.target)
     except HTTPException as exc:

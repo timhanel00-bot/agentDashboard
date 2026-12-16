@@ -3,7 +3,8 @@
 ``tick()`` enqueues ``options.wake_prompt`` (source ``wake``) for every running agent whose
 ``wake_interval_s`` has elapsed since its last turn ended (or since the timer first saw it
 running), and only while the agent is idle: a wake never interrupts a turn. Since an idle agent
-has an empty queue, wakes never stack.
+has an empty queue, wakes never stack. A check in ``services.extras["wake_skip"]``
+(``fn(agent) -> bool``) that says there is nothing to do skips the wake until the next interval.
 """
 
 from __future__ import annotations
@@ -59,6 +60,9 @@ class WakeScheduler:
             if now - since < interval or not sessions.is_idle(agent.id):
                 continue
             if any(e.source == "wake" for e in sessions.queue(agent.id)):
+                continue
+            if any(skip(agent) for skip in self.services.extras.get("wake_skip", ())):
+                self._since[agent.id] = now
                 continue
             try:
                 sessions.enqueue(agent.id, agent.options.wake_prompt or DEFAULT_WAKE_PROMPT, "wake")

@@ -13,7 +13,7 @@ describe('capability options', () => {
       ['Agents 0 of 3 on', false],
       ['Skills 1 of 2 on', true],
       ['Repositories 0 of 8 on', false],
-      ['Compute 0 of 1 on', false],
+      ['Compute 0 of 3 on', false],
     ]);
     expect(screen.getByRole('checkbox', { name: /attention\.manage/ }).closest('details')).toBeNull();
     // Unticking the last box keeps the group open; a role that grants some opens theirs.
@@ -23,7 +23,7 @@ describe('capability options', () => {
       ['Agents 3 of 3 on', true],
       ['Skills 0 of 2 on', true],
       ['Repositories 0 of 8 on', false],
-      ['Compute 0 of 1 on', false],
+      ['Compute 0 of 3 on', false],
     ]);
   });
 
@@ -46,16 +46,28 @@ describe('capability options', () => {
     expect(onChange).toHaveBeenCalledWith(['repos.manage', 'repos.pr']);
   });
 
-  it('offers bridges.spawn in its own Compute group, off by default, saying that each request waits for you', () => {
+  it('offers bridges.spawn in its own Compute group, off by default, with both modes to choose from', () => {
     const onChange = vi.fn();
     const { container } = render(<CapabilityPicker value={[]} role="manager" onChange={onChange} />);
     const box = screen.getByRole('checkbox', { name: /bridges\.spawn/ }) as HTMLInputElement;
-    expect(box.closest('details')?.querySelector('summary')?.textContent).toBe('Compute 0 of 1 on');
+    expect(box.closest('details')?.querySelector('summary')?.textContent).toBe('Compute 0 of 3 on');
     // Not part of any role: off for a manager too, and the user may tick it on any agent.
     expect([box.checked, box.disabled]).toEqual([false, false]);
-    expect(container.textContent).toMatch(/Each request waits for your approval/);
+    expect(container.textContent).toMatch(/No tick below: asks you for every request/);
+    expect(container.textContent).toMatch(/after one approval per machine/);
     fireEvent.click(box);
     expect(onChange).toHaveBeenCalledWith(['bridges.spawn']);
+    fireEvent.click(screen.getByRole('checkbox', { name: /after one approval per machine/ }));
+    expect(onChange).toHaveBeenCalledWith(['bridges.spawn', 'bridges.manage']);
+  });
+
+  it('stresses the mode that counts, and says when an option has no effect', () => {
+    const { rerender } = render(<CapabilityPicker value={['bridges.spawn']} role="plain" onChange={() => undefined} />);
+    expect(screen.getByText(/asks you for every request/).tagName).toBe('STRONG');
+    rerender(<CapabilityPicker value={['bridges.spawn', 'bridges.manage']} role="plain" onChange={() => undefined} />);
+    expect(screen.getByText(/asks you for every request/).tagName).not.toBe('STRONG');
+    rerender(<CapabilityPicker value={['bridges.spawn', 'bridges.inspect']} role="plain" onChange={() => undefined} />);
+    expect(screen.getByText(/no effect now: bridges\.manage is off/)).toBeTruthy();
   });
 
   it('opens the create dialog for presets the user decides on', () => {

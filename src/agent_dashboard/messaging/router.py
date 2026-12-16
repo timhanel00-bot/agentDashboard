@@ -588,6 +588,20 @@ class MessageRouter:
             if staged is not None:
                 staged.discard()
 
+    def carry(self, sender: str, recipient: str, body: str) -> Message:
+        """One message of an agent that the host carries for an operation it allowed, so no
+        channel is needed. It counts against the sender's budget and the loop brake."""
+        state = self.graph.load()
+        for node_id in (sender, recipient):
+            if not isinstance(state.nodes.get(node_id), AgentNode):
+                raise Refused(f"unknown agent {node_id}")
+        self._check_budget(sender)
+        self._count_exchange(state, sender, [recipient])
+        project = state.nodes[sender].project
+        return self._store_and_deliver(
+            state, sender, None, [recipient], body, None, project=project
+        )
+
     def _stage_files(self, channel: Channel | None, files: OutboxFiles) -> Staged:
         """Take the sender's files out of its outbox within the channel's limits."""
         if channel is not None and not channel.options.files:

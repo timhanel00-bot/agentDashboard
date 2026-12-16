@@ -1,6 +1,6 @@
 """Bridge API (PLAN.md 7.2 and 8), the state poller that publishes ``bridge.state``, and the
 requests of agents holding ``bridges.spawn`` (``requests.py``, event ``bridges.requests``
-``{project, id}``)."""
+``{project, id}``) with the mandates some of them ask for (``mandates.py``)."""
 
 from __future__ import annotations
 
@@ -17,11 +17,13 @@ from agent_dashboard.bridge import (
     operations,  # noqa: F401 - registers the control operations
     relay,
 )
+from agent_dashboard.bridge.mandates import Mandates
 from agent_dashboard.bridge.models import (
     AgentBridge,
     AllocationRequest,
     Bridge,
     BridgeApproval,
+    BridgeMandate,
     BridgeName,
     BridgeRequest,
     BridgeTargets,
@@ -71,6 +73,7 @@ def bridge(services: Services) -> BridgeService:
 def register(services: Services) -> None:
     service = BridgeService(services)
     service.requests = BridgeRequests(services, service)
+    service.mandates = Mandates(services, service)
     services.provide("bridge", service)
 
     async def on_started(agent: AgentNode) -> None:
@@ -94,36 +97,47 @@ def register(services: Services) -> None:
 
     parents: dict[str, tuple] = {}
 
+    def place_of(data: dict[str, Any]) -> tuple:
+        held = [c for c in data.get("capabilities") or [] if c.startswith("bridges.")]
+        return (data.get("parent"), data.get("project"), *sorted(held))
+
     def on_node(event) -> None:
-        """Moved and deleted nodes may lose bridges, new ones may be in a project that has no
-        client kit yet."""
+        """Moved and deleted nodes may lose bridges or a mandate, and so may agents whose
+        capabilities for bridges changed; new ones may be in a project without client kit."""
         data = event.data if isinstance(event.data, dict) else {}
         node_id = str(data.get("id", ""))
         if event.type == "node.deleted":
             parents.pop(node_id, None)
             service.forget(node_id)
+            service.mandates.check()
             soon(service.reconcile)
             return
-        place = (data.get("parent"), data.get("project"))
+        place = place_of(data)
         moved = parents.get(node_id, place) != place
         parents[node_id] = place
         if event.type == "node.created":
             soon(service.give_client)
         elif moved:
+            service.mandates.check()  # at once: moving back must not revive one
             soon(service.reconcile)
 
     services.sessions.on_started.append(on_started)
     services.sessions.on_stopped.append(on_stopped)
     services.sessions.instruction_providers.append(service.instructions)
     for node in services.graph.load().nodes.values():
-        parents[node.id] = (node.parent, node.project)
+        parents[node.id] = place_of(node.model_dump(include={"parent", "project", "capabilities"}))
     for kind in ("node.created", "node.updated", "node.deleted"):
         services.bus.subscribe(kind, on_node)
+    services.bus.subscribe("session.event", lambda event: service.mandates.use.on_event(event))
+    services.extras.setdefault("wake_skip", []).append(
+        lambda agent: service.mandates.nothing_to_do(agent)
+    )
     service.registry.migrate(services.graph.load(), services.projects.names())
 
 
 async def startup(services: Services) -> None:
     try:
+        bridge(services).mandates.resume()
         bridge(services).requests.resume()
     except Exception:  # never block the app's startup over housekeeping
         log.exception("bridge requests startup failed")
@@ -464,3 +478,10 @@ async def reject_bridge_request(request_id: str, services: ServicesDep) -> Bridg
         return await _requests(services).reject(request_id)
     except RequestConflict as exc:
         raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/api/bridge/mandates/{mandate_id}/revoke", response_model=BridgeMandate)
+async def revoke_mandate(mandate_id: str, services: ServicesDep) -> BridgeMandate:
+    """End the user's approval that an agent manages the bridges of a machine. Its own access
+    closes; the bridges it opened for other agents stay open."""
+    return await bridge(services).mandates.revoke(mandate_id)

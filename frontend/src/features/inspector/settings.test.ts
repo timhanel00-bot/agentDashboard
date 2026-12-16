@@ -19,7 +19,7 @@ const node = {
   model: null,
   effort: null,
   unrestricted: false,
-  options: { wake_interval_s: 0, wake_prompt: '', autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null },
+  options: { wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null },
   capabilities: ['skills.read', 'network.read'],
   skills: [],
   bridge_targets: [],
@@ -35,11 +35,11 @@ describe('agent settings', () => {
   });
 
   it('patches only what changed, with options as a whole', () => {
-    const d = { ...draftOf(node), name: ' coder ', model: 'opus', wake_interval_s: 60, wake_prompt: 'check', coordinator: true };
+    const d = { ...draftOf(node), name: ' coder ', model: 'opus', wake_interval_s: 60, wake_prompt: 'check', wake_for_bridges: false, coordinator: true };
     expect(patchOf(node, d)).toEqual({
       name: 'coder',
       model: 'opus',
-      options: { wake_interval_s: 60, wake_prompt: 'check', autocompact: { enabled: false, threshold: 0.8 }, coordinator: true, manager: false, cross_project: false, rank: null, spawns: null },
+      options: { wake_interval_s: 60, wake_prompt: 'check', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 }, coordinator: true, manager: false, cross_project: false, rank: null, spawns: null },
     });
   });
 
@@ -59,7 +59,7 @@ describe('agent settings', () => {
   it('turns any task into what a preset describes', () => {
     const preset = {
       id: 'ci-fix', name: 'CI fix', instructions: ' Fix CI. ', capabilities: ['tasks.spawn', 'repos.manage'],
-      skills: ['network-messaging', 'repo-control'], wake_interval_s: 0, wake_prompt: '', coordinator: false,
+      skills: ['network-messaging', 'repo-control'], wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, coordinator: false,
       manager: false, rank: 'worker', spawns: ['worker'],
     } as unknown as Parameters<typeof fillFromPreset>[1];
     const lead = { ...node, preset: 'manager', options: { ...node.options, manager: true } } as AgentNode;

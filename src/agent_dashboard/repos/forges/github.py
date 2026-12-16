@@ -1,9 +1,10 @@
 """GitHub: pull requests, GitHub Actions workflow runs and their job logs.
 
-Token: ``AGENT_DASHBOARD_GITHUB_TOKEN``, ``GH_TOKEN`` or ``GITHUB_TOKEN``, else what the GitHub
-CLI on this machine holds (``gh auth token --hostname <host>``). Read access to the repository
-and its Actions is enough for CI; pull requests need write access to them. With an account set
-(``Repo.forge_account``) the CLI's token of that account comes first.
+Token: the one the user entered in the dashboard for the host, else
+``AGENT_DASHBOARD_GITHUB_TOKEN``, ``GH_TOKEN`` or ``GITHUB_TOKEN``, else what the GitHub CLI on
+this machine holds (``gh auth token --hostname <host>``). Read access to the repository and its
+Actions is enough for CI; pull requests need write access to them. With an account set
+(``Repo.forge_account``) the CLI's token of that account comes before the environment.
 
 Current runs: of a pull request, the newest run per workflow for its head commit; of a branch,
 the newest run per workflow for the newest commit that has runs. A job log download answers
@@ -60,17 +61,17 @@ class GitHub(Forge):
             return ""
         return result.stdout.strip() if result.returncode == 0 else ""
 
-    def token(self) -> str:
+    def fallback_token(self) -> tuple[str, str]:
         if self.account and (token := self._cli_token("--user", self.account)):
-            return token
+            return token, f"GitHub CLI ({self.account})"
         for name in TOKEN_ENV:
             if os.environ.get(name):
-                return os.environ[name].strip()
+                return os.environ[name].strip(), f"environment ({name})"
         if token := self._cli_token():
-            return token
+            return token, "GitHub CLI"
         raise CiError(
-            f"no GitHub token on the host for {self.host}; the user runs `gh auth login` or sets "
-            "GH_TOKEN for the dashboard"
+            f"no GitHub token for {self.host}; the user enters one in the dashboard's settings "
+            "(Forge tokens) or runs `gh auth login`"
         )
 
     @property

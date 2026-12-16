@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dropEffect, effective, liveLines, model, rails, taskDots } from './derive';
-import { topology } from './fixture';
+import { mandate, topology } from './fixture';
 
 describe('the offers of the map', () => {
   const m = model(topology());
@@ -21,9 +21,24 @@ describe('the offers of the map', () => {
   });
 
   it('marks tasks and drops', () => {
-    expect(taskDots(m, 't1')).toEqual([{ unit: 'hal.rocm', open: true, excluded: false }]);
+    expect(taskDots(m, 't1')).toEqual([{ unit: 'hal.rocm', open: true, excluded: false, mandate: false }]);
     expect(dropEffect(m, 'hal.rocm', 'node:g')).toEqual({ kind: 'already', from: 'project:p' });
     expect(dropEffect(m, 'hal', 'node:t1')).toEqual({ kind: 'offer' });
-    expect(liveLines(m)).toEqual([{ unit: 'hal.rocm', agent: 't1', kind: 'open' }]);
+    expect(liveLines(m)).toEqual([{ unit: 'hal.rocm', agent: 't1', kind: 'open', mandate: false }]);
+  });
+
+  it('tells access of an agent that manages the machine from an offer', () => {
+    const t = topology();
+    // t3 manages HAL: it looks after CUDA, closed now, and has ROCm open for that.
+    t.mandates = [mandate({ agent: 't3', access: ['hal.cuda', 'hal.rocm'] })];
+    t.entries = t.entries.filter((e) => e.unit !== 'hal.cuda' && e.unit !== 'hal.rocm');
+    t.units[1].open = [{ agent: 't3', name: 'three', project: 'P', state: 'Open', active: true, by_mandate: true }];
+    const managed = model(t);
+    expect(taskDots(managed, 't3').filter((d) => d.mandate)).toEqual([
+      { unit: 'hal.rocm', open: true, excluded: false, mandate: true },
+      { unit: 'hal.cuda', open: false, excluded: false, mandate: true },
+    ]);
+    expect(taskDots(managed, 't2').some((d) => d.mandate)).toBe(false);
+    expect(liveLines(managed)).toEqual([{ unit: 'hal.rocm', agent: 't3', kind: 'open', mandate: true }]);
   });
 });

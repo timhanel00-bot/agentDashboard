@@ -115,6 +115,9 @@ export function BridgeFoldout({ node, inSettings = false }: { node: GraphNode; i
               <Badge tone={toneOf(t.state)} title={`last reading: ${t.observed}`}>
                 {stateLabel(t)}
               </Badge>
+              {t.by_mandate && (
+                <Badge title="This agent manages the machine's bridges: access to look after it, opened by the dashboard">looks after it</Badge>
+              )}
               {t.login && (
                 <Badge tone="warning" title={t.prompt}>
                   needs your login

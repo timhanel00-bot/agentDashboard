@@ -42,6 +42,9 @@ class AgentOptions(DomainModel):
 
     wake_interval_s: int = 0  # 0 means off
     wake_prompt: str = ""
+    # Skip the wakes while no bridge is open or asked for in the agent's scope. Counts only for
+    # an agent that holds ``bridges.spawn`` (PLAN.md 7.2).
+    wake_for_bridges: bool = False
     autocompact: AutocompactOptions = Field(default_factory=AutocompactOptions)
     # May message every node in its scope regardless of the edges drawn (PLAN.md 11.6).
     coordinator: bool = False

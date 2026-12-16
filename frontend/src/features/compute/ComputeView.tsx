@@ -53,6 +53,7 @@ export function ComputeView() {
       if (timer) clearTimeout(timer);
     };
   }, []);
+  const managed = topology?.mandates.some((x) => x.access.length > 0);
   // Jobs change without an event: ask again while there are units that run jobs, more often
   // while one is on its way.
   const jobs = topology?.units.some((u) => u.jobs && u.configured) ?? false;
@@ -86,6 +87,7 @@ export function ComputeView() {
                 <span className="cx-legend cx-legend--rail">inherited</span>
                 <span className="cx-legend cx-legend--cap">left out</span>
                 <span className="cx-legend cx-legend--live">open</span>
+                {managed && <span className="cx-legend cx-legend--mandate">looks after it</span>}
               </>
             )}
           </div>
