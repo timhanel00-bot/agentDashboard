@@ -176,3 +176,55 @@ def test_acp_argv_puts_shared_bin_on_path():
     assert ["-e", "AGENT_DASHBOARD_BIN=/agentdash/bin"] == argv[5:7]
     assert argv[7] == "proj-cli-t1" and argv[-1] == "terok-claude-acp"
     assert argv[8:10] == ["sh", "-c"] and "AGENT_DASHBOARD_BIN" in argv[10]
+
+
+def test_terok_runs_with_its_launchers_flags(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    alias = tmp_path / "python3.99"
+    alias.symlink_to(sys.executable)
+    launcher = tmp_path / "terok"
+    launcher.write_text(f"#!{alias} -E\nprint('x')\n")
+    monkeypatch.setenv("TEROK_PATH", str(launcher))
+    # The launcher's own flags, plus -P; never -I, which would hide the user site.
+    assert cli.python_argv(alias) == [str(alias), "-E", "-P"]
+    assert cli.python_argv(Path(sys.executable)) == [sys.executable, "-P"]
+
+
+def test_long_interpreter_paths_in_pips_sh_form(tmp_path):
+    alias = tmp_path / "python3.99"
+    alias.symlink_to(sys.executable)
+    launcher = tmp_path / "terok"
+    launcher.write_text(f"#!/bin/sh\n'''exec' \"{alias}\" \"$0\" \"$@\"\n' '''\nprint('x')\n")
+    assert cli.launcher_line(launcher) == (alias, [])
+
+
+def test_incomplete_terok_env_is_named(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.delenv("TEROK_PYTHON")
+    # A stand-in terok whose dependency is missing, as pip leaves it when it finds that
+    # dependency in ~/.local and the dashboard does not see that folder.
+    site = tmp_path / "site"
+    (site / "terok" / "lib").mkdir(parents=True)
+    (site / "terok" / "__init__.py").write_text("")
+    (site / "terok" / "lib" / "__init__.py").write_text("")
+    (site / "terok" / "lib" / "api.py").write_text("import jinja2_not_installed\n")
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    launcher = tmp_path / "terok"
+    launcher.write_text(f"#!{sys.executable}\n")
+    monkeypatch.setenv("TEROK_PATH", str(launcher))
+    version, error = cli.terok_check(Path(sys.executable))
+    assert version is None and "jinja2_not_installed" in error
+    assert "is incomplete" in terok_problem()
+    # A Python without terok at all keeps its own message.
+    monkeypatch.delenv("PYTHONPATH")
+    assert "cannot import terok" in terok_problem()
+
+
+def test_setup_of_another_terok_stops_the_start(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "setup_status", lambda python: "stale")
+    message = cli.setup_problem(Path(sys.executable))
+    assert "stale" in message and "agentDashboard --setup" in message
+    monkeypatch.setattr(cli, "setup_status", lambda python: "ready")
+    assert cli.setup_problem(Path(sys.executable)) is None
+    monkeypatch.setattr(cli, "setup_status", lambda python: None)  # older terok: no check
+    assert cli.setup_problem(Path(sys.executable)) is None

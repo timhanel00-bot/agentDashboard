@@ -11,7 +11,7 @@ import sys
 import uvicorn
 
 from agent_dashboard.config import DEFAULT_HOST, DEFAULT_PORT, PROJECT_ROOT, is_loopback_host
-from agent_dashboard.runtime.terok.cli import terok_problem, version_warning
+from agent_dashboard.runtime.terok.cli import setup_problem, terok_problem, version_warning
 
 
 def setup() -> int:
@@ -34,6 +34,10 @@ def setup() -> int:
         print(f"agentDashboard: terok cannot be used: {terok_problem()}.")
         return 2
     if python is not None and python != install.managed_python():
+        problem = terok_problem()
+        if problem:
+            print(f"agentDashboard: terok cannot be used: {problem}.")
+            return 2
         command = terok_command(python)
         print(f"reusing your terok: {command}")
         warning = version_warning(python)
@@ -49,8 +53,7 @@ def setup() -> int:
     status = setup_status(python)
     if status == "ready":
         print("terok's setup is current; `terok setup` is not needed")
-        print("terok is ready; start the dashboard with: agentDashboard")
-        return 0
+        return _smoke_test(python)
     print(f"terok's setup is {status or 'not readable'}: running {command} setup")
     done = subprocess.run([command, "setup"], check=False)
     if done.returncode != 0:
@@ -58,6 +61,21 @@ def setup() -> int:
             f"agentDashboard: `{command} setup` failed; run it again to see why.", file=sys.stderr
         )
         return done.returncode
+    return _smoke_test(python)
+
+
+def _smoke_test(python) -> int:
+    """One real terok call, run exactly as the dashboard runs terok."""
+    from agent_dashboard.runtime.terok.cli import HELPER, python_argv  # noqa: PLC0415
+
+    done = subprocess.run(
+        [*python_argv(python), str(HELPER), "projects"],
+        capture_output=True, text=True, timeout=300, check=False,
+    )  # fmt: skip
+    if done.returncode != 0 or '"ok": true' not in done.stdout:
+        last = (done.stdout.strip() or done.stderr.strip()).splitlines()[-1:] or ["no output"]
+        print(f"agentDashboard: terok does not run as the dashboard runs it: {last[0]}")
+        return 2
     print("terok is ready; start the dashboard with: agentDashboard")
     return 0
 
@@ -89,6 +107,10 @@ def main(argv: list[str] | None = None) -> int:
     if problem:
         print(f"agentDashboard: terok cannot be used: {problem}.", file=sys.stderr)
         print("To try the dashboard without terok, start it with --fake.", file=sys.stderr)
+        return 2
+    unready = None if args.fake else setup_problem()
+    if unready:
+        print(f"agentDashboard: {unready}.", file=sys.stderr)
         return 2
     warning = None if args.fake else version_warning()
     if warning:
