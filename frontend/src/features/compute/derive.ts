@@ -33,6 +33,8 @@ export interface LiveLine {
   unit: string;
   agent: string;
   kind: LiveKind;
+  /** Access of an agent that manages the machine's bridges, to look after it. */
+  mandate: boolean;
 }
 
 export interface TaskDot {
@@ -41,6 +43,8 @@ export interface TaskDot {
   open: boolean;
   /** Left out at this very task (an exclusion entry of its own). */
   excluded: boolean;
+  /** There because the agent manages the machine's bridges, not (only) by an offer. */
+  mandate: boolean;
 }
 
 export interface Model {
@@ -122,7 +126,7 @@ export function liveLines(m: Model): LiveLine[] {
       else if (task.state === 'Open') kind = 'open';
       else if (task.state === 'Unavailable' || unit.route === 'failed') kind = 'unavailable';
       else kind = 'connecting';
-      out.push({ unit: unit.id, agent: task.agent, kind });
+      out.push({ unit: unit.id, agent: task.agent, kind, mandate: task.by_mandate });
     }
   }
   return out;
@@ -132,11 +136,14 @@ export function liveLines(m: Model): LiveLine[] {
 export function taskDots(m: Model, agent: string): TaskDot[] {
   const scope = `node:${agent}`;
   const out: TaskDot[] = [];
+  const access = new Set(m.topology.mandates.filter((x) => x.agent === agent).flatMap((x) => x.access));
   for (const unit of m.topology.units) {
     const here = effective(m, unit.id, scope);
-    const open = unit.open.some((t) => t.agent === agent);
-    const excluded = here.origin === scope && !here.offered;
-    if (here.offered || open || excluded) out.push({ unit: unit.id, open, excluded });
+    const task = unit.open.find((t) => t.agent === agent);
+    const open = !!task;
+    const mandate = task ? task.by_mandate : !here.offered && access.has(unit.id);
+    const excluded = here.origin === scope && !here.offered && !mandate;
+    if (here.offered || open || excluded || mandate) out.push({ unit: unit.id, open, excluded, mandate });
   }
   return out;
 }

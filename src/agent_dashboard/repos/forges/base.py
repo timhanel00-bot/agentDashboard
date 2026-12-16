@@ -29,6 +29,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from agent_dashboard.repos.forges.tokens import stored
 from agent_dashboard.repos.models import ChangeState
 
 MAX_JOBS = 30  # failed jobs listed and downloaded per change or branch
@@ -37,7 +38,10 @@ TIMEOUT_S = 30
 
 
 class CiError(Exception):
-    pass
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        # The HTTP status the forge answered with, when it refused.
+        self.status = status
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -66,7 +70,7 @@ class Http:
                 return (data if raw else json.loads(data)), response.headers
         except HTTPError as exc:
             hint = f" ({self.hint})" if exc.code in (401, 403, 404) else ""
-            raise CiError(f"{self.label} HTTP {exc.code} for {path}{hint}") from None
+            raise CiError(f"{self.label} HTTP {exc.code} for {path}{hint}", exc.code) from None
         except (URLError, TimeoutError, OSError, ValueError) as exc:
             raise CiError(f"{self.label} request for {path} failed: {exc}") from None
 
@@ -80,7 +84,9 @@ class Http:
             with self.opener.open(request, timeout=TIMEOUT_S) as response:
                 data = response.read()
         except HTTPError as exc:
-            raise CiError(f"{self.label} refused (HTTP {exc.code}): {_reason(exc)}") from None
+            raise CiError(
+                f"{self.label} refused (HTTP {exc.code}): {_reason(exc)}", exc.code
+            ) from None
         except (URLError, TimeoutError, OSError) as exc:
             raise CiError(
                 f"no answer from {self.label} ({exc}); it may have arrived, look there first"
@@ -143,8 +149,19 @@ class Forge(ABC):
         # The login to act as; null: the one the token belongs to.
         self.account = account
 
+    def token(self) -> str:
+        return self.token_and_source()[0]
+
+    def token_and_source(self) -> tuple[str, str]:
+        """The token and where it came from: the one entered in the dashboard for this host,
+        else the forge's own places (``fallback_token``)."""
+        if token := stored(self.host):
+            return token, "dashboard"
+        return self.fallback_token()
+
     @abstractmethod
-    def token(self) -> str: ...
+    def fallback_token(self) -> tuple[str, str]:
+        """``(token, source)`` from the environment or the forge's CLI; raises ``CiError``."""
 
     @abstractmethod
     def change(self, project: str, number: int) -> tuple[dict, list[dict]]: ...
@@ -164,9 +181,18 @@ class Forge(ABC):
     def login(self) -> str:
         """Login the token belongs to."""
 
-    def account_in_use(self) -> str:
-        """The login writes are made as; refuses when the user set another one."""
-        login = self.login()
+    def account_in_use(self, own: str) -> str:
+        """The login writes are made as; refuses when the user set another one.
+
+        A token that may not read its own user (a fine-grained GitLab token without User: Read)
+        acts as the repo's account, else as the owner of ``own``, the repo's own project; the
+        forge still refuses a write the token may not make."""
+        try:
+            login = self.login()
+        except CiError as exc:
+            if exc.status != 403:
+                raise
+            return self.account or own.split("/", 1)[0]
         if self.account and login.lower() != self.account.lower():
             raise CiError(
                 f"the token on this machine belongs to {login}, the repo is set to act as "

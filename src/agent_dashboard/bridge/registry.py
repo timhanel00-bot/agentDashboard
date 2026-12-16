@@ -8,11 +8,16 @@ the same bridge, and every "no" entry excludes a scope from an offer above it.
 
 Offered means: the task sees the bridge and the user may open it there. Opening is always a
 step of its own, for every task (``BridgeService.open``); nothing here opens a connection.
+
+An agent that manages a machine's bridges (a mandate, ``mandates.py``) is offered, on top of
+that, every unit of the machine that is offered to an agent it serves. This is derived from the
+entries each time and never stored as one.
 """
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from agent_dashboard.bridge.models import ScopeOffer, ScopeRef, ScopeState
@@ -37,6 +42,14 @@ class UnknownScope(LookupError):
     pass
 
 
+@dataclass(frozen=True)
+class Managed:
+    """A machine whose bridges an agent manages, with the agents it serves there."""
+
+    machine: str
+    serves: tuple[str, ...]
+
+
 @dataclass
 class Offers:
     """The entries, with the graph they apply to: what is offered where."""
@@ -44,6 +57,10 @@ class Offers:
     state: GraphState
     projects: dict[str, str]  # id -> name
     entries: dict[str, dict[str, bool]] = field(default_factory=dict)  # bridge -> scope -> offered
+    managed: dict[str, list[Managed]] = field(default_factory=dict)  # agent -> its machines
+    # agent -> units the host opened for it to look after the machine
+    looks: dict[str, set[str]] = field(default_factory=dict)
+    machine_of: Callable[[str], str] = field(default=lambda unit: unit)
 
     def chain(self, scope: str) -> list[str]:
         """``scope`` and the scopes it inherits from, nearest first."""
@@ -62,9 +79,34 @@ class Offers:
         entries = self.entries.get(bridge, {})
         return next((s for s in chain if s in entries), None)
 
-    def offered(self, bridge: str, scope: str) -> bool:
+    def by_entries(self, bridge: str, scope: str) -> bool:
+        """Whether the user offers ``bridge`` there."""
         origin = self.origin(bridge, self.chain(scope))
         return origin is not None and self.entries[bridge][origin]
+
+    def by_mandate(self, bridge: str, agent_id: str) -> bool:
+        """Whether the agent's access is there to look after the machine: it is not offered to
+        the agent itself, or the host opened it for that."""
+        if agent_id not in self.managed or not self._managed(bridge, agent_id):
+            return False
+        return bridge in self.looks.get(agent_id, ()) or not self.by_entries(
+            bridge, node_scope(agent_id)
+        )
+
+    def _managed(self, bridge: str, agent_id: str) -> bool:
+        machine = self.machine_of(bridge)
+        return any(
+            self.by_entries(bridge, node_scope(served))
+            for m in self.managed.get(agent_id, ())
+            if m.machine == machine
+            for served in m.serves
+        )
+
+    def offered(self, bridge: str, scope: str) -> bool:
+        if self.by_entries(bridge, scope):
+            return True
+        kind, _, key = scope.partition(":")
+        return kind == "node" and key in self.managed and self._managed(bridge, key)
 
     def to_agent(self, agent_id: str) -> list[str]:
         return sorted(b for b in self.entries if self.offered(b, node_scope(agent_id)))
@@ -135,7 +177,7 @@ class Offers:
         """Every scope with whether ``bridge`` is offered there, parents before their children."""
         return [
             ScopeState(
-                scope=self.ref(s), level=len(self.chain(s)) - 1, offered=self.offered(bridge, s)
+                scope=self.ref(s), level=len(self.chain(s)) - 1, offered=self.by_entries(bridge, s)
             )
             for s in self.lines()
         ]

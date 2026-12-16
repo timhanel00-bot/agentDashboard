@@ -212,6 +212,13 @@ function AgentForm({ node }: { node: AgentNode }) {
               )}
             </Field>
           )}
+          {draft.wake_interval_s > 0 && draft.capabilities.includes('bridges.spawn') && (
+            <Checkbox
+              label="Skip the wake while no bridge is open or asked for in its scope"
+              checked={draft.wake_for_bridges}
+              onChange={(wake_for_bridges) => update({ wake_for_bridges })}
+            />
+          )}
         </Topic>
 
         <Topic title="Session">

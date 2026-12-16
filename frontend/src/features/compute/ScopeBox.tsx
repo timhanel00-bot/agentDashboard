@@ -3,7 +3,7 @@
  * that is offered a unit carries a rail of the unit's colour on its left edge, also every box
  * inside it that inherits it; where it is left out, the rail ends in a cap.
  */
-import { Bot, ChevronRight, FolderKanban, LayoutDashboard, Users } from 'lucide-react';
+import { Bot, ChevronRight, FolderKanban, LayoutDashboard, UserCog, Users } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import { setOffer } from '../bridge/store';
@@ -202,6 +202,8 @@ export function TaskPill({
   const setHover = useCompute((s) => s.setHover);
   const line = m.scopes[task.scope];
   const selected = selection?.kind === 'task' && selection.id === task.id;
+  const manages = m.topology.mandates.filter((x) => x.agent === task.id && x.state === 'active').map((x) => x.machine_name);
+  const Icon = manages.length ? UserCog : Bot;
   return (
     <motion.button
       type="button"
@@ -227,7 +229,9 @@ export function TaskPill({
       onPointerEnter={() => setHover({ kind: 'task', id: task.id })}
       onPointerLeave={() => setHover(null)}
     >
-      <Bot size={13} className="cx-task__icon" />
+      <Icon size={13} className={`cx-task__icon${manages.length ? ' cx-task__icon--manages' : ''}`}>
+        {manages.length > 0 && <title>{`Manages the bridges of ${manages.join(', ')}`}</title>}
+      </Icon>
       <span
         className="cx-task__state"
         style={{
@@ -240,11 +244,11 @@ export function TaskPill({
         {dots.map((dot) => {
           const unit = m.units[dot.unit];
           const name = unit?.name ?? dot.unit;
-          const what = dot.excluded ? 'left out' : dot.open ? 'open' : 'offered';
+          const what = dot.excluded ? 'left out' : dot.mandate ? `access to look after the machine${dot.open ? '' : ', closed now'}` : dot.open ? 'open' : 'offered';
           return (
             <span
               key={dot.unit}
-              className={`cx-dot${dot.open ? ' cx-dot--open' : ''}${dot.excluded ? ' cx-dot--excluded' : ''}`}
+              className={`cx-dot${dot.open ? ' cx-dot--open' : ''}${dot.excluded ? ' cx-dot--excluded' : ''}${dot.mandate ? ' cx-dot--mandate' : ''}`}
               style={{
                 ['--cx-unit' as string]: unitColour(m.colours[dot.unit]),
               }}

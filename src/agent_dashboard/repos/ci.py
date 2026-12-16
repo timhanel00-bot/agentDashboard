@@ -67,8 +67,8 @@ def check_project(project: str) -> str:
     return project
 
 
-def _entry(forge: Forge, project: str, target: tuple, out: Path, errors: list) -> dict | None:
-    number, branch = target
+def _entry(forge: Forge, target: tuple, out: Path, errors: list) -> dict | None:
+    number, branch, project = target
     try:
         if number is not None:
             context, runs = forge.change(project, number)
@@ -92,17 +92,20 @@ def failed_jobs(
     branch: str | None,
     project: str | None = None,
     default_branch: str = "main",
+    change_project: str | None = None,
 ) -> dict[str, Any]:
     """Blocking: write ``summary.json`` and the failed job logs to ``out``; return the summary.
 
     ``number`` is a merge request (GitLab) or pull request (GitHub). ``project`` (``owner/name``)
     is the project whose CI counts, on the repo's host (a fork's upstream); default: the repo
-    URL's project. With neither ``number`` nor ``branch``: an overview, the current runs of
-    ``default_branch`` and of every open change (from the fork only, where the forge can tell).
-    ``contexts`` holds one entry per branch or change.
+    URL's project. ``change_project``: where the changes are, when not there (a fork whose
+    merge requests stay in the fork). With neither ``number`` nor ``branch``: an overview, the
+    current runs of ``default_branch`` and of every open change (from the fork only, where the
+    forge can tell). ``contexts`` holds one entry per branch or change.
     """
     host, own = forge_project(url)
     path = check_project(project) if project else own
+    changes = check_project(change_project) if change_project else path
     forge = forge_for(host)
     errors: list[str] = []
     report: dict[str, Any] = {
@@ -113,15 +116,17 @@ def failed_jobs(
         "errors": errors,
     }
     try:
-        targets: list[tuple[int | None, str | None]]
-        if number is not None or branch:
-            targets = [(number, branch)]
+        targets: list[tuple[int | None, str | None, str]]
+        if number is not None:
+            targets = [(number, None, changes)]
+        elif branch:
+            targets = [(None, branch, path)]
         else:
-            targets = [(None, default_branch)]
-            targets += [(n, None) for n in forge.open_changes(path, own)]
+            targets = [(None, default_branch, path)]
+            targets += [(n, None, changes) for n in forge.open_changes(changes, own)]
         logs = 0
         for target in targets:
-            entry = _entry(forge, path, target, out, errors)
+            entry = _entry(forge, target, out, errors)
             if entry is None:
                 continue
             report["contexts"].append(entry)

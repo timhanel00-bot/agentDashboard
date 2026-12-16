@@ -891,6 +891,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridge/mandates/{mandate_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Mandate
+         * @description End the user's approval that an agent manages the bridges of a machine. Its own access
+         *     closes; the bridges it opened for other agents stay open.
+         */
+        post: operations["revoke_mandate_api_bridge_mandates__mandate_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridge/requests": {
         parameters: {
             query?: never;
@@ -1777,6 +1798,40 @@ export interface paths {
         put?: never;
         /** Preview Embed */
         post: operations["preview_embed_api_embeds_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Forges */
+        get: operations["list_forges_api_forges_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forges/{host}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Forge Token */
+        put: operations["put_forge_token_api_forges__host__token_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3499,6 +3554,11 @@ export interface components {
             /** Spawns */
             spawns?: string[] | null;
             /**
+             * Wake For Bridges
+             * @default false
+             */
+            wake_for_bridges?: boolean;
+            /**
              * Wake Interval S
              * @default 0
              */
@@ -3531,6 +3591,11 @@ export interface components {
             rank: ("worker" | "mid" | "top") | null;
             /** Spawns */
             spawns: string[] | null;
+            /**
+             * Wake For Bridges
+             * @default false
+             */
+            wake_for_bridges: boolean;
             /**
              * Wake Interval S
              * @default 0
@@ -4065,12 +4130,123 @@ export interface components {
             storage: string;
         };
         /**
+         * BridgeAction
+         * @description One thing done under a mandate.
+         */
+        BridgeAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "open" | "close" | "decline";
+            /** Agent */
+            agent: string;
+            /**
+             * Agent Name
+             * @default
+             */
+            agent_name: string;
+            /** At */
+            at: string;
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /**
+             * Forced
+             * @default false
+             */
+            forced: boolean;
+            /**
+             * Own
+             * @default false
+             */
+            own: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Unit Name
+             * @default
+             */
+            unit_name: string;
+        };
+        /**
          * BridgeApproval
          * @description The user's approval; ``factor`` goes once to the gateway's login and is never stored.
          */
         BridgeApproval: {
             /** Factor */
             factor?: string | null;
+        };
+        /**
+         * BridgeMandate
+         * @description The user's one approval for an agent holding ``bridges.spawn`` to manage the bridges of
+         *     one machine: open and close what the user offers to the agents in its scope (PLAN.md 7.2).
+         */
+        BridgeMandate: {
+            /** Access */
+            access: string[];
+            /** Actions */
+            actions: components["schemas"]["BridgeAction"][];
+            /** Agent */
+            agent: string;
+            /**
+             * Agent Name
+             * @default
+             */
+            agent_name: string;
+            /** Approved At */
+            approved_at: string;
+            /**
+             * End Reason
+             * @default
+             */
+            end_reason: string;
+            /** Ended At */
+            ended_at: string | null;
+            /** Id */
+            id: string;
+            /** Machine */
+            machine: string;
+            /**
+             * Machine Name
+             * @default
+             */
+            machine_name: string;
+            /** Needs Restart */
+            needs_restart: string[];
+            /** Own */
+            own: {
+                [key: string]: boolean;
+            };
+            /** Project */
+            project: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Request */
+            request: string;
+            /** Scope */
+            scope: string;
+            /**
+             * Scope Name
+             * @default
+             */
+            scope_name: string;
+            /**
+             * State
+             * @default active
+             * @enum {string}
+             */
+            state: "active" | "ended";
         };
         /** BridgeName */
         BridgeName: {
@@ -4079,19 +4255,21 @@ export interface components {
         };
         /**
          * BridgeRequest
-         * @description An agent's request to open, create or delete a bridge; carried out only after the user
-         *     approved exactly this (PLAN.md 7.2).
+         * @description An agent's request to open, create or delete a bridge, or to manage the bridges of a
+         *     machine; carried out only after the user approved exactly this (PLAN.md 7.2).
          */
         BridgeRequest: {
             /**
              * Action
              * @enum {string}
              */
-            action: "open" | "create" | "delete";
+            action: "open" | "create" | "delete" | "manage";
             /** Attention */
             attention: string | null;
             /** Closes */
             closes: string[];
+            /** Covers */
+            covers: string[];
             /** Created At */
             created_at: string;
             /** Decided At */
@@ -4129,6 +4307,16 @@ export interface components {
              * @default
              */
             result: string;
+            /**
+             * Scope
+             * @default
+             */
+            scope: string;
+            /**
+             * Scope Name
+             * @default
+             */
+            scope_name: string;
             /** Slurm Jobs */
             slurm_jobs: number | null;
             /**
@@ -4144,6 +4332,8 @@ export interface components {
              * @default
              */
             target_name: string;
+            /** Units */
+            units: string[];
         };
         /** BridgeTargets */
         BridgeTargets: {
@@ -4653,6 +4843,8 @@ export interface components {
             gateway: components["schemas"]["BridgeTargets"];
             /** Jobs */
             jobs: components["schemas"]["SlurmJob"][];
+            /** Mandates */
+            mandates: components["schemas"]["BridgeMandate"][];
             /** Scopes */
             scopes: components["schemas"]["ScopeLine"][];
             /** Units */
@@ -5105,6 +5297,37 @@ export interface components {
             project: string;
             /** Project Name */
             project_name: string;
+        };
+        /**
+         * ForgeStatus
+         * @description A forge host the repos are on, and the token the dashboard would use there.
+         */
+        ForgeStatus: {
+            /** Host */
+            host: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "github" | "gitlab";
+            /** Login */
+            login: string | null;
+            /** Problem */
+            problem: string | null;
+            /** Repos */
+            repos: string[];
+            /** Source */
+            source: string | null;
+            /**
+             * Token Set
+             * @default false
+             */
+            token_set: boolean;
+        };
+        /** ForgeToken */
+        ForgeToken: {
+            /** Token */
+            token: string;
         };
         /** FsEntry */
         FsEntry: {
@@ -5746,7 +5969,7 @@ export interface components {
         };
         /**
          * OpenTask
-         * @description A task the user opened a bridge for.
+         * @description A task a bridge is open for.
          */
         OpenTask: {
             /**
@@ -5756,6 +5979,11 @@ export interface components {
             active: boolean;
             /** Agent */
             agent: string;
+            /**
+             * By Mandate
+             * @default false
+             */
+            by_mandate: boolean;
             /** Name */
             name: string;
             /**
@@ -5955,6 +6183,11 @@ export interface components {
             source: "builtin" | "user";
             /** Spawns */
             spawns: string[] | null;
+            /**
+             * Wake For Bridges
+             * @default false
+             */
+            wake_for_bridges: boolean;
             /** Wake Interval S */
             wake_interval_s: number;
             /** Wake Prompt */
@@ -6035,6 +6268,11 @@ export interface components {
             skills?: string[];
             /** Spawns */
             spawns?: string[] | null;
+            /**
+             * Wake For Bridges
+             * @default false
+             */
+            wake_for_bridges?: boolean;
             /**
              * Wake Interval S
              * @default 0
@@ -6289,6 +6527,8 @@ export interface components {
         };
         /** Repo */
         Repo: {
+            /** Change Project */
+            change_project: string | null;
             /** Ci Project */
             ci_project: string | null;
             /** Default Branch */
@@ -6339,6 +6579,8 @@ export interface components {
         };
         /** RepoPatch */
         RepoPatch: {
+            /** Change Project */
+            change_project?: string | null;
             /** Ci Project */
             ci_project?: string | null;
             /** Default Branch */
@@ -6529,6 +6771,11 @@ export interface components {
          * @description One bridge as seen from a scope.
          */
         ScopeBridge: {
+            /**
+             * By Mandate
+             * @default false
+             */
+            by_mandate: boolean;
             /**
              * Configured
              * @default true
@@ -7627,6 +7874,11 @@ export interface components {
         TargetState: {
             /** Age S */
             age_s: number | null;
+            /**
+             * By Mandate
+             * @default false
+             */
+            by_mandate: boolean;
             /** Confirmed At */
             confirmed_at: string | null;
             /**
@@ -9620,6 +9872,37 @@ export interface operations {
             };
         };
     };
+    revoke_mandate_api_bridge_mandates__mandate_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mandate_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeMandate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_bridge_requests_api_bridge_requests_get: {
         parameters: {
             query?: {
@@ -11214,6 +11497,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbedPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_forges_api_forges_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeStatus"][];
+                };
+            };
+        };
+    };
+    put_forge_token_api_forges__host__token_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgeToken"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeStatus"];
                 };
             };
             /** @description Validation Error */

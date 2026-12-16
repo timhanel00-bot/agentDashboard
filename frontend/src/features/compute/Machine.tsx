@@ -3,7 +3,7 @@
  * and a port on its right edge; the last slot takes a new one (drop an image anywhere on the rack,
  * or click) or says why it cannot, with what helps.
  */
-import { AlertTriangle, Ban, Clock, KeyRound, Pencil, Plus, Server, Settings, Trash2 } from 'lucide-react';
+import { AlertTriangle, Ban, Clock, KeyRound, Pencil, Plus, Server, Settings, Trash2, UserCog } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { Button, Checkbox, ErrorText, Select, Spinner, TextInput, confirmAction } from '../../ui';
@@ -123,6 +123,8 @@ export function Rack({
   const form = useCompute((s) => s.form);
   const openForm = useCompute((s) => s.openForm);
   const shake = useCompute((s) => (s.shake?.machine === group.id ? s.shake.n : 0));
+  const mandates = useCompute((s) => s.topology?.mandates);
+  const managers = (mandates ?? []).filter((x) => x.machine === group.id && x.state === 'active').map((x) => x.agent_name);
   const now = useNow();
   const machine = group.machine;
   const name = machine?.name ?? group.id;
@@ -202,6 +204,15 @@ export function Rack({
           >
             <AlertTriangle size={14} />
           </button>
+        )}
+        {managers.length > 0 && (
+          <span
+            className="cx-chip cx-chip--icon"
+            title={`${managers.join(', ')} manages its bridges without asking each time`}
+            aria-label={`managed by ${managers.join(', ')}`}
+          >
+            <UserCog size={11} />
+          </span>
         )}
         {machine?.second_factor && !ghost && (
           <span className="cx-chip cx-chip--icon" title="The login asks for a second factor (one-time code)" aria-label="second factor">

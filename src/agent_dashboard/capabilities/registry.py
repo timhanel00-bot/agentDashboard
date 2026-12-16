@@ -12,9 +12,10 @@ How capabilities and roles combine (PLAN.md 6.1):
   orchestrator included. Any agent can be given any option; no preset is special.
 * A capability in ``REQUIRES`` counts only together with its base too, but it is no option:
   agents hand it on like any other capability.
-* A *user-granted* capability (``USER_GRANTED``) stands alone, without a base, and is off by
-  default too. Only the user grants it: no agent hands it out, not even one that holds it, and no
-  agent spawns a preset that carries it. ``may_hand_out`` is the one question for all of this.
+* A *user-granted* capability (``USER_GRANTED``) is off by default too. Only the user grants it:
+  no agent hands it out, not even one that holds it, and no agent spawns a preset that carries
+  it. ``may_hand_out`` is the one question for all of this. Its options are user-granted as
+  well, and an agent that lacks one is not told to ask for it: the base works without.
 
 An orchestrator (a manager at level 0, ``is_orchestrator``) may hand out any capability but the
 options and the user-granted ones, and manage agents holding any, so it can create every role but
@@ -74,8 +75,17 @@ CAPABILITIES: dict[str, str] = {
         "Only the user grants it."
     ),
     "bridges.spawn": (
-        "Ask the host to open or close offered compute bridges for agents in your scope, and to "
-        "add or remove environments; the user approves every request."
+        "Ask the host to open offered compute bridges for agents in your scope and to add or "
+        "remove environments; without an option the user approves every request. Closes them "
+        "without asking."
+    ),
+    "bridges.manage": (
+        "Open and close offered bridges without asking each time, after one approval per "
+        "machine. Adding and removing environments still asks every time."
+    ),
+    "bridges.inspect": (
+        "Own access to every environment offered in your scope, on machines you have approval "
+        "for. Has an effect only together with bridges.manage."
     ),
 }
 
@@ -88,6 +98,8 @@ OPTION_OF: dict[str, str] = {
     "repos.approve": "repos.manage",
     "repos.automerge": "repos.manage",
     "repos.merge": "repos.manage",
+    "bridges.manage": "bridges.spawn",
+    "bridges.inspect": "bridges.spawn",
 }
 
 # Capabilities that work only together with another one. Unlike an option, any agent may hand
@@ -95,8 +107,10 @@ OPTION_OF: dict[str, str] = {
 # only while its base is held: ``tasks.observe`` judges progress from transcripts.
 REQUIRES: dict[str, str] = {"tasks.observe": "transcripts.read"}
 
-# Capabilities without a base that only the user grants (module docstring).
-USER_GRANTED: frozenset[str] = frozenset({"bridges.spawn", "tasks.command"})
+# Capabilities that only the user grants (module docstring).
+USER_GRANTED: frozenset[str] = frozenset(
+    {"bridges.spawn", "bridges.manage", "bridges.inspect", "tasks.command"}
+)
 
 
 # What options.coordinator implies, and options.manager on top of it (PLAN.md 11.6).

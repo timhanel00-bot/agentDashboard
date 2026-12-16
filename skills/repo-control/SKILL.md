@@ -18,7 +18,7 @@ repos.
 |---|---|
 | `anet repo list` | repos you see or manage, agent branches, shares |
 | `anet repo pr show <repo> [N]` | read a pull or merge request, or list the open ones (`mr` works too) |
-| `anet repo pr open <repo> <branch> --title <t> [--body-file <f>] [--to <target>] [--draft]` | option `repos.pr`: open one from a published branch; for a fork, in its upstream |
+| `anet repo pr open <repo> <branch> --title <t> [--body-file <f>] [--to <target>] [--draft]` | option `repos.pr`: open one from a published branch, in the repo's "Merge requests in" project when the user set one, else for a fork in its upstream |
 | `anet repo pr edit <repo> <N> [--title <t>] [--body-file <f>] [--to <target>]` | option `repos.pr`: the body replaces the old one, so start from `pr show` |
 | `anet repo pr close <repo> <N> --reason <why>` | option `repos.close`: closes it without merging (superseded, abandoned) |
 | `anet repo pr comment <repo> <N> --body-file <f>` | option `repos.comment` |
@@ -27,7 +27,7 @@ repos.
 | `anet repo fetch <repo>` | host fetches from the forge; says which branches moved |
 | `anet repo publish <repo> <branch> [--to <target>] [--force --reason <why>]` | option `repos.publish`: push a branch of the mirror; answers `published`, `failed` or `waiting for the user` |
 | `anet repo drop <repo> <branch>` | delete an `agents/<slug>/<branch>` ref |
-| `anet repo ci <repo> [--mr/--pr N \| --branch B] [--project owner/name]` | host reads the failed jobs of the current CI runs, GitLab or GitHub, with the user's token (no `--mr`/`--branch`: the default branch and every open merge or pull request of the repo's CI project); prints them and the folder with `summary.json` and the logs |
+| `anet repo ci <repo> [--mr/--pr N \| --branch B] [--project owner/name]` | host reads the failed jobs of the current CI runs, GitLab or GitHub, with the user's token (no `--mr`/`--branch`: the default branch and every open merge or pull request, of the repo's "Merge requests in" project when set, else of its CI project); prints them and the folder with `summary.json` and the logs |
 | `anet repo share <repo> [--at <group\|agent>] [--as checkout\|mirror] [--ref <branch>] [--name <folder>]` | hand a repo over to your level or below it |
 | `anet repo unshare <repo> [--at ...] [--name <folder>]` | remove such a share |
 | `anet repo bundle <bundle> <repo> [--as ...] [--ref ...]` | put a repo into a file bundle made by these commands |

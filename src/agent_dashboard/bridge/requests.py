@@ -15,6 +15,10 @@ with the reason and nothing is done.
   offers it at ``node:<agent>`` only and opens it for that agent. Not on a machine that runs its
   containers in Slurm jobs: there a unit is another shared job on the cluster, the user's to set
   up.
+* ``manage`` (needs the option ``bridges.manage``): one approval for all offered bridges of a
+  machine. On approval the host keeps it as a mandate (``mandates.py``); from then on the agent
+  opens and closes them without a request. Another scope, machine or job limit than the user saw
+  makes it stale.
 * ``delete``: only an environment that an approved request made, for an agent the requester
   reaches. Bridges the user made are never removed by agents.
 
@@ -86,7 +90,7 @@ def _key(req: BridgeRequest) -> tuple:
     return (req.action, req.target, req.for_agent, env)
 
 
-def _age_s(iso: str | None) -> float:
+def age_s(iso: str | None) -> float:
     if not iso:
         return float("inf")
     try:
@@ -175,6 +179,11 @@ class BridgeRequests:
         """At startup: a request that was being carried out when the dashboard stopped has an
         unknown outcome. It is never carried out again by itself."""
         for req in self._rows("SELECT data FROM bridge_requests WHERE state='approved'", []):
+            if req.action == "manage" and self.bridge.mandates.of_request(req.id):
+                req.state = "done"  # the mandate is kept first; the rest follows from it
+                self._save(req)
+                self._tell(req, f"the user approved that you {self.what(req)}")
+                continue
             req.state = "failed"
             req.error = (
                 "The dashboard stopped while doing this; look at the Compute view first. "
@@ -217,13 +226,22 @@ class BridgeRequests:
         return configs
 
     def _offered(self, unit: str, agent: AgentNode) -> bool:
-        return self.bridge.offers().offered(unit, node_scope(agent.id))
+        """Offered by the user: what a mandate adds for the agent itself does not count."""
+        return self.bridge.offers().by_entries(unit, node_scope(agent.id))
 
-    def _check_open(self, agent: AgentNode, target: str, configs: dict[str, TargetConfig]) -> None:
+    def _check_open(
+        self,
+        agent: AgentNode,
+        target: str,
+        configs: dict[str, TargetConfig],
+        entries_only: bool = True,
+    ) -> None:
         self._terok(agent)
         if target not in configs:
             raise Refused(f"there is no bridge {target!r}; `anet ctl bridges.list` shows yours")
-        if not self._offered(target, agent):
+        if not self._offered(target, agent) and (
+            entries_only or not self.bridge.offers().by_mandate(target, agent.id)
+        ):
             raise Refused(
                 f"{target} is not offered to {agent.name}. Only the user offers bridges (the "
                 "Compute view); you can ask only for bridges offered to the agent. If the work "
@@ -299,6 +317,9 @@ class BridgeRequests:
             if req.target in agent.bridge_targets:
                 raise Refused(f"{req.target} is already open for {agent.name}")
             self._check_slurm(req, configs)
+        elif req.action == "manage":
+            self._check_manage(req, requester, configs)
+            self._check_slurm(req, configs)
         elif req.action == "create":
             self._terok(agent)
             info = await self.bridge.targets()
@@ -318,6 +339,31 @@ class BridgeRequests:
                 raise Refused(f"{req.target} is open for more tasks now ({names})")
             self._check_slurm(req, configs)
 
+    def _check_manage(
+        self, req: BridgeRequest, agent: AgentNode, configs: dict[str, TargetConfig]
+    ) -> None:
+        from agent_dashboard.bridge.mandates import MANAGE, has_use, place_of  # noqa: PLC0415
+
+        mandates = self.bridge.mandates
+        if not has_use(agent, MANAGE):
+            raise Refused(f"{agent.name} does not hold {MANAGE} (any more)")
+        cfg = configs.get(req.machine)
+        if cfg is None:
+            raise Refused(f"the gateway knows no machine {req.machine!r}")
+        if cfg.environment_of:
+            raise Refused(
+                f"{req.machine} is an environment; name its machine, {cfg.environment_of}"
+            )
+        if mandates.held(agent.id, req.machine):
+            raise Refused(f"you already manage the bridges of {req.machine}")
+        if req.scope != place_of(agent):
+            raise Refused(f"{agent.name} was moved since the request, so its scope is another one")
+        if not mandates.covered(agent, req.machine, self.bridge.offers())[0]:
+            raise Refused(
+                f"no bridge of {req.machine} is offered to an agent in your scope, so there is "
+                "nothing to manage. Only the user offers bridges"
+            )
+
     # ------------------------------------------------------------------ asking
 
     def what(self, req: BridgeRequest) -> str:
@@ -329,6 +375,8 @@ class BridgeRequests:
         target = req.target_name or req.target
         if req.action == "open":
             return f"open {target} for {name}"
+        if req.action == "manage":
+            return f"manage the bridges of {req.machine_name}"
         if req.action == "create":
             return f"create the environment {req.target} on {req.machine_name} for {name}"
         return f"remove the environment {target} on {req.machine_name}"
@@ -369,6 +417,13 @@ class BridgeRequests:
             req.closes = self._open_for(target)
         if action != "create":
             req.slurm_jobs = self._slurm_jobs(target, configs)
+        if action == "manage":
+            from agent_dashboard.bridge.mandates import place_of  # noqa: PLC0415
+
+            req.scope = place_of(requester)
+            req.scope_name = self.bridge.mandates.scope_text(req.scope)
+            units, agents = self.bridge.mandates.covered(requester, machine, self.bridge.offers())
+            req.units, req.covers = units, [a.id for a in agents]
         waiting = next(
             (
                 r
@@ -394,7 +449,7 @@ class BridgeRequests:
             if (
                 _key(old) == _key(req)
                 and old.reason.casefold() == req.reason.casefold()
-                and _age_s(old.decided_at) < REJECTED_HOLD_S
+                and age_s(old.decided_at) < REJECTED_HOLD_S
             ):
                 raise Refused(
                     "the user rejected this very request less than an hour ago. Do not ask "
@@ -421,6 +476,8 @@ class BridgeRequests:
                 f"open the bridge {req.target_name or req.target} on {machine} for {agent.name}"
                 + jobs
             )
+        elif req.action == "manage":
+            what = self._manage_text(requester, machine, req)
         elif req.action == "create":
             env = req.environment or EnvironmentSpec(name=req.target)
             details = [f"image {env.image or 'as the machine'}"]
@@ -448,6 +505,23 @@ class BridgeRequests:
             f"[bridge request {req.id}]"
         )
         return attention.raise_item(requester.id, KIND, summary).id
+
+    def _manage_text(self, agent: AgentNode, machine: str, req: BridgeRequest) -> str:
+        from agent_dashboard.bridge.mandates import INSPECT, has_use  # noqa: PLC0415
+
+        text = (
+            f"manage the bridges of {machine}: open and close every bridge of that machine that "
+            f"you offer to agents in its scope ({req.scope_name}), now or later, without asking "
+            "you again"
+        )
+        if has_use(agent, INSPECT):
+            text += f"; {agent.name} gets its own access to them as well"
+        if req.slurm_jobs is not None:
+            text += (
+                f". It runs in Slurm jobs on the cluster: each task may submit up to "
+                f"{req.slurm_jobs} private job{'s' if req.slurm_jobs != 1 else ''} of its own"
+            )
+        return text
 
     # ------------------------------------------------------------------ deciding
 
@@ -477,7 +551,7 @@ class BridgeRequests:
             req.result = await self._carry_out(req, factor)
             req.state = "done"
         except HTTPException as exc:
-            req.state, req.error = "failed", _detail(exc)
+            req.state, req.error = "failed", detail_of(exc)
         except Exception as exc:  # an answer this code does not expect
             log.exception("bridge request %s failed", req.id)
             req.state = "failed"
@@ -506,6 +580,8 @@ class BridgeRequests:
 
     async def _carry_out(self, req: BridgeRequest, factor: str | None) -> str:
         agent = self._agent(req.for_agent)
+        if req.action == "manage":
+            return await self._manage(req, agent, factor)
         if req.action == "delete":
             await self.bridge.remove_bridge(req.target)
             return f"the environment {req.target} on {req.machine_name} is removed"
@@ -530,13 +606,14 @@ class BridgeRequests:
             offers.set(made.id, node_scope(agent.id), True)
             self.bridge.registry.save(offers)
             self.bridge._changed()
+            self.bridge.mandates.soon()
             done = f"the environment {made.id} was added on {req.machine_name}, offered to "
             done += f"{agent.name} only, and "
         try:
             status = await self.bridge.open(agent.id, req.target)
         except HTTPException as exc:
             if done:
-                raise HTTPException(409, f"{done}not opened: {_detail(exc)}") from None
+                raise HTTPException(409, f"{done}not opened: {detail_of(exc)}") from None
             raise
         status, login = await self._log_in(agent, req.target, status, factor)
         text = f"{done}{req.target} is open for {agent.name}"
@@ -547,6 +624,36 @@ class BridgeRequests:
                 "to see the server"
             )
         return text + login
+
+    async def _manage(self, req: BridgeRequest, agent: AgentNode, factor: str | None) -> str:
+        """Keep the mandate; the agent's own access opens in the background."""
+        from agent_dashboard.bridge.mandates import INSPECT, has_use  # noqa: PLC0415
+
+        mandates = self.bridge.mandates
+        try:
+            mandates.grant(req)
+        except Refused as exc:
+            raise HTTPException(409, str(exc)) from None
+        text = (
+            f"you manage the bridges of {req.machine_name} for {req.scope_name}. `bridges.open` "
+            "and `bridges.close` act at once there"
+        )
+        if factor:
+            # One login for all units of the machine. On a Slurm machine it starts no job.
+            unit = req.units[0] if req.units else req.machine
+            multijob = req.slurm_jobs is not None
+            login = self.bridge.open_login if multijob else self.bridge.connect_unit
+            try:
+                await login(unit, factor)
+            except HTTPException as exc:
+                text += f". The login failed ({detail_of(exc)}); the user is asked again"
+        if has_use(agent, INSPECT):
+            text += (
+                ". Your own access is being opened; your session needs one restart if it does "
+                "not show the server of a machine that was not offered to you before"
+            )
+        mandates.soon()
+        return text
 
     async def _log_in(
         self, agent: AgentNode, target: str, status: AgentBridge, factor: str | None
@@ -559,7 +666,7 @@ class BridgeRequests:
         try:
             return await self.bridge.submit_factor(agent.id, target, factor), ""
         except HTTPException as exc:
-            return status, f". The login failed ({_detail(exc)}); the Bridge menu asks again"
+            return status, f". The login failed ({detail_of(exc)}); the Bridge menu asks again"
 
     # ------------------------------------------------------------------ notes
 
@@ -581,7 +688,7 @@ class BridgeRequests:
             log.info("bridge note to %s not delivered: %s", req.requested_by, exc)
 
 
-def _detail(exc: HTTPException) -> str:
+def detail_of(exc: HTTPException) -> str:
     detail = exc.detail
     if isinstance(detail, dict):
         text = str(detail.get("message") or "")

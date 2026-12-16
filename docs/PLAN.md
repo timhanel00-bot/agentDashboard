@@ -202,7 +202,9 @@ Requests outside the scope are refused with a reply the agent can read.
 
 A scheduler enqueues `wake_prompt` for every agent whose `wake_interval_s` has elapsed since its
 last turn ended, and only while the agent is idle. A wake never interrupts a turn and never
-stacks: one pending wake per agent at most.
+stacks: one pending wake per agent at most. The option `wake_for_bridges` skips a round, without a
+model call, while no bridge is open or asked for in the agent's scope; it counts only for holders of
+`bridges.spawn` (7.2).
 
 ### 4.6 Decisions made in WP-C
 
@@ -323,8 +325,9 @@ the caller itself. The exception is an orchestrator (a manager at level 0): it m
 capability but the options and the user-granted ones (below), and create any role except another
 manager at level 0 (changed by the user, 2026-12-06). It does not use the capabilities it lacks;
 the roles it creates do that work. It and agents holding `bridges.spawn` may also close bridges of
-agents in their scope (`bridges.close`). Offering bridges stays with the user, and so does opening:
-an agent holding `bridges.spawn` only asks, and the user's approval opens (7.2).
+agents in their scope (`bridges.close`). Offering bridges stays with the user. Opening needs the
+user's approval: each time for an agent holding `bridges.spawn` alone, once per machine with its
+option `bridges.manage` (7.2).
 
 Every control operation that targets a node (configure, delete, start, stop, delegate, spawn
 into a group, group members, connect, disconnect) is bounded by the caller's scope (section 11.6), as
@@ -360,6 +363,8 @@ instructions and the "holds more than the caller" comparison all use it.
 | Capability added with agents' bridge requests (2026-12-11) | Allows |
 |---|---|
 | `bridges.spawn` | ask the host to open offered bridges for itself and agents in its scope, to add environments on machines whose bridges they are offered and to remove environments such requests made (`bridges.list`, `bridges.open`, `bridges.create`, `bridges.delete`); the user approves every request. Also `bridges.close`, without approval. User-granted; not part of any role. |
+| `bridges.manage` | option of `bridges.spawn`: after one approval per machine, open and close offered bridges for agents in its scope without asking each time; `bridges.usage`, and requests from those agents (7.2). New and removed environments still ask. User-granted. |
+| `bridges.inspect` | option of `bridges.spawn`, counts only with `bridges.manage`: own access to what is offered to agents in its scope on machines it has the approval for. User-granted. |
 
 **Options.** An option (`OPTION_OF` in `capabilities/registry.py`) widens another capability,
 counts only together with it, and is off by default, in every preset too. Only the user switches
@@ -372,7 +377,7 @@ that switches it on (`capabilities/options.py`), once: an item resolved without 
 The agent gets a message when the option comes on.
 
 **User-granted capabilities.** `bridges.spawn` is a capability of its own (no base) that only the
-user switches on: `USER_GRANTED` in `capabilities/registry.py`. It is off by default, in the
+user switches on, and so are its options `bridges.manage` and `bridges.inspect`: `USER_GRANTED` in `capabilities/registry.py`. It is off by default, in the
 orchestrator preset too, and can be ticked on any agent (group "Compute" in the settings). No agent
 hands it out, not even one that holds it, and no agent spawns a preset that carries it.
 `may_hand_out` is the one rule for options and user-granted capabilities, used by `check_grant`
@@ -431,7 +436,7 @@ before this rule get the values of their preset copied once (`PresetService.sett
 | `ci-fix` | none | Distilled from `gitlabFix.prompt.md`: reads failed CI jobs, fixes root causes, push gated. |
 | `benchmark` | none | Runs and compares benchmarks, reports revision, command, device and numbers. |
 | `reporter` | `network.read`, `attention.manage`, `transcripts.read`, `tasks.observe` | Wake timer on. Summarises blockers that need the user, and keeps the Tasks board current: notes milestones, raises work started without the board, describes items that lack a text (skill `task-board`, 11.17). |
-| `bridge-operator` | `network.read`, `bridges.spawn` | "Bridge operator": takes compute requests from the agents in its scope, checks the need, asks the host for the smallest bridge or environment, closes and removes what is no longer used. Rank mid. Only the user creates one (`bridges.spawn`). |
+| `bridge-operator` | `network.read`, `messages.scope`, `bridges.spawn`, `bridges.manage`, `bridges.inspect` | "Bridge operator": shares the compute machines between the agents in its scope (skill `compute-sharing`, wake timer 900 s with `wake_for_bridges`). Rank mid. It only prefills settings every agent has; no code depends on it (7.2). Only the user creates one (`bridges.spawn`). |
 | `worker` | none | Generic coding agent. |
 
 Preset instructions keep the hard rules of the originals: no merge, no push to protected
@@ -567,7 +572,8 @@ example gateway configs: `docs/compute-bridge.md`.
   user service `agentdash-compute-gateway`. `POST /api/bridges` adds a bridge to a host without
   a scheduler through computeMCP's add-target code (free name, image, GPU access; several per host),
   `DELETE /api/bridges/{id}` removes one everywhere. All are the user's steps; agents holding
-  `bridges.spawn` can only ask for environments, and the user approves each request (below).
+  `bridges.spawn` can only ask for environments, and the user approves each request (below), with
+  every combination of its options.
 - **SSH hosts.** `POST /api/bridge/ssh-hosts` reads the `Host` names of the user's SSH
   configuration, only when asked. A host typed by hand is a fixed set of checked fields, never
   free options (`ProxyCommand` and `Match exec` run commands, `RemoteForward` opens ports). It
@@ -584,9 +590,10 @@ example gateway configs: `docs/compute-bridge.md`.
   with its scopes, the highest scopes left out of each and the tasks that have it open;
   `GET /api/bridges/{id}/scopes` is the whole tree, `GET /api/bridge/scope?scope=` one scope,
   `PUT /api/bridges/{id}/offer` changes one. Display names are in `bridge_names`; the id is fixed.
-- **Opening is always the user's own act, per agent** (decided by the user, 2026-12-10). Offers,
-  new tasks, copies and agents never open a bridge. Approving an agent's request (below) is that
-  act. What is no longer offered is closed
+- **Opening needs the user's act** (decided by the user, 2026-12-10; widened 2026-12-11). Offers,
+  new tasks and copies never open a bridge. The act is a click in the Bridge menu, the approval of
+  one request, or the approval of a machine for an agent that manages bridges (both below). What is
+  no longer offered is closed
   (`reconcile`); a change of scope or a move that would do that answers 409 `needs_confirm` until
   it is confirmed (`confirm`, `close_bridges`).
 - **Requests of agents** (`bridges.spawn`, 2026-12-11; `bridge/requests.py`, table
@@ -633,6 +640,47 @@ example gateway configs: `docs/compute-bridge.md`.
     leads to the gateway's port and nothing else. A program on the host itself, outside the
     containers, can call the API like every other route of it (no login, SECURITY.md).
   - Not in backups: requests are about the gateway on this host at one moment.
+- **Agents that manage bridges** (2026-12-11; `bridge/mandates.py`, tables `bridge_mandates`,
+  `bridge_actions`, `bridge_asks`, `bridge_use`). Everything follows from the capabilities and the
+  approval, nothing from a preset or a role. `bridges.spawn` alone keeps the requests above.
+  - **Mandate**: with the option `bridges.manage` an agent asks once per machine
+    (`bridges.manage {machine, reason}`), a request like the others (`action: manage`: item, second
+    factor, stale, rejection, limit). The user's approval makes one row per (agent, machine).
+    `bridges.open` then acts at once, for units offered to that agent by entries; without a mandate
+    it is refused with the hint to ask for one. Every check is made on the host when it acts.
+  - **Whom it covers**: every agent in the holder's scope, whatever that agent holds or is, also
+    managers. `check_target` keeps an agent from steering a more capable one; opening or closing an
+    offered bridge on an approved machine steers nobody. The same reach counts for closing,
+    declining, usage, requests and the own access. Without a mandate, and for creating and removing
+    environments, `check_target` applies.
+  - It ends when the user revokes it, the agent is deleted or loses `bridges.spawn` or
+    `bridges.manage`, the machine is gone, or the agent's place (`node:<parent>` or `project:<id>`)
+    is not the approved one any more. The end closes the agent's own access, not the bridges of
+    others. A later return revives nothing.
+  - **Own access** (`bridges.inspect`): `Offers.offered` is true for every unit of the machine that
+    is offered to at least one agent in its scope. Derived on reading, never an entry in
+    `bridge_offers`; the views show it as `by_mandate`. The host opens each unit once, and closes it
+    when the reason is gone. On Slurm machines that is a login without a job (`job_limits` 0).
+  - **Closing** by `bridges.manage` for another agent needs a reason, which the host sends to it, and
+    is refused during a live gateway session, a running call or a Slurm job unless `force` is given.
+    On a unit that is not open it declines the agent's waiting request.
+  - **Requests between agents**: `bridges.request {target, reason, duration}`, without a capability,
+    for a unit offered to the caller and closed. The host delivers one message to the nearest holder
+    above with a mandate for the machine, also without an edge. The same request again after 30 min,
+    three waiting per agent, forgotten after 24 h. An agent's instructions name that holder in place
+    of `anet blocker`; where there is none, nothing changes.
+  - **Usage** (`bridges.usage`, `bridge/usage.py`): gateway state, client sessions and jobs, and the
+    calls to `compute-…` servers in the transcripts' tool-call events. What was not seen is
+    `unknown`; the answer says that background work is not seen.
+  - Messages that carry an agent's words come from that agent (`router.carry`), never from the user.
+  - Every act is kept in `bridge_actions` (agent, unit, open, close or decline, reason, forced, time)
+    and shown in the Compute view with the mandate. No attention item.
+    `POST /api/bridge/mandates/{id}/revoke`; `mandates` in `GET /api/compute/topology`; event
+    `bridges.changed`.
+  - **Not enforced**: the own access is a normal login in the same containers. That the agent only
+    looks, deletes and stops nothing of others and treats what it reads as evidence is an instruction
+    (`bridge/instructions.py`, skill `compute-sharing`).
+  - Not in backups, like the requests.
 - One gateway **client per (agent, target)**, named `agentdash-<agent>-<target>-<8 hex>`, with
   exactly that target in its ACL (multi-job Slurm targets: `job_limits = {target: 1}`). The
   dashboard makes the token, keeps it in `<state>/compute-clients.json` (0600) and gives it to the
@@ -659,8 +707,8 @@ example gateway configs: `docs/compute-bridge.md`.
   sessions through `--mcp-config`. `TerokRuntime.mcp_servers_of` is the seam; a gateway
   outage never fails a session start. A bridge offered after the session started needs one restart
   (`needs_restart`); the panel offers it. The instructions explain that closed bridges refuse calls
-  and that only the user opens them; holders of `bridges.spawn` also learn how to ask, that each
-  request waits for the user, to ask for the smallest thing and to close bridges when done.
+  and whom to ask: the agent that manages the machine, else the user. Holders of `bridges.spawn`
+  learn what their ticks allow and nothing else (`bridge/instructions.py`).
 - **The way out of the container** is a Unix socket in the mounted kit (`bridge/relay.py`), which the
   dashboard connects to the gateway's port; `bin/mcp-server.py` offers it to computeMCP as a port
   on the container's own loopback. terok 0.9 writes the `localhost:<port>` Shield grant into the
@@ -1704,7 +1752,7 @@ the same agent overwrites it (a rebase is normal); another agent's ref is never 
 | `anet repo fetch <repo>` | `repos.manage` | host fetches from the forge into the mirror |
 | `anet repo publish <repo> <branch> [--to <target>] [--force]` | `repos.publish` | asks the host to push a branch of the mirror to the forge; answers `published` or `waiting for the user` |
 | `anet repo drop <repo> <branch>` | `repos.manage` | deletes an `agents/*` ref in the mirror |
-| `anet repo ci <repo> [--mr N \| --branch B] [--project P]` | `repos.manage` | host reads the failed jobs of the current CI runs with the user's token through the forge interface (`repos/forges/`: GitLab pipelines, GitHub Actions; `repos/ci.py` picks targets and writes the report) and puts `summary.json` and the logs into the caller's shared folder; without `--mr`/`--pr`/`--branch` the default branch and every open change (like `gitlabJobs`; on GitHub only the fork's own pull requests when reading an upstream); the project is `Repo.ci_project` (a fork's upstream, set by the user) or the URL's |
+| `anet repo ci <repo> [--mr N \| --branch B] [--project P]` | `repos.manage` | host reads the failed jobs of the current CI runs with the user's token through the forge interface (`repos/forges/`: GitLab pipelines, GitHub Actions; `repos/ci.py` picks targets and writes the report) and puts `summary.json` and the logs into the caller's shared folder; without `--mr`/`--pr`/`--branch` the default branch and every open change (like `gitlabJobs`; on GitHub only the fork's own pull requests when reading an upstream); the project is `Repo.ci_project` (a fork's upstream, set by the user) or the URL's; merge or pull requests are read in `Repo.change_project` when set; `--project` names one project for both |
 
 **CI fix works through Workers (2026-12-07).** The `ci-fix` preset holds `repos.manage`,
 `tasks.spawn` and `channels.manage` and `spawns: [worker]`: the starting value of the agent's
@@ -2104,10 +2152,24 @@ Agents with `repos.manage` and the matching option ask the host to write on the 
   or the request is no longer open. Approving and merging also pass the commit to the forge.
 - A request is taken before it is sent, so two clicks send once; one that was being sent when
   the dashboard stopped is marked failed, never repeated.
-- **Where**: the project of the repo's URL, or `Repo.ci_project` for a fork (its upstream).
+- **Where**: `Repo.change_project` (UI: "Merge requests in"; a fork whose changes stay in the
+  fork names itself), else `Repo.ci_project` (a fork's upstream), else the project of the URL.
+  CI runs of branches keep coming from the CI project; `anet repo ci --mr` reads the change in
+  the change project.
 - **Who**: the login of the host's token (11.10). `Repo.forge_account` names the login to use:
-  on GitHub the CLI's token of that account is taken, and any other login is refused.
-- Tokens need write access to pull requests (GitHub) or `api` (GitLab). Agents hold none.
+  on GitHub the CLI's token of that account is taken, and any other login is refused. A token
+  that may not read its own user (GitLab answers 403, as for a fine-grained token without
+  User: Read) acts as `forge_account`, else as the owner of the repo's own project; the forge
+  still refuses what the token may not write.
+- **Tokens**: entered per forge host in Dashboard settings → Forge tokens
+  (`GET /api/forges`, `PUT /api/forges/{host}/token`; `repos/forges/tokens.py`). They are kept
+  in `<state>/forge-tokens.json` (600), never in the database, a backup or an agent's folder,
+  and never sent back: the API says whether one is set, where the token in use comes from and
+  which login it has. A token entered there comes first, then the dashboard's environment
+  (`AGENT_DASHBOARD_GITLAB_TOKEN`, `GITLAB_TOKEN`, `GITLAB_PRIVATE_TOKEN`; GitHub: the account's
+  CLI token, `GH_TOKEN`..., the CLI). No file outside the dashboard's state is read.
+- Tokens need write access to pull requests (GitHub) or `api` (GitLab; fine-grained: Merge
+  request write on the project changes are opened in). Agents hold none.
 - API: `GET /api/repos/changes?project=`, `POST /api/repos/changes/{id}/approve|reject`.
 
 ### 11.17 Tasks: the automatic mode (2026-12-11)

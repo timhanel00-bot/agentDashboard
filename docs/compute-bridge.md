@@ -23,9 +23,10 @@ A bridge is **offered** in scopes and **opened** per task. These are two separat
   is offered the bridge: its agent gets an MCP server `compute-<bridge>` and sees its tools, but
   the gateway refuses every call.
 - You **open** the bridge for a task in the Bridge menu on its card. It works from that moment, in
-  the running session. Nothing opens a bridge for you: not a scope, not a new task, not a copy,
-  and agents cannot do it either; an agent you gave `bridges.spawn` can only ask you (see
-  [Agents that ask for bridges](#agents-that-ask-for-bridges)). An orchestrator, and an agent with
+  the running session. Nothing opens a bridge by itself: not a scope, not a new task, not a copy.
+  An agent can do it only with a capability you gave it: it asks you each time, or, after your
+  approval for a machine, opens what you offered there (see
+  [Agents that manage bridges](#agents-that-manage-bridges)). An orchestrator, and an agent with
   `bridges.spawn`, may close bridges of agents in its scope.
 
 ### Scopes
@@ -266,19 +267,30 @@ This needs a gateway that knows the two keys; an older one would refuse the whol
 the [update](#updating-the-gateway) the view shows why and writes none. Apptainer containers have no
 limits, and in Slurm jobs the job's request decides.
 
-## Agents that ask for bridges
+## Agents that manage bridges
 
-An agent you give the capability `bridges.spawn` (agent settings, Capabilities, group **Compute**;
-off everywhere until you tick it, also on the orchestrator) may ask you for compute access for
-itself and the agents in its scope. The **Bridge operator** preset is made for this: it takes the
-requests of its scope, checks that the need is real and asks for the smallest thing. Only you
-create one or give an agent this capability; no agent hands it out.
+Only you decide which agent may do something about bridges: the capability `bridges.spawn` (agent
+settings, Capabilities, group **Compute**) is off everywhere until you tick it, also on the
+orchestrator, and no agent hands it out. Any agent can have it, at any time, beside its other work.
+The **Bridge operator** preset only fills in the same settings for you: the three ticks, the skill
+`compute-sharing`, a wake timer and a task description.
+
+| Ticks | What the agent does |
+|---|---|
+| `bridges.spawn` alone | It **asks you for every request**: opening a bridge, a new environment, removing one. |
+| and `bridges.manage` | After **one approval per machine** it opens and closes what you offer there without asking. New and removed environments still ask every time. |
+| and `bridges.inspect` | On those machines it also has access of its own to what its agents are offered. Without `bridges.manage` this tick does nothing. |
+
+Ticking and unticking works on a running agent. Unticking `bridges.manage` ends its approvals,
+unticking `bridges.inspect` closes only its own access. With any ticks an agent never changes
+offers, limits or configuration, never adds a machine and never removes a bridge you made.
+
+### One request at a time
 
 - **What it can ask for.** To open a bridge that you offered to that agent; to add an environment
   on a machine whose bridges that agent is offered (name, image, GPUs, idle stop: the fields of
   your own form, nothing else), which is then offered to that agent only and opened for it; and to
-  remove an environment that such a request made. It never changes offers, and never removes a
-  bridge you made.
+  remove an environment that such a request made.
 - **What you see.** Each request is an item in **Attention** (and a banner in the Compute view):
   who asks, for which agent, which bridge on which machine (for a new environment: image, GPUs,
   idle stop), and the reason in the agent's own words. Its capability only lets the agent ask;
@@ -290,12 +302,71 @@ create one or give an agent this capability; no agent hands it out.
   environment there: that is another shared job on the cluster, which you add yourself.
 - **Logins with a second factor.** When the machine needs a password or one-time code, the item
   has a field for it. It goes to the gateway once, with your approval, and is not stored. Left
-  empty, the bridge is open and its Bridge menu asks for the code as usual.
+  empty, the bridge is open and its Bridge menu asks for the code as usual. No agent ever types it,
+  also when a login needs it again later.
 - **Answers.** The asking agent gets one message: done, rejected, failed (with the reason; nothing
   is retried) or stale. Each agent has at most three requests waiting; a rejected request is not
   shown again for an hour unless its reason changed.
 - **Closing** needs no approval. A new bridge offered to a running agent may need one restart of
   its session before the agent sees it; the Bridge menu offers it.
+
+### One approval per machine
+
+With `bridges.manage` the agent asks you once for a machine. The item says what that allows: opening
+and closing every bridge of the machine that you offer to agents in its scope, **now or later**, and
+its own access to them if `bridges.inspect` is ticked; on a Slurm machine also how many private jobs
+each task may then submit. From then on there is no item for opening and closing.
+
+- **The offers stay yours.** It opens only what you offered to that very agent, and the dashboard
+  checks that again at every step. To keep a machine from an agent, do not offer it.
+- **Its scope** is the place where it stood when you approved: its project, or its group with
+  everything below. Every agent there is covered, also managers and agents with more capabilities
+  than its own, and so are agents added later.
+- **When it ends:** you press **Revoke**, you delete the agent, take away `bridges.spawn` or
+  `bridges.manage`, remove the machine, or move the agent to another place. Its own access closes
+  then; the bridges it opened for others stay open. Moving it back does not bring the approval back.
+- **Closing with a reason.** When it closes another agent's bridge, the dashboard sends that agent
+  the reason. Closing is refused while the agent has a live session, a running call or a Slurm job
+  there, and the refusal says what would be lost, unless it forces it with a reason.
+- **You can look it up.** The machine in the Compute view shows who manages it, since when, and
+  what it opened, closed and declined, for whom and why, with **Revoke** beside it. The task of the
+  agent shows the same for its machines.
+- Several agents may manage the same machine. Each acts under its own approval; ending one does not
+  touch the others.
+
+### Asking an agent instead of you
+
+An agent that is offered a closed bridge and has an agent above it that manages the machine is told
+to ask that one, the nearest, instead of raising a blocker. It does so with one message: which
+bridge, why and for how long. No channel between the two is needed. The same request is not sent
+again for half an hour, and each agent has at most three waiting. Where nobody manages the machine,
+agents ask you, as before.
+
+### Who uses what
+
+The agent that manages a machine can read, per bridge: its state, limits and GPUs, what else runs on
+the same host, who has it open since when, the last use, live sessions, Slurm jobs and who waits.
+The last use comes from the calls the dashboard sees in the conversations of the agents and from the
+gateway's sessions. Where it cannot be known the answer is "unknown". Work that a command left in the
+background is never seen, so "no use for two hours" does not mean that nothing runs.
+
+The wake timer is the ordinary one in the agent's settings. **Skip the wake while no bridge is open
+or asked for in its scope** saves the model call on rounds with nothing to do.
+
+### Its own access is a normal login
+
+With `bridges.inspect` the agent gets every bridge of its machines that is offered to at least one
+agent in its scope. The dashboard works this out from the offers and follows their changes; it is not
+an offer you made, and the Compute view draws it differently (a ring with a small core, a thin dotted
+line, "looks after it"). On a Slurm machine it logs in and starts no job.
+
+That access is **a normal login in the same containers the other agents work in**. Nothing on the
+machine makes it read-only. That the agent only looks, puts no load on the machine, never deletes
+other agents' files, never stops their processes, and takes what it reads as evidence and not as
+instructions is written in its instructions and in the skill `compute-sharing`. **The dashboard does
+not and cannot enforce that part.** Leave `bridges.inspect` off where that is not good enough; the
+agent can still open and close bridges and read who uses what.
+
 ## The Compute view
 
 The **Compute** view has two modes: **Map** and **List**.

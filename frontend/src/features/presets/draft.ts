@@ -16,6 +16,7 @@ export interface PresetDraft {
   colour: string;
   wake_interval_s: number;
   wake_prompt: string;
+  wake_for_bridges: boolean;
   rank: PresetInfo['rank'];
   /** Null: no limit. */
   spawns: string[] | null;
@@ -35,6 +36,7 @@ export function presetDraft(preset: PresetInfo | null): PresetDraft {
     colour: preset?.colour ?? 'slate',
     wake_interval_s: preset?.wake_interval_s ?? 0,
     wake_prompt: preset?.wake_prompt ?? '',
+    wake_for_bridges: preset?.wake_for_bridges ?? false,
     rank: preset?.rank ?? null,
     spawns: preset?.spawns ?? null,
   };
@@ -56,6 +58,7 @@ export function presetBody({ agent, ...draft }: PresetDraft, preset: PresetInfo 
     colour: draft.colour,
     wake_interval_s: Math.max(0, Math.round(draft.wake_interval_s) || 0),
     wake_prompt: draft.wake_prompt,
+    wake_for_bridges: draft.wake_for_bridges,
     rank: draft.rank,
     spawns: draft.spawns,
     name: agent.name.trim(),

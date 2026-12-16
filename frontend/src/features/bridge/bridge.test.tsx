@@ -21,6 +21,7 @@ function target(over: Partial<TargetState>): TargetState {
     confirmed_at: null,
     age_s: 1,
     wanted: false,
+    by_mandate: false,
     enrolled: false,
     route: '',
     login: false,

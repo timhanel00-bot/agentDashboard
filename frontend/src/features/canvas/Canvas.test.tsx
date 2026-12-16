@@ -30,7 +30,7 @@ const base = {
   unrestricted: false,
   options: {
     wake_interval_s: 0,
-    wake_prompt: '',
+    wake_prompt: '', wake_for_bridges: false,
     autocompact: { enabled: false, threshold: 0.8 },
     coordinator: false,
     manager: false,

@@ -13,7 +13,7 @@ const repo: Repo = {
   id: 'r1', project_id: 'p1', name: 'webapp', url: 'git@github.com:me/webapp.git', default_branch: 'main',
   level: null, protected: ['main'], status: 'ready', error: null, last_fetch_at: '2026-12-04T10:00:00Z',
   local_path: null,
-  ci_project: null,
+  ci_project: null, change_project: null,
   forge_account: null,
   shares: [
     {

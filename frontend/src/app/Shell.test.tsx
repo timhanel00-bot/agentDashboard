@@ -29,7 +29,7 @@ const agent: AgentNode = {
   model: null,
   effort: null,
   unrestricted: false,
-  options: { wake_interval_s: 0, wake_prompt: '', autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null },
+  options: { wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null },
   capabilities: [],
   skills: [],
   bridge_targets: [],

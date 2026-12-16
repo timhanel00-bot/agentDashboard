@@ -71,9 +71,13 @@ class Repo(DomainModel):
     # The user's own checkout on this machine: branches are exported into it, and it opens in
     # the IDE (localdev feature). Null: not set.
     local_path: str | None = None
-    # Project (``owner/name``, same host and forge as ``url``) whose CI runs and merge or pull
-    # requests ``anet repo ci`` reads: the upstream of a fork. Null: the project of ``url``.
+    # Project (``owner/name``, same host and forge as ``url``) whose CI runs ``anet repo ci``
+    # reads: the upstream of a fork. Null: the project of ``url``.
     ci_project: str | None = None
+    # Project (``owner/name``, same host and forge) merge or pull requests are opened in and read
+    # from. Null: ``ci_project``, else the project of ``url``. A fork whose changes stay in the
+    # fork sets it to its own project.
+    change_project: str | None = None
     # Login the host uses for pull and merge requests; null: whichever the token on this
     # machine belongs to. A different login is refused.
     forge_account: str | None = None
@@ -106,6 +110,8 @@ class RepoPatch(BaseModel):
     local_path: str | None = None
     # Absent: unchanged; null or "": the project of the URL.
     ci_project: str | None = None
+    # Absent: unchanged; null or "": the CI project.
+    change_project: str | None = None
     # Absent: unchanged; null or "": the token's own account.
     forge_account: str | None = None
 
@@ -234,3 +240,28 @@ class PublishRequest(DomainModel):
     overwrites: list[PublishCommit] = Field(default_factory=list)
     # ``owner/name`` of the repo's URL on its forge, "" when it has none (a local path).
     forge_project: str = ""
+
+
+class ForgeStatus(DomainModel):
+    """A forge host the repos are on, and the token the dashboard would use there."""
+
+    host: str
+    kind: Literal["github", "gitlab"]
+    # Names of the repos on this host.
+    repos: list[str] = Field(default_factory=list)
+    # A token was entered in the dashboard for this host.
+    token_set: bool = False
+    # Where the token in use comes from ("dashboard", "environment (NAME)", "GitHub CLI");
+    # null: none found.
+    source: str | None = None
+    # Login the token belongs to; null when it may not read it (see ``problem``).
+    login: str | None = None
+    # What does not work, in one line; null: nothing found.
+    problem: str | None = None
+
+
+class ForgeToken(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Empty: remove the token entered for this host.
+    token: str = Field(max_length=400)

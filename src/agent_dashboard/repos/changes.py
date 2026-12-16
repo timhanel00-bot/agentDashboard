@@ -98,10 +98,11 @@ class RepoChanges:
 
     @staticmethod
     def _forge(repo: Repo) -> tuple[Forge, str, str]:
-        """``(forge, project of the changes, own project)``: a fork's changes are in its
-        upstream (``Repo.ci_project``)."""
+        """``(forge, project of the changes, own project)``: ``Repo.change_project``, else a
+        fork's upstream (``Repo.ci_project``), else the repo's own project."""
         host, own = forge_project(repo.url)
-        return forge_for(host, repo.forge_account), repo.ci_project or own, own
+        project = repo.change_project or repo.ci_project or own
+        return forge_for(host, repo.forge_account), project, own
 
     async def show(self, repo: Repo, number: int | None) -> dict[str, Any]:
         """Read only: one change, or the numbers of the open ones."""
@@ -144,7 +145,7 @@ class RepoChanges:
                 requested_by=agent.id,
                 action=action,
                 forge=forge.kind,
-                account=forge.account_in_use(),
+                account=forge.account_in_use(own),
                 project=project,
                 source_project=own,
                 number=number,
@@ -277,7 +278,7 @@ class RepoChanges:
         forge, project, own = self._forge(repo)
         if (project, own) != (req.project, req.source_project):
             raise CiError("the repo's settings name another project now; ask again")
-        account = forge.account_in_use()
+        account = forge.account_in_use(own)
         if account != req.account:
             raise CiError(f"the host would act as {account} now, the request was for {req.account}")
         if req.action == "open":

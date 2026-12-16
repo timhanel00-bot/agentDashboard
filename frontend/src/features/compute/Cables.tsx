@@ -135,7 +135,7 @@ export function Wires({
             return (
               <motion.g
                 key={line.id}
-                className={`cx-live cx-live--${line.kind}${dim ? ' cx-dim' : ''}`}
+                className={`cx-live cx-live--${line.kind}${line.mandate ? ' cx-live--mandate' : ''}${dim ? ' cx-dim' : ''}`}
                 style={{
                   ['--cx-unit' as string]: unitColour(m.colours[line.unit]),
                 }}

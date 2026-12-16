@@ -1,5 +1,5 @@
 /**
- * Requests of agents holding `bridges.spawn` (PLAN.md 7.2): open, create or delete a bridge. Each
+ * Requests of agents holding `bridges.spawn` (PLAN.md 7.2): open, create or delete a bridge, or manage a machine's. Each
  * waits for the user; the store holds the current project's, loaded again on `bridges.requests`.
  */
 import { create } from 'zustand';

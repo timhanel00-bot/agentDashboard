@@ -196,7 +196,8 @@ class CiArgs(Args):
     project: str | None = Field(
         None,
         max_length=200,
-        description="group/name on the repo's host (default: the repo's CI project)",
+        description="group/name on the repo's host, for runs and changes (default: the repo's "
+        "CI project for runs, its change project for merge or pull requests)",
     )
 
 
@@ -238,6 +239,7 @@ async def repos_ci(call: Call, args: CiArgs) -> dict[str, Any]:
             args.branch,
             args.project or repo.ci_project,
             repo.default_branch,
+            args.project or repo.change_project,
         )
     except ci.CiError as exc:
         raise ControlError(f"repos.ci: {exc}") from None

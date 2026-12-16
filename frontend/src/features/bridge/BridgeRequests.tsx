@@ -22,8 +22,40 @@ function idleText(seconds: number): string {
 
 export function requestTitle(r: BridgeRequest): string {
   if (r.action === 'open') return `Open ${r.target_name || r.target}`;
+  if (r.action === 'manage') return `Let it manage ${r.machine_name || r.machine}`;
   if (r.action === 'create') return `New environment ${r.environment?.name ?? r.target}`;
   return `Remove ${r.target_name || r.target}`;
+}
+
+/** One approval for a machine: what it allows from then on, and what stays the user's. */
+function Manage({ request: r, agent, machine }: { request: BridgeRequest; agent: string; machine: string }) {
+  const nodes = useDashboard((s) => s.nodes);
+  const inspects = useDashboard((s) => {
+    const node = s.nodes[r.requested_by] as GraphNode | undefined;
+    return node?.kind === 'agent' && node.capabilities.includes('bridges.inspect');
+  });
+  const agents = r.covers.map((id) => (nodes[id] as GraphNode | undefined)?.name ?? id);
+  const today = r.units.length && agents.length ? ` (today ${r.units.join(', ')} for ${agents.join(', ')})` : ' (today: none)';
+  return (
+    <>
+      <div>
+        Manage the bridges of <strong>{machine}</strong> for {r.scope_name}, approved once. {agent} may then, without asking you again:
+      </div>
+      <ul className="ad-bridge-request__fields">
+        <li>
+          open and close every bridge of {machine} that you offer to agents in its scope, now or later
+          <span className="ad-muted">{today}</span>
+        </li>
+        {inspects && <li>use them itself, to look at load and free space</li>}
+        {r.slurm_jobs !== null && (
+          <li>
+            open units that run in Slurm jobs: each task may submit up to {r.slurm_jobs} private job{r.slurm_jobs === 1 ? '' : 's'}
+          </li>
+        )}
+      </ul>
+      <div>You still decide what is offered, and new or removed environments ask you every time.</div>
+    </>
+  );
 }
 
 /** Everything the request would do, in words. */
@@ -50,6 +82,7 @@ export function BridgeRequestDetails({ request: r }: { request: BridgeRequest })
           {r.slurm_jobs === 1 ? '' : 's'} of its own.
         </div>
       )}
+      {r.action === 'manage' && <Manage request={r} agent={asker} machine={machine} />}
       {r.action === 'create' && env && (
         <>
           <div>
@@ -82,8 +115,9 @@ export function BridgeRequestDetails({ request: r }: { request: BridgeRequest })
         </figure>
       )}
       <div className="ad-muted">
-        Second factor: your approval. The agent&apos;s capability only lets it ask; nothing happens before you approve, and exactly this
-        happens after.
+        {r.action === 'manage'
+          ? 'Nothing happens before you approve. Revoke it at any time in the Compute view, on the machine or the agent.'
+          : "Second factor: your approval. The agent's capability only lets it ask; nothing happens before you approve, and exactly this happens after."}
       </div>
     </div>
   );

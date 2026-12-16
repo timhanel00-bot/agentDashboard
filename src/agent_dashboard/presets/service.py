@@ -177,6 +177,7 @@ class PresetService:
             options=AgentOptions(
                 wake_interval_s=preset.wake_interval_s,
                 wake_prompt=preset.wake_prompt,
+                wake_for_bridges=preset.wake_for_bridges,
                 coordinator=preset.coordinator,
                 manager=preset.manager,
                 rank=preset.rank,

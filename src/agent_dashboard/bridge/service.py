@@ -39,7 +39,14 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
 
-from agent_dashboard.bridge import config_files, mounts, runtime_search, slurm, ssh_config
+from agent_dashboard.bridge import (
+    config_files,
+    instructions,
+    mounts,
+    runtime_search,
+    slurm,
+    ssh_config,
+)
 from agent_dashboard.bridge.clients import (
     PREFIX,
     ClientRecord,
@@ -111,6 +118,7 @@ from agent_dashboard.runtime.registry import UnknownRuntime
 from agent_dashboard.services import Services
 
 if TYPE_CHECKING:
+    from agent_dashboard.bridge.mandates import Mandates
     from agent_dashboard.bridge.requests import BridgeRequests
 
 log = logging.getLogger(__name__)
@@ -141,35 +149,6 @@ LIKE_MACHINE = "like_machine"
 # computeMCP's rule for target names, which environments (``<machine>.<env>``) are as well.
 TARGET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 SPAWN_CAPABILITY = "bridges.spawn"
-SPAWN_INSTRUCTIONS = """
-
-### Asking the host for bridges (`bridges.spawn`)
-
-You may ask the host to open bridges for yourself and the agents in your scope, and to add or
-remove environments. Every request waits for the user, who sees exactly what would happen and
-approves or rejects it: nothing happens before that.
-
-- `anet ctl bridges.list` shows what you may ask for: the bridges offered to you and to the
-  agents in your scope (open or not), the machines you may ask an environment on, and your
-  pending requests.
-- `anet ctl bridges.open '{"agent": "<name>", "target": "<bridge id>", "reason": "..."}'` asks to
-  open a bridge that is offered to that agent. Only the user offers bridges; you cannot ask for
-  one that is not offered.
-- `anet ctl bridges.create '{"machine": "<id>", "name": "...", "image": "...", "for_agent":
-  "<name>", "reason": "..."}'` (optional `gpus`, `idle_stop`) asks for a new environment on a
-  machine whose bridges that agent is offered. Approved, it is offered to that agent only and
-  opened for it. Not on a Slurm cluster: there only the user adds environments.
-- `anet ctl bridges.delete '{"target": "<machine.env>", "reason": "..."}'` asks to remove an
-  environment that an approved request made.
-- `anet ctl bridges.close '{"agent": "<name>", "target": "<bridge id>"}'` closes a bridge at
-  once, without approval.
-
-Ask for the smallest thing that does the job: open an offered bridge before asking for a new
-environment, one agent and one bridge at a time. The reason is shown to the user in your words:
-say which work needs it, on which machine and for how long. After asking, do not raise a blocker
-and do not ask again; a `[bridges]` message brings the outcome. A rejected request is not asked
-again without new facts. Close bridges when the work is done, and ask to remove environments
-that were made for work that is over."""
 UPDATE_CONFIRM = (
     "This installs the computeMCP the dashboard is tested with and restarts the gateway. Every "
     "open bridge closes, and the containers it runs on Docker and Apptainer hosts stop; their "
@@ -287,8 +266,10 @@ class BridgeService:
         self._routes: dict[str, dict[str, Any]] = {}
         self._routes_at = 0.0
         self._target_locks: dict[str, asyncio.Lock] = {}
-        # Requests of agents holding bridges.spawn (set by the feature).
+        # Requests of agents holding bridges.spawn, and what they may do without asking each
+        # time (set by the feature).
         self.requests: BridgeRequests
+        self.mandates: Mandates
         # What the running gateway started with, once it was changed here: the settings that
         # differ from it wait for a restart.
         self._started_with: dict[str, Any] | None = None
@@ -354,7 +335,22 @@ class BridgeService:
 
     def _configs(self) -> dict[str, TargetConfig]:
         """The configured targets as last read."""
-        return self._info[2] if self._info else {}
+        if self._info:
+            return self._info[2]
+        try:
+            return self.gateway.files.targets()
+        except (OSError, ValueError):
+            return {}
+
+    def machine_of_unit(self, unit: str) -> str:
+        """The machine of a unit, also of one the gateway no longer has (``<machine>.<env>``)."""
+        configs = self._configs()
+        if unit in configs:
+            return machine_of(configs[unit])
+        head = unit.rpartition(".")[0]
+        if not configs:
+            return head or unit
+        return head if head in configs and not configs[head].environment_of else unit
 
     async def _route(self, target: str, max_age_s: float = 2.0) -> dict[str, Any]:
         """The gateway's status of ``target``'s route (shared by every agent)."""
@@ -489,6 +485,7 @@ class BridgeService:
                     409, f"'{bridge}' is removed, but the gateway did not reload: {exc.message}"
                 ) from exc
             await self.targets(refresh=True)
+        self.mandates.removed(bridge)
         self._changed()
         await self._refresh_shown()
 
@@ -648,6 +645,7 @@ class BridgeService:
             self.registry.save(offers)
             self._changed()
             await self.give_client()
+            self.mandates.soon()
         elif body.offer is not None:
             await self.set_offer(unit, body.offer, True, confirm=True)
         else:
@@ -807,7 +805,11 @@ class BridgeService:
 
     # ------------------------------------------------------------------ Slurm
 
-    def _job_limit(self, cfg: TargetConfig) -> int:
+    def _job_limit(self, cfg: TargetConfig, agent_id: str | None = None) -> int:
+        """Private jobs of a task (``agent_id``: of this one) on a unit. Access that comes from
+        managing the machine is there to look, so it submits none."""
+        if agent_id and self.offers().by_mandate(cfg.name, agent_id):
+            return 0
         return int(self.registry.job_limits().get(machine_of(cfg), JOB_LIMIT))
 
     def _machine(self, machine: str, configs: dict[str, TargetConfig]) -> TargetConfig:
@@ -1036,10 +1038,10 @@ class BridgeService:
         for unit, cfg in configs.items():
             if machine_of(cfg) != machine or not cfg.multijob:
                 continue
-            limit = self._job_limit(cfg)
             for record in self.store.of_target(unit):
                 if record.client_id not in known:
                     continue
+                limit = self._job_limit(cfg, record.agent)
                 try:
                     changed |= await asyncio.to_thread(
                         set_job_limits, files.config, record.client_id, {unit: limit}
@@ -1451,13 +1453,21 @@ class BridgeService:
         ]
         jobs = await self.jobs(units) if info.available else []
         return ComputeTopology(
-            gateway=await self.targets(), units=units, scopes=scopes, entries=entries, jobs=jobs
+            gateway=await self.targets(),
+            units=units,
+            scopes=scopes,
+            entries=entries,
+            jobs=jobs,
+            mandates=self.mandates.shown(),
         )
 
     # ------------------------------------------------------------------ registry
 
-    def offers(self) -> Offers:
-        return self.registry.offers(self.services.graph.load(), self.services.projects.names())
+    def offers(self, state: GraphState | None = None) -> Offers:
+        """What is offered where: the user's entries, and what mandates add to them."""
+        graph = state or self.services.graph.load()
+        offers = self.registry.offers(graph, self.services.projects.names())
+        return self.mandates.apply(offers)
 
     def _changed(self) -> None:
         self.services.bus.publish("bridges.changed", {})
@@ -1555,6 +1565,7 @@ class BridgeService:
                         project=offers.projects.get(agent.project, ""),
                         state=reading.state if reading else "Unknown",  # type: ignore[arg-type]
                         active=self._active(agent.id, bridge),
+                        by_mandate=offers.by_mandate(bridge, agent.id),
                     )
                 )
         return found
@@ -1575,7 +1586,9 @@ class BridgeService:
                     host=bridge.host,
                     image=bridge.image,
                     configured=bridge.configured,
-                    offered=offers.offered(bridge.id, scope),
+                    offered=offers.by_entries(bridge.id, scope),
+                    by_mandate=not offers.by_entries(bridge.id, scope)
+                    and offers.offered(bridge.id, scope),
                     origin=offers.ref(origin) if origin else None,
                     open=inside,
                 )
@@ -1620,7 +1633,7 @@ class BridgeService:
         """The create dialog's choice for a new task: exactly these are offered to it."""
         offers, scope = self.offers(), node_scope(agent_id)
         for bridge in {*offers.entries, *bridges}:
-            if offers.offered(bridge, scope) != (bridge in bridges):
+            if offers.by_entries(bridge, scope) != (bridge in bridges):
                 offers.set(bridge, scope, bridge in bridges)
         self.registry.save(offers)
         self._changed()
@@ -1637,18 +1650,28 @@ class BridgeService:
         self._changed()
 
     def check_graph_change(self, change: Callable[[GraphState], Any]) -> None:
-        """Answer 409 with ``needs_confirm`` when moving nodes would close bridges."""
+        """Answer 409 with ``needs_confirm`` when moving nodes would close bridges or end the
+        user's approval that an agent manages some."""
         before = self.offers()
-        if not any(getattr(n, "bridge_targets", None) for n in before.state.nodes.values()):
+        mandates = self.mandates.active(before.state)
+        if not mandates and not any(
+            getattr(n, "bridge_targets", None) for n in before.state.nodes.values()
+        ):
             return
         state = before.state.copy()
         change(state)
         state.cleanup()
-        after = self.registry.offers(state, before.projects)
-        if lost := before.lost(after):
-            raise HTTPException(
-                409, {"message": _closes(lost, self.registry.names()), "needs_confirm": True}
-            )
+        kept = {m.id for m in self.mandates.active(state)}
+        text = []
+        if lost := before.lost(self.offers(state)):
+            text.append(_closes(lost, self.registry.names()))
+        text += [
+            f"It ends your approval for {m.agent_name} to manage the bridges of {m.machine_name}."
+            for m in mandates
+            if m.id not in kept
+        ]
+        if text:
+            raise HTTPException(409, {"message": " ".join(text), "needs_confirm": True})
 
     def _without_client(self, offers: Offers) -> list[Project]:
         """Dashboard-made terok projects that are offered a bridge but whose containers have no
@@ -1676,7 +1699,15 @@ class BridgeService:
 
     async def reconcile(self) -> None:
         """Close what is open but no longer offered or wanted (moved and deleted tasks, changed
-        scopes, a close the gateway missed)."""
+        scopes, a close the gateway missed), and bring the access of agents that manage bridges
+        up to date."""
+        machines = None
+        if self.mandates.active():
+            info, configs = await self._target_info()
+            if info.available:
+                machines = {name for name, cfg in configs.items() if not cfg.environment_of}
+        self.mandates.check(machines)
+        self.mandates.trim()
         offers = self.offers()
         agents = {a.id: a for a in self.services.graph.agents()}
         changed = False
@@ -1698,6 +1729,7 @@ class BridgeService:
         if changed:
             self._changed()
             await self._refresh_shown()
+        self.mandates.soon()
 
     async def _refresh_shown(self) -> None:
         """Re-read the agents whose panel was shown, so every open panel gets the change."""
@@ -1904,8 +1936,7 @@ class BridgeService:
         items = []
         labels = self.registry.names()
         configs = self._configs()
-        session = self._sessions.get(agent.id)
-        running = session is not None and self.services.sessions.is_running(agent.id)
+        offers = self.offers()
         for name in sorted(set(names) | set(agent.bridge_targets)):
             t = track.targets.get(name, Track())
             route = self._routes.get(name, {})
@@ -1918,8 +1949,9 @@ class BridgeService:
                     observed=t.observed,  # type: ignore[arg-type]
                     confirmed_at=_iso(t.confirmed),
                     wanted=name in agent.bridge_targets,
+                    by_mandate=offers.by_mandate(name, agent.id),
                     enrolled=self._active(agent.id, name),
-                    needs_restart=running and name not in (session or ()),
+                    needs_restart=bool(self.unseen(agent.id, [name])),
                     route=str(route.get("state") or ""),
                     login=t.login,
                     prompt=t.prompt,
@@ -1955,6 +1987,13 @@ class BridgeService:
         return await container_has_kit(container)
 
     # ------------------------------------------------------------------ keep opened bridges open
+
+    def unseen(self, agent_id: str, units: list[str]) -> list[str]:
+        """Those of ``units`` that were offered after the agent's running session started."""
+        session = self._sessions.get(agent_id)
+        if session is None or not self.services.sessions.is_running(agent_id):
+            return []
+        return [u for u in units if u not in session]
 
     async def _look_after(self, agent: AgentNode, status: AgentBridge) -> bool:
         """Activate missing clients of opened bridges, and close a bridge whose route dropped:
@@ -2014,7 +2053,7 @@ class BridgeService:
                     files.config,
                     record,
                     f"agentDashboard: {agent.name} ({target})",
-                    {target: self._job_limit(cfg)} if cfg.multijob else None,
+                    {target: self._job_limit(cfg, agent.id)} if cfg.multijob else None,
                 )
             except (OSError, ValueError) as exc:
                 raise GatewayError(0, f"{files.config} cannot be changed: {exc}") from exc
@@ -2026,11 +2065,21 @@ class BridgeService:
         log.info("activated %s for %s on %s", record.client_id, agent.id, target)
         return True
 
-    async def _connect(self, target: str, factor: str | None = None) -> dict[str, Any]:
+    def _login_only(self, agent_id: str, target: str) -> bool:
+        """Whether opening ``target`` for the agent must start no Slurm job: access that comes
+        from managing the machine is there to look."""
+        cfg = self._configs().get(target)
+        return cfg is not None and cfg.multijob and self.offers().by_mandate(target, agent_id)
+
+    async def _connect(
+        self, target: str, factor: str | None = None, login_only: bool = False
+    ) -> dict[str, Any]:
         lock = self._target_locks.setdefault(target, asyncio.Lock())
 
         async def connect() -> dict[str, Any]:
             async with lock:
+                if login_only:
+                    return await self.gateway.open(target, factor)
                 return await self.gateway.connect(target, factor)
 
         try:
@@ -2164,11 +2213,11 @@ class BridgeService:
                         "project_bridge": status.project_bridge,
                     },
                 )
-            await self._connect_once(target)
+            await self._connect_once(target, self._login_only(agent_id, target))
             self._set_wanted(agent_id, target, True)
             await self.set_project_bridge(str(status.project_id), True, agent_id)
             return await self.refresh(agent_id)
-        await self._connect_once(target)
+        await self._connect_once(target, self._login_only(agent_id, target))
         self._set_wanted(agent_id, target, True)
         status = await self.refresh(agent_id)
         current = next((t for t in status.targets if t.name == target), None)
@@ -2183,7 +2232,7 @@ class BridgeService:
             raise HTTPException(409, f"Could not open {target}: {current.error}\n{TRY_AGAIN}")
         return status
 
-    async def _connect_once(self, target: str) -> None:
+    async def _connect_once(self, target: str, login_only: bool = False) -> None:
         """The one attempt of a click; a target with a second factor waits for the factor."""
         _, configs = await self._target_info()
         try:
@@ -2191,7 +2240,7 @@ class BridgeService:
             if self._needs_factor(target, configs):
                 return
             if route.get("state") != "connected":
-                await self._connect(target)
+                await self._connect(target, login_only=login_only)
         except GatewayError as exc:
             name = self.registry.names().get(target, target)
             raise HTTPException(
@@ -2209,7 +2258,7 @@ class BridgeService:
             raise HTTPException(409, f"{target} is not open for {agent.name}")
         try:
             await self._ensure_client(agent, target, configs[target])
-            await self._connect(target, factor)
+            await self._connect(target, factor, self._login_only(agent_id, target))
         except GatewayError as exc:
             raise HTTPException(409, f"The login to {target} failed: {exc.message}") from exc
         return await self.refresh(agent_id)
@@ -2273,6 +2322,10 @@ class BridgeService:
             targets.append(target)
         if sorted(targets) != sorted(agent.bridge_targets):
             self.services.graph.update_agent(agent_id, bridge_targets=sorted(targets))
+            if wanted:
+                self.mandates.use.opened(agent_id, target)
+            else:
+                self.mandates.use.closed(agent_id, target)
             self._changed()
 
     # ------------------------------------------------------------------ terminal
@@ -2386,42 +2439,55 @@ class BridgeService:
         ]
 
     async def instructions(self, agent: AgentNode) -> str | None:
-        """What an agent must know about the bridges it sees but may not be able to use, and
-        for holders of ``bridges.spawn`` how to ask the host for them."""
-        spawn = SPAWN_CAPABILITY in effective_capabilities(agent)
+        """What an agent must know about the bridges it sees but may not be able to use, whom it
+        asks for them, and for holders of ``bridges.spawn`` what their options allow."""
+        held = effective_capabilities(agent)
+        spawn = SPAWN_CAPABILITY in held
         if agent.runtime != "terok" and not spawn:
             return None
         _, configs = await self._target_info()
         names = self.registry.names()
         lines, shared = [], False
+        managers: dict[str, list[str]] = {}
+        others: list[str] = []
         offered = self.offers().to_agent(agent.id) if agent.runtime == "terok" else []
         for b in offered:
             if b not in configs:
                 continue
             cfg = configs[b]
-            line = f"- `{server_name(b)}`: {names.get(b, b)}"
+            line = f"- `{server_name(b)}`: {names.get(b, b)} (bridge id `{b}`"
             details = [f"image {cfg.image}"] if cfg.image else []
             if cfg.environment_of:
                 machine = names.get(cfg.environment_of, cfg.environment_of)
                 details.append(f"an environment on the machine {machine}")
                 shared = True
-            lines.append(line + (f" ({', '.join(details)})" if details else ""))
+            lines.append(line + "".join(f", {d}" for d in details) + ")")
+            manager = None if spawn else self.mandates.manager_of(agent, machine_of(cfg))
+            if manager is None:
+                others.append(server_name(b))
+            else:
+                managers.setdefault(manager.name, []).append(server_name(b))
         if not lines and not spawn:
             return None
         text = "## Compute bridges"
         if lines:
             ask = (
-                "ask the host for it with `bridges.open` (below)"
+                "open it or ask for it with `bridges.open` (below)"
                 if spawn
-                else "ask the user to open it (`anet blocker`)"
+                else instructions.how_to_open(managers, others)
+            )
+            who = (
+                "The user, or an agent the user lets manage them, opens"
+                if managers or "bridges.manage" in held
+                else "Only the user opens"
             )
             text += (
                 "\n\nThese MCP servers run commands on other machines:\n\n"
                 + "\n".join(lines)
-                + "\n\nOnly the user opens a bridge, for each task, and may close it at any time. "
+                + f"\n\n{who} a bridge, for each task, and may close it at any time. "
                 "While it is closed every call to its server fails: do not retry and do not look "
-                f"for a way around it. If you need it, {ask}; it then works at once, without a "
-                "restart."
+                f"for a way around it. If you need it, {ask}. Once open it works at once, without "
+                "a restart."
             )
         if shared:
             text += (
@@ -2430,7 +2496,10 @@ class BridgeService:
                 "container. Keep that in mind for benchmarks and timings."
             )
         if spawn:
-            text += SPAWN_INSTRUCTIONS
+            machines = [m.machine for m in self.mandates.active() if m.agent == agent.id]
+            text += instructions.for_holder(
+                "bridges.manage" in held, "bridges.inspect" in held, machines
+            )
         return text
 
     # ------------------------------------------------------------------ project setup
@@ -2535,6 +2604,7 @@ class BridgeService:
         self._tracks.pop(agent_id, None)
         self._locks.pop(agent_id, None)
         self._sessions.pop(agent_id, None)
+        self.mandates.use.forget(agent_id)
 
     def task_stopped(self, agent_id: str) -> None:
         track = self._tracks.get(agent_id)

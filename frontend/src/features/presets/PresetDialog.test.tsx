@@ -11,7 +11,7 @@ import { splitSentence, withDescription } from './draft';
 const SAVED: Schemas['Preset'] = {
   id: 'linter', name: 'Linter', description: 'Checks style', instructions: 'Check the style.', icon: 'bug', colour: 'teal',
   runtime: null, runtime_options: {}, agent_cli: 'claude', model: null, effort: null, default_cli: true,
-  capabilities: ['network.read'], skills: ['old-skill'], bundles: [], wake_interval_s: 600, wake_prompt: 'look', coordinator: false,
+  capabilities: ['network.read'], skills: ['old-skill'], bundles: [], wake_interval_s: 600, wake_prompt: 'look', wake_for_bridges: false, coordinator: false,
   manager: false, rank: 'mid', spawns: ['worker'], order: 100, source: 'user', overrides_builtin: false,
   logo: '/api/presets/linter/logo?v=1', role_capabilities: [], role_skills: [],
 };
