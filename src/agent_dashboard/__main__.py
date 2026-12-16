@@ -15,9 +15,10 @@ from agent_dashboard.runtime.terok.cli import terok_problem, version_warning
 
 
 def setup() -> int:
-    """Reuse the user's terok (TEROK_PYTHON, PATH); without one, install the pinned terok into
-    the dashboard's own venv. Then run that terok's ``terok setup``, unless terok itself reports
-    its setup as current (a terok whose containers already run needs none)."""
+    """Reuse the user's terok (TEROK_PATH, TEROK_PYTHON, PATH); without one, install the
+    pinned terok into the dashboard's own venv. Then run that terok's ``terok setup``, unless
+    terok itself reports its setup as current (a terok whose containers already run needs
+    none)."""
     from agent_dashboard.runtime.terok import install  # noqa: PLC0415
     from agent_dashboard.runtime.terok.cli import (  # noqa: PLC0415
         find_terok_python,
@@ -27,9 +28,10 @@ def setup() -> int:
         version_warning,
     )
 
-    reused = find_terok_python() if os.environ.get("TEROK_PYTHON") else launcher_python()
-    if os.environ.get("TEROK_PYTHON") and reused is None:
-        print(f"agentDashboard: TEROK_PYTHON={os.environ['TEROK_PYTHON']} does not exist.")
+    chosen = os.environ.get("TEROK_PATH") or os.environ.get("TEROK_PYTHON")
+    reused = find_terok_python() if chosen else launcher_python()
+    if chosen and reused is None:
+        print(f"agentDashboard: terok cannot be used: {terok_problem()}.")
         return 2
     if reused is not None:
         command = terok_command(reused)
