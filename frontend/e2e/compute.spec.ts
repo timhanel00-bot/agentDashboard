@@ -68,7 +68,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
     task('t5', 'crawler', B, 2, 'stopped', 'Website'),
     task('t6', 'reviewer', B, 2, 'idle', 'Website'),
   ];
-  const open = (agent: string, name: string, project: string, state: string, active = true) => ({ agent, name, project, state, active });
+  const open = (agent: string, name: string, project: string, state: string, active = true) => ({ agent, name, project, state, active, by_mandate: false });
   const unit = (over: Record<string, unknown>) => ({
     parent: null,
     env: '',
@@ -97,7 +97,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
     open: [],
     ...over,
   });
-  if (scenario === 'first') return { gateway: { ...gateway, targets: [] }, units: [], scopes, entries: [], jobs: [] };
+  if (scenario === 'first') return { gateway: { ...gateway, targets: [] }, units: [], scopes, entries: [], jobs: [], mandates: [] as unknown[] };
   const units = [
     unit({
       id: 'hal',
@@ -179,7 +179,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
       { unit: 'hal', scope: 'dashboard', offered: true },
       { unit: 'rosi', scope: A, offered: true },
     ];
-    return { gateway: { ...gateway, environments: false, limits: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries, jobs: [] };
+    return { gateway: { ...gateway, environments: false, limits: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries, jobs: [], mandates: [] as unknown[] };
   }
   const entries = [
     { unit: 'hal', scope: 'dashboard', offered: true },
@@ -221,7 +221,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
   }
   if (scenario === 'slurm')
     set('rosi', { apptainer: { ...search, source: 'module', version: '1.3.4', lines: load, written: true, modules: ['apptainer/1.3.4', 'apptainer/1.2.5'] } });
-  return { gateway: scenario === 'nolimits' ? { ...gateway, limits: false, can_update: true } : gateway, units, scopes, entries, jobs };
+  return { gateway: scenario === 'nolimits' ? { ...gateway, limits: false, can_update: true } : gateway, units, scopes, entries, jobs, mandates: [] as unknown[] };
 }
 
 function job(id: string, kind: 'shared' | 'private', state: string, over: Record<string, unknown>) {
@@ -774,4 +774,112 @@ test('limits and files in the dark, on an older gateway, and the first machine',
   await page.getByText('CPU cores').scrollIntoViewIfNeeded();
   await page.waitForTimeout(700);
   await page.screenshot({ path: shot('limits-add-dark') });
+});
+
+test('an agent manages the bridges of a machine after one approval, until the user revokes it', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1680, height: 1050 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  const projectA = (await (await request.get('/api/projects')).json())[0].id as string;
+  const topology = fixture(projectA);
+  const sent: string[] = [];
+
+  // A plain worker gets the capability with both options afterwards, in its settings.
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Worker General/ }).click();
+  const inspector = page.getByRole('complementary', { name: 'inspector' });
+  await inspector.getByRole('tab', { name: 'Settings' }).click();
+  await inspector.getByLabel('Name', { exact: true }).fill('planner');
+  await inspector.locator('summary', { hasText: /^Capabilities/ }).click();
+  const compute = inspector.locator('summary', { hasText: /^Compute/ });
+  const spawn = inspector.getByRole('checkbox', { name: /bridges\.spawn/ });
+  if (!(await spawn.isVisible())) await compute.click();
+  await spawn.check();
+  await compute.scrollIntoViewIfNeeded();
+  await inspector.getByRole('checkbox', { name: /after one approval per machine/ }).check();
+  await inspector.getByRole('checkbox', { name: /bridges\.inspect/ }).check();
+  if (shot('manage-options')) await page.screenshot({ path: shot('manage-options') });
+  await inspector.getByRole('button', { name: 'Save', exact: true }).click();
+  type Node = { id: string; name: string; capabilities?: string[] };
+  const planner = async () => ((await (await request.get('/api/network')).json()).nodes as Node[]).find((n) => n.name === 'planner');
+  await expect.poll(async () => (await planner())?.capabilities).toEqual(['bridges.inspect', 'bridges.manage', 'bridges.spawn']);
+  const agent = (await planner())!;
+  const worker = ((await (await request.get('/api/network')).json()).nodes as (Node & { kind: string })[]).find((n) => n.kind === 'agent' && n.id !== agent.id)!;
+
+  const now = Date.now();
+  const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const ask = {
+    id: 'r1', project: projectA, requested_by: agent.id, for_agent: agent.id, action: 'manage', target: 'hal', target_name: 'HAL',
+    machine: 'hal', machine_name: 'HAL', environment: null, closes: [], slurm_jobs: null, scope: `project:${projectA}`,
+    scope_name: 'the project Solver', units: ['HAL', 'ROCm 7', 'CUDA 13'], covers: [worker.id], reason: 'Three benchmarks wait for the same two GPUs.',
+    state: 'pending', created_at: at(2), decided_at: null as string | null, result: '', error: null, attention: 'i1', needs_factor: false,
+  };
+  const act = (minutes: number, over: object) => ({
+    at: at(minutes), action: 'open', agent: 't1', agent_name: 'bench-rocm', unit: 'hal.rocm', unit_name: 'ROCm 7', reason: '', forced: false, own: false, error: '', ...over,
+  });
+  const mandate = {
+    id: 'm1', agent: 't3', agent_name: 'planner', project: projectA, machine: 'hal', machine_name: 'HAL', scope: `project:${projectA}`,
+    scope_name: 'the project Solver', reason: ask.reason, request: 'r1', approved_at: at(1), state: 'active', ended_at: null as string | null, end_reason: '',
+    own: {}, access: ['hal', 'hal.rocm', 'hal.cuda'], needs_restart: ['hal.cuda'],
+    actions: [
+      act(4, { reason: 'It waited longest; bench-cuda is done.' }),
+      act(6, { action: 'close', agent: 't2', agent_name: 'bench-cuda', unit: 'hal.cuda', unit_name: 'CUDA 13', reason: 'No call for two hours, and you said you are done.' }),
+      act(20, { agent: 't3', agent_name: 'planner', own: true }),
+      act(21, { agent: 't3', agent_name: 'planner', unit: 'hal.cuda', unit_name: 'CUDA 13', own: true }),
+      act(22, { agent: 't3', agent_name: 'planner', unit: 'hal', unit_name: 'HAL', own: true }),
+    ],
+  };
+  await page.route('**/api/compute/topology', (route) => route.fulfill({ json: topology }));
+  await page.route('**/api/bridge/targets*', (route) => route.fulfill({ json: topology.gateway }));
+  await page.route('**/api/bridges', (route) => route.fulfill({ json: topology.units }));
+  await page.route('**/api/attention?*', (route) =>
+    route.fulfill({
+      json:
+        ask.state === 'pending'
+          ? [{ id: 'i1', agent: agent.id, kind: 'bridge', project: projectA, summary: 'planner asks to manage the bridges of HAL', created_at: at(2), resolved_at: null }]
+          : [],
+    }),
+  );
+  await page.route('**/api/bridge/requests?*', (route) => route.fulfill({ json: [ask] }));
+  await page.route('**/api/bridge/requests/r1/approve', (route) => {
+    sent.push('approve');
+    Object.assign(ask, { state: 'done', decided_at: at(0) });
+    const own = (name: string, id: string) => ({ agent: 't3', name, project: 'Solver', state: 'Open', active: true, by_mandate: true, id });
+    topology.mandates = [mandate];
+    for (const id of ['hal', 'hal.rocm']) (topology.units.find((u) => u.id === id)!.open as unknown[]).push(own('planner', id));
+    return route.fulfill({ json: ask });
+  });
+  await page.route('**/api/bridge/mandates/m1/revoke', (route) => {
+    sent.push('revoke');
+    Object.assign(mandate, { state: 'ended', ended_at: at(0), end_reason: 'You revoked it.', access: [], needs_restart: [] });
+    for (const u of topology.units) u.open = (u.open as { agent: string }[]).filter((t) => t.agent !== 't3') as typeof u.open;
+    return route.fulfill({ json: mandate });
+  });
+
+  await page.reload();
+  await page.getByRole('navigation').getByRole('button', { name: /^Attention/ }).click();
+  const item = page.locator('.ad-attention__item', { hasText: 'planner' });
+  await expect(item).toContainText('without asking you again');
+  await expect(item).toContainText('new or removed environments ask you every time');
+  if (shot('manage-card')) await page.screenshot({ path: shot('manage-card') });
+  await item.getByRole('button', { name: 'Approve: Let it manage HAL' }).click();
+  await expect.poll(() => sent).toEqual(['approve']);
+
+  await page.getByRole('button', { name: 'Compute', exact: true }).click();
+  await expect(page.getByLabel('managed by planner')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await page.getByRole('button', { name: 'Machine HAL' }).click();
+  const details = page.getByRole('complementary', { name: 'details' });
+  const managed = details.getByRole('group', { name: 'planner manages HAL' });
+  await managed.scrollIntoViewIfNeeded();
+  await expect(managed).toContainText('Opened ROCm 7 for bench-rocm');
+  if (shot('manage-machine')) await page.screenshot({ path: shot('manage-machine') });
+
+  await managed.getByRole('button', { name: 'Revoke' }).click();
+  const question = page.getByRole('alertdialog');
+  await expect(question).toContainText('The bridges it opened for other agents stay open');
+  await question.getByRole('button', { name: 'Revoke' }).click();
+  await expect(details).toContainText('Ended approvals (1)');
+  await expect(page.getByLabel('managed by planner')).toHaveCount(0);
+  expect(sent).toEqual(['approve', 'revoke']);
+  await request.delete(`/api/nodes/${agent.id}`);
 });

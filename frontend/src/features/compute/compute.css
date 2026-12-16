@@ -80,6 +80,14 @@
   background: repeating-linear-gradient(90deg, var(--color-accent) 0 5px, transparent 5px 9px);
 }
 
+.cx-legend--mandate::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--color-accent) 0 2px, transparent 2.5px);
+  box-shadow: inset 0 0 0 1px var(--color-accent);
+}
+
 .cx-segmented {
   display: inline-flex;
   isolation: isolate;
@@ -1164,6 +1172,17 @@
   background: linear-gradient(135deg, transparent 44%, var(--cx-unit) 44% 56%, transparent 56%);
 }
 
+/* Access of an agent that manages the machine: a ring with a small core, no offer. */
+.cx-dot--mandate {
+  display: inline-block;
+  background: radial-gradient(circle, var(--cx-unit, var(--color-text-muted)) 0 2px, transparent 2.5px);
+  box-shadow: inset 0 0 0 1px var(--cx-unit, var(--color-text-muted));
+}
+
+.cx-task__icon--manages {
+  color: var(--color-accent);
+}
+
 /* ------------------------------------------------------------------ cables, plugs and live lines */
 
 .cx-cable path {
@@ -1284,6 +1303,17 @@
 }
 
 .cx-live--idle .cx-live__glow {
+  opacity: 0;
+}
+
+/* The thin dotted line of an agent that only looks after the machine. */
+.cx-live--mandate .cx-live__line {
+  stroke-width: 1.2;
+  stroke-dasharray: 1.5 5;
+  animation: none;
+}
+
+.cx-live--mandate .cx-live__glow {
   opacity: 0;
 }
 
@@ -2152,4 +2182,81 @@
 .cx-sheet__note code {
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+/* ------------------------------------------------------------------ agents that manage bridges */
+
+.cx-mandate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.cx-mandate + .cx-mandate {
+  margin-top: var(--space-2);
+}
+
+.cx-mandate--ended {
+  margin-top: var(--space-2);
+  background: none;
+}
+
+.cx-mandate__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cx-mandate__icon {
+  flex: none;
+  color: var(--color-accent);
+}
+
+.cx-mandate__who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.cx-mandate__access {
+  font-size: var(--font-size-sm);
+}
+
+.cx-mandate__log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-sm);
+  list-style: none;
+}
+
+.cx-mandate__log li {
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  gap: var(--space-2);
+}
+
+.cx-mandate__log time,
+.cx-mandate__why {
+  color: var(--color-text-muted);
+}
+
+.cx-mandate__log time {
+  white-space: nowrap;
+}
+
+.cx-mandate__why {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.cx-mandate__failed .cx-mandate__why {
+  color: var(--color-danger);
 }

@@ -65,7 +65,7 @@ class ScopeState(DomainModel):
 
 
 class OpenTask(DomainModel):
-    """A task the user opened a bridge for."""
+    """A task a bridge is open for."""
 
     agent: str
     name: str
@@ -73,6 +73,8 @@ class OpenTask(DomainModel):
     state: BridgeState = "Unknown"
     # Whether the gateway accepts the task now; else it does once the task runs.
     active: bool = False
+    # Access of an agent that manages the machine's bridges (``BridgeMandate``), to look after it.
+    by_mandate: bool = False
 
 
 # Memory in Slurm's units, as computeMCP takes it; "0" is no limit.
@@ -204,6 +206,8 @@ class ScopeBridge(DomainModel):
     offered: bool = False
     # The scope this comes from: this one, one above it, or null (offered nowhere above).
     origin: ScopeRef | None = None
+    # The task has it only because it manages the machine's bridges; ``offered`` is false.
+    by_mandate: bool = False
     # Tasks inside the scope that have it open.
     open: list[OpenTask] = Field(default_factory=list)
 
@@ -469,6 +473,8 @@ class TargetState(DomainModel):
     age_s: float | None = None
     # Opened by the user (the agent's ``bridge_targets``): kept open while the task runs.
     wanted: bool = False
+    # Access of an agent that manages the machine's bridges (``BridgeMandate``), to look after it.
+    by_mandate: bool = False
     # The gateway lets the agent's computeMCP client use this target (since it was opened).
     enrolled: bool = False
     # Offered after the running session started, which therefore has no MCP server for it.
@@ -512,6 +518,8 @@ class ComputeTopology(DomainModel):
     entries: list[OfferEntry] = Field(default_factory=list)
     # The jobs of every multi-job Slurm unit: the active ones and those that ended lately.
     jobs: list[SlurmJob] = Field(default_factory=list)
+    # Who manages the bridges of which machine: the current mandates and the last ended ones.
+    mandates: list[BridgeMandate] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------- Slurm (computeMCP 11)
@@ -833,12 +841,9 @@ class GatewayFileResult(DomainModel):
     file: GatewayFileText | None = None
 
 
-ComputeTopology.model_rebuild()
-
-
 # ---------------------------------------------------------------------- requests of agents
 
-BridgeRequestAction = Literal["open", "create", "delete"]
+BridgeRequestAction = Literal["open", "create", "delete", "manage"]
 # ``approved``: taken by the user's approval and being carried out; ``stale``: the world changed
 # between the request and the approval, so nothing was done.
 BridgeRequestState = Literal["pending", "approved", "done", "failed", "rejected", "stale"]
@@ -855,8 +860,8 @@ class EnvironmentSpec(DomainModel):
 
 
 class BridgeRequest(DomainModel):
-    """An agent's request to open, create or delete a bridge; carried out only after the user
-    approved exactly this (PLAN.md 7.2)."""
+    """An agent's request to open, create or delete a bridge, or to manage the bridges of a
+    machine; carried out only after the user approved exactly this (PLAN.md 7.2)."""
 
     id: str
     project: str
@@ -864,7 +869,7 @@ class BridgeRequest(DomainModel):
     requested_by: str
     for_agent: str
     action: BridgeRequestAction
-    # The unit opened, made (``<machine>.<env>``) or removed, and its machine.
+    # The unit opened, made (``<machine>.<env>``) or removed, and its machine (manage: both).
     target: str
     target_name: str = ""
     machine: str
@@ -876,6 +881,12 @@ class BridgeRequest(DomainModel):
     # A unit that runs in Slurm jobs: the private jobs a task may submit there (the machine's
     # limit when asked; another one at approval: stale). Null on the login host.
     slurm_jobs: int | None = None
+    # manage: the scope the agent serves (``BridgeMandate.scope``), and what the mandate covers
+    # when asked: units offered to the agents ``covers``. Later offers and agents count as well.
+    scope: str = ""
+    scope_name: str = ""
+    units: list[str] = Field(default_factory=list)
+    covers: list[str] = Field(default_factory=list)
     # The agent's own words, clipped.
     reason: str = ""
     state: BridgeRequestState = "pending"
@@ -889,7 +900,60 @@ class BridgeRequest(DomainModel):
     needs_factor: bool = False
 
 
+class BridgeAction(DomainModel):
+    """One thing done under a mandate."""
+
+    at: str
+    # ``decline``: a waiting request of the agent was answered with no.
+    action: Literal["open", "close", "decline"]
+    agent: str
+    agent_name: str = ""
+    unit: str
+    unit_name: str = ""
+    # The acting agent's words; the host's for the access of the agent itself.
+    reason: str = ""
+    # close: running work was ended on purpose.
+    forced: bool = False
+    # The agent's own access, opened or closed by the host.
+    own: bool = False
+    # Why opening failed.
+    error: str = ""
+
+
+class BridgeMandate(DomainModel):
+    """The user's one approval for an agent holding ``bridges.spawn`` to manage the bridges of
+    one machine: open and close what the user offers to the agents in its scope (PLAN.md 7.2)."""
+
+    id: str
+    agent: str
+    agent_name: str = ""
+    project: str
+    machine: str
+    machine_name: str = ""
+    # Where the agent was when the user approved: ``project:<id>`` or ``node:<group>``. Its
+    # scope is everything there; in another place the mandate ends.
+    scope: str
+    scope_name: str = ""
+    reason: str = ""
+    request: str
+    approved_at: str
+    state: Literal["active", "ended"] = "active"
+    ended_at: str | None = None
+    end_reason: str = ""
+    # The units its own access was tried for, each once, so a connection that dropped or was
+    # closed is not opened again by itself. True: the host opened it and closes it at the end.
+    own: dict[str, bool] = Field(default_factory=dict)
+    # Read live: the units its own access covers now, those its running session does not see
+    # before a restart, and the newest actions (newest first).
+    access: list[str] = Field(default_factory=list)
+    needs_restart: list[str] = Field(default_factory=list)
+    actions: list[BridgeAction] = Field(default_factory=list)
+
+
 class BridgeApproval(DomainModel):
     """The user's approval; ``factor`` goes once to the gateway's login and is never stored."""
 
     factor: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+ComputeTopology.model_rebuild()

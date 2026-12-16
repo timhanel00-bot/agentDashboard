@@ -74,7 +74,11 @@ def control_instructions(agent: AgentNode) -> str:
                 for name, spec in op.usage()["args"].items()
             )
             lines.append(f"- `{op.name}` {{{args}}}: {op.summary}")
-    off = [o for o, base in OPTION_OF.items() if base in held and o not in held]
+    off = [
+        o
+        for o, base in OPTION_OF.items()
+        if base in held and o not in held and o not in USER_GRANTED
+    ]
     if off:
         lines += [
             "",

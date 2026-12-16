@@ -10,6 +10,7 @@ import { BackupSection } from '../backup/BackupSection';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { ClaudeApiSettings } from '../claude-api/ClaudeApiSettings';
+import { ForgeTokens } from '../repos/ForgeTokens';
 import { CliConfigEditor } from '../settings/CliConfigEditor';
 
 function supportsTerokSignIn(provider: string): provider is 'claude' | 'codex' | 'opencode' {
@@ -188,6 +189,7 @@ export function DashboardSettings() {
         <ScopeBridges scope="dashboard" kind="dashboard" />
       </Topic>
       <Providers />
+      <ForgeTokens />
       <BackupSection />
     </Stack>
   );

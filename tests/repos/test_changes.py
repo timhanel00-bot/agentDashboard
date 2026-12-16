@@ -14,12 +14,12 @@ from agent_dashboard.repos import changes
 from agent_dashboard.repos.forges import CiError
 from agent_dashboard.repos.forges.github import GitHub
 from agent_dashboard.repos.forges.gitlab import GitLab
-from agent_dashboard.repos.models import ChangeState, Repo
+from agent_dashboard.repos.models import ChangeState, Repo, RepoPatch
 from agent_dashboard.repos.service import RepoConflict
 from agent_dashboard.store import new_id
 from agent_dashboard.testing import add_agent
 
-OPTIONS = sorted(OPTION_OF)
+OPTIONS = sorted(o for o, base in OPTION_OF.items() if base == "repos.manage")
 
 
 class FakeForge:
@@ -32,7 +32,7 @@ class FakeForge:
             sha="b" * 40, web_url="https://forge/7",
         )  # fmt: skip
 
-    def account_in_use(self):
+    def account_in_use(self, own):
         return self.account
 
     def open_changes(self, project, own):
@@ -323,10 +323,41 @@ def test_another_account_than_the_one_set_is_refused(monkeypatch):
         gh = GitHub("github.com", "bot")
         gh._http = FakeHttp({"user": {"login": login}})
         if ok:
-            assert gh.account_in_use() == "Bot"
+            assert gh.account_in_use("me/lib") == "Bot"
         else:
             with pytest.raises(CiError, match="set to act as bot"):
-                gh.account_in_use()
+                gh.account_in_use("me/lib")
+
+
+def test_a_token_that_may_not_read_its_user_acts_as_the_account_or_owner():
+    class Refusing:
+        def get(self, path, params=None):
+            raise CiError(f"GitLab HTTP 403 for {path}", 403)
+
+    for account, expected in ((None, "th"), ("bot", "bot")):
+        gl = GitLab("gitlab.example", account)
+        gl._http = Refusing()
+        assert gl.account_in_use("th/lib") == expected
+
+    class Unauthorized:
+        def get(self, path, params=None):
+            raise CiError(f"GitLab HTTP 401 for {path}", 401)
+
+    gl = GitLab("gitlab.example")
+    gl._http = Unauthorized()
+    with pytest.raises(CiError, match="401"):
+        gl.account_in_use("th/lib")
+
+
+async def test_the_change_project_takes_changes_into_the_fork(services, repo, forge):
+    repos = services.get("repos")
+    agent = agent_with(services, "repos.pr")
+    await repos.update(repo.id, RepoPatch(change_project="me/lib"))
+    await ask(services, agent, "repos.pr_open", **OPEN)
+    (req,) = services.get("repos").changes.list(repo.project_id)
+    assert (req.project, req.source_project) == ("me/lib", "me/lib")
+    await repos.update(repo.id, RepoPatch(change_project=None))
+    assert repos.get(repo.id).change_project is None and repos.get(repo.id).ci_project == "up/lib"
 
 
 async def test_repos_manage_reaches_the_forge_of_every_repo_in_the_project(
@@ -350,7 +381,7 @@ async def test_repos_manage_reaches_the_forge_of_every_repo_in_the_project(
     )  # fmt: skip
     read = []
 
-    def failed_jobs(url, out, number, branch, project, default_branch):
+    def failed_jobs(url, out, number, branch, project, default_branch, change_project):
         read.append(number)
         return {"forge": "github", "project": project, "contexts": [], "errors": []}
 

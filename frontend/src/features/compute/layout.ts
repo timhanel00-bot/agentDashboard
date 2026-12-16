@@ -132,6 +132,8 @@ export interface LineLayout {
   /** The task, or the collapsed box that stands for its tasks. */
   target: string;
   kind: LiveKind;
+  /** All of it is access of agents that manage the machine. */
+  mandate: boolean;
   count: number;
   d: string;
 }
@@ -399,6 +401,7 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
     const known = lines.get(id);
     if (known) {
       known.count += 1;
+      known.mandate &&= live.mandate;
       // The liveliest state wins for a bundle.
       if (RANK[live.kind] > RANK[known.kind]) known.kind = live.kind;
       continue;
@@ -408,6 +411,7 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
       unit: live.unit,
       target,
       kind: live.kind,
+      mandate: live.mandate,
       count: 1,
       d: tautPath({ x: from.x + 6, y: from.y }, end),
     });

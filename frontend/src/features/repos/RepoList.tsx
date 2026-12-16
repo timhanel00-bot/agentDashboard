@@ -216,20 +216,28 @@ function ProtectedEditor({ repo, save }: { repo: Repo; save: (protectedBranches:
   );
 }
 
-function CiProjectEditor({ repo, save, busy }: { repo: Repo; save: (project: string | null) => void; busy: boolean }) {
-  const [draft, setDraft] = useState(repo.ci_project ?? '');
-  useEffect(() => setDraft(repo.ci_project ?? ''), [repo.ci_project]);
+function ProjectEditor({ repo, field, label, placeholder, save, busy }: {
+  repo: Repo;
+  field: 'ci_project' | 'change_project';
+  label: string;
+  placeholder: string;
+  save: (project: string | null) => void;
+  busy: boolean;
+}) {
+  const current = repo[field] ?? '';
+  const [draft, setDraft] = useState(current);
+  useEffect(() => setDraft(current), [current]);
   return (
     <Row>
-      <span className="sh-muted">CI project:</span>
+      <span className="sh-muted">{label}:</span>
       <TextInput
-        aria-label={`CI project of ${repo.name}`}
-        placeholder="owner/name of the upstream whose CI counts (GitLab or GitHub; empty: the URL's project)"
+        aria-label={`${label} of ${repo.name}`}
+        placeholder={placeholder}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && save(draft.trim() || null)}
       />
-      <Button size="sm" variant="ghost" disabled={busy || draft.trim() === (repo.ci_project ?? '')} onClick={() => save(draft.trim() || null)}>
+      <Button size="sm" variant="ghost" disabled={busy || draft.trim() === current} onClick={() => save(draft.trim() || null)}>
         Save
       </Button>
     </Row>
@@ -386,7 +394,12 @@ function RepoRow({ repo }: { repo: Repo }) {
       <div className="sh-muted">Last fetch: {when(repo.last_fetch_at)}</div>
       <ProtectedEditor repo={repo} save={(p) => void run(() => reposApi.update(repo.id, { protected: p }))} />
       <LocalPathEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { local_path: p }))} />
-      <CiProjectEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { ci_project: p }))} />
+      <ProjectEditor repo={repo} busy={busy} field="ci_project" label="CI project"
+        placeholder="owner/name whose CI runs count, e.g. a fork's upstream (empty: the URL's project)"
+        save={(p) => void run(() => reposApi.update(repo.id, { ci_project: p }))} />
+      <ProjectEditor repo={repo} busy={busy} field="change_project" label="Merge requests in"
+        placeholder="owner/name where merge or pull requests are opened (empty: the CI project)"
+        save={(p) => void run(() => reposApi.update(repo.id, { change_project: p }))} />
       <AccountEditor repo={repo} busy={busy} save={(a) => void run(() => reposApi.update(repo.id, { forge_account: a }))} />
       <RepoShares repo={repo} />
       <ErrorText error={error} />

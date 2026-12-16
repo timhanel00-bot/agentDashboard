@@ -15,6 +15,7 @@ import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GpuNote } from '../bridge/GpuNote';
 import { GatewaySheet } from './GatewaySheet';
 import { JobSheet, UnitJobs } from './Jobs';
+import { Mandates } from './Mandates';
 import { SlurmEditor } from './SlurmEditor';
 import { ApptainerNote, EditConfig } from './Warning';
 import { UpdateAction } from './Banner';
@@ -519,6 +520,7 @@ function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | 
         select(null);
       });
   }
+  const managers = <Mandates mandates={m.topology.mandates.filter((x) => x.machine === id)} on="machine" m={m} />;
   return (
     <>
       <SheetHead
@@ -527,7 +529,10 @@ function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | 
         sub={ghost ? 'not set up in the gateway any more' : `Machine settings · ${count + 1} container${count ? 's' : ''} behind one login`}
       />
       {ghost ? (
-        <BlockPanel block={block!} gateway={m.topology.gateway} group={group} shaken={false} />
+        <>
+          <BlockPanel block={block!} gateway={m.topology.gateway} group={group} shaken={false} />
+          {managers}
+        </>
       ) : (
         <>
           {machine?.error && <pre className="ad-bridge__hint">{machine.error}</pre>}
@@ -554,6 +559,7 @@ function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | 
               <Connect unit={machine} needsFactor />
             </Section>
           )}
+          {managers}
           {machine && machine.configured && (
             <Section title="Where containers run">
               <SlurmEditor machine={id} name={name} setup={setup} unit={machine} />
@@ -634,6 +640,7 @@ function TaskSheet({ id, m }: { id: string; m: Model }) {
       <Section title="Bridges of this task">
         <BridgeFoldout node={node} inSettings />
       </Section>
+      <Mandates mandates={m.topology.mandates.filter((x) => x.agent === id)} on="task" m={m} />
     </>
   );
 }

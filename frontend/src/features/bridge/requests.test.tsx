@@ -17,6 +17,10 @@ const request = (id: string, more: Partial<BridgeRequest>): BridgeRequest => ({
   environment: null,
   closes: [],
   slurm_jobs: null,
+  scope: '',
+  scope_name: '',
+  units: [],
+  covers: [],
   reason: 'The benchmark needs the GPU for an hour.',
   state: 'pending',
   created_at: '2026-12-11T10:00:00Z',
@@ -64,6 +68,27 @@ describe('bridge requests on attention items', () => {
     expect(screen.queryByLabelText(/Second factor for/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Approve: Open HAL' }));
     await waitFor(() => expect(calls[0]).toEqual({ path: 'POST /api/bridge/requests/b/approve', body: '{}' }));
+  });
+
+  it('says what an approval for a whole machine allows, and what still asks', () => {
+    useDashboard.setState({
+      nodes: {
+        op: { id: 'op', kind: 'agent', name: 'Planner', capabilities: ['bridges.spawn', 'bridges.manage', 'bridges.inspect'] } as never,
+        w1: { id: 'w1', kind: 'agent', name: 'Worker' } as never,
+      },
+    });
+    const manage = { action: 'manage', target: 'hal', for_agent: 'op', scope: 'project:p1', scope_name: 'the project Solver', slurm_jobs: 2 } as const;
+    useBridgeRequests.setState({ loaded: true, requests: [request('m', { ...manage, units: ['HAL'], covers: ['w1'] })] });
+    const { container } = render(<BridgeRequestActions itemId="item-m" />);
+    const text = container.textContent ?? '';
+    expect(text).toMatch(/Manage the bridges of HAL for the project Solver, approved once/);
+    expect(text).toMatch(/without asking you again/);
+    expect(text).toMatch(/now or later \(today HAL for Worker\)/);
+    expect(text).toMatch(/use them itself/);
+    expect(text).toMatch(/up to 2 private jobs/);
+    expect(text).toMatch(/new or removed environments ask you every time/);
+    expect(text).toMatch(/Revoke it at any time/);
+    expect(screen.getByRole('button', { name: 'Approve: Let it manage HAL' })).toBeTruthy();
   });
 
   it('says what opening a unit in Slurm jobs allows', () => {

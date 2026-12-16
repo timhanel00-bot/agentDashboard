@@ -227,6 +227,13 @@ function TimerAndRank({ draft, onChange }: { draft: PresetDraft; onChange: (patc
           {(id) => <TextArea id={id} rows={3} value={draft.wake_prompt} onChange={(e) => onChange({ wake_prompt: e.target.value })} />}
         </Field>
       )}
+      {draft.wake_interval_s > 0 && draft.agent.capabilities?.includes('bridges.spawn') && (
+        <Checkbox
+          label="Skip the wake while no bridge is open or asked for in its scope"
+          checked={draft.wake_for_bridges}
+          onChange={(wake_for_bridges) => onChange({ wake_for_bridges })}
+        />
+      )}
       <Field label="Rank" hint="Its place in the chain of command.">
         {(id) => (
           <Select id={id} value={draft.rank ?? ''} onChange={(e) => onChange({ rank: (e.target.value || null) as PresetDraft['rank'] })} options={RANKS} />

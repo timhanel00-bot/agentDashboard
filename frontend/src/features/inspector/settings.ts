@@ -13,6 +13,10 @@ export interface Capability {
   requires?: string;
   /** Off by default and switched on by the user only; no agent hands it out (USER_GRANTED). */
   userGranted?: boolean;
+  /** What it does while none of its options is on, said below it as the other choice. */
+  without?: string;
+  /** An option that has no effect while this other option is off. */
+  onlyWith?: string;
 }
 
 /** In the order shown: groups as drop-downs (PLAN.md 6.1), what has no group below them. */
@@ -64,8 +68,24 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
     capabilities: [
       {
         id: 'bridges.spawn',
-        label: 'Ask you to open, add and remove compute bridges for agents in its scope. Each request waits for your approval',
+        label: 'Open, add and remove compute bridges for agents in its scope',
         userGranted: true,
+        without: 'No tick below: asks you for every request',
+      },
+      {
+        id: 'bridges.manage',
+        label:
+          'Open and close offered bridges without asking each time, after one approval per machine. New and removed environments still ask every time',
+        optionOf: 'bridges.spawn',
+        userGranted: true,
+      },
+      {
+        id: 'bridges.inspect',
+        label:
+          'Own access to every environment offered in its scope, on machines it has approval for. Works only together with bridges.manage',
+        optionOf: 'bridges.spawn',
+        userGranted: true,
+        onlyWith: 'bridges.manage',
       },
     ],
   },
@@ -97,6 +117,8 @@ export interface AgentDraft {
   unrestricted: boolean;
   wake_interval_s: number;
   wake_prompt: string;
+  /** Skip the wakes while no bridge is open or asked for; only with `bridges.spawn`. */
+  wake_for_bridges: boolean;
   autocompact_enabled: boolean;
   /** Percent, 1..100 (stored as a fraction). */
   autocompact_percent: number;
@@ -146,6 +168,7 @@ export function draftOf(node: AgentNode): AgentDraft {
     unrestricted: node.unrestricted,
     wake_interval_s: node.options.wake_interval_s,
     wake_prompt: node.options.wake_prompt,
+    wake_for_bridges: node.options.wake_for_bridges,
     autocompact_enabled: node.options.autocompact.enabled,
     autocompact_percent: Math.round(node.options.autocompact.threshold * 100),
     coordinator: node.options.coordinator ?? false,
@@ -172,6 +195,7 @@ export function draftFromPreset(preset: Schemas['Preset']): Partial<AgentCreate>
     options: {
       wake_interval_s: preset.wake_interval_s,
       wake_prompt: preset.wake_prompt,
+      wake_for_bridges: preset.wake_for_bridges,
       autocompact: { enabled: false, threshold: 0.8 },
       coordinator: preset.coordinator,
       manager: preset.manager,
@@ -196,6 +220,7 @@ export function fillFromPreset(draft: AgentDraft, preset: Schemas['Preset']): Ag
     role_instructions: preset.instructions.trim(),
     wake_interval_s: preset.wake_interval_s,
     wake_prompt: preset.wake_prompt,
+    wake_for_bridges: preset.wake_for_bridges,
     coordinator: preset.coordinator,
     manager: preset.manager,
     rank: preset.rank ?? null,
@@ -222,6 +247,7 @@ export function patchOf(node: AgentNode, draft: AgentDraft): NodePatch {
   const options = {
     wake_interval_s: Math.max(0, Math.round(Number(draft.wake_interval_s) || 0)),
     wake_prompt: draft.wake_prompt,
+    wake_for_bridges: draft.wake_for_bridges,
     autocompact: {
       enabled: draft.autocompact_enabled,
       threshold: Math.min(1, Math.max(0.01, (Number(draft.autocompact_percent) || 80) / 100)),
@@ -235,6 +261,7 @@ export function patchOf(node: AgentNode, draft: AgentDraft): NodePatch {
   const current = {
     wake_interval_s: node.options.wake_interval_s,
     wake_prompt: node.options.wake_prompt,
+    wake_for_bridges: node.options.wake_for_bridges,
     autocompact: { enabled: node.options.autocompact.enabled, threshold: node.options.autocompact.threshold },
     coordinator: node.options.coordinator ?? false,
     manager: node.options.manager ?? false,

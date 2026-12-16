@@ -1,8 +1,10 @@
 """GitLab: merge requests, pipelines (with child and downstream pipelines) and job traces.
 
-Token: ``AGENT_DASHBOARD_GITLAB_TOKEN``, ``GITLAB_TOKEN`` or ``GITLAB_PRIVATE_TOKEN``, else the
-file ``~/.config/gitlabJobs/token`` (permissions 600). It needs Pipeline Read and Job Read (or
-``read_api``) on the project and its downstream projects; merge requests need ``api``.
+Token: the one the user entered in the dashboard for the host, else
+``AGENT_DASHBOARD_GITLAB_TOKEN``, ``GITLAB_TOKEN`` or ``GITLAB_PRIVATE_TOKEN`` of the dashboard's
+environment. It needs Pipeline
+Read and Job Read (or ``read_api``) on the project and its downstream projects; merge requests
+need ``api``, or with a fine-grained token Merge request write on the project they are opened in.
 """
 
 from __future__ import annotations
@@ -22,7 +24,6 @@ from agent_dashboard.repos.forges.base import (
 from agent_dashboard.repos.models import ChangeState
 
 TOKEN_ENV = ("AGENT_DASHBOARD_GITLAB_TOKEN", "GITLAB_TOKEN", "GITLAB_PRIVATE_TOKEN")
-TOKEN_FILE = Path.home() / ".config" / "gitlabJobs" / "token"
 
 
 def _q(project: str | int) -> str:
@@ -37,19 +38,13 @@ class GitLab(Forge):
         super().__init__(host, account)
         self._http: Http | None = None
 
-    def token(self) -> str:
+    def fallback_token(self) -> tuple[str, str]:
         for name in TOKEN_ENV:
             if os.environ.get(name):
-                return os.environ[name].strip()
-        if TOKEN_FILE.is_file():
-            if TOKEN_FILE.stat().st_mode & 0o077:
-                raise CiError(f"{TOKEN_FILE} must have permissions 600")
-            token = TOKEN_FILE.read_text("utf-8").strip()
-            if token:
-                return token
+                return os.environ[name].strip(), f"environment ({name})"
         raise CiError(
-            "no GitLab token on the host; the user sets GITLAB_TOKEN for the dashboard or writes "
-            f"one to {TOKEN_FILE} (permissions 600)"
+            f"no GitLab token for {self.host}; the user enters one in the dashboard's settings "
+            "(Forge tokens)"
         )
 
     @property

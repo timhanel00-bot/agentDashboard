@@ -27,12 +27,48 @@ MIGRATIONS = [
         for_agent TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE bridge_mandates (
+        id TEXT PRIMARY KEY,
+        agent TEXT NOT NULL,
+        machine TEXT NOT NULL,
+        state TEXT NOT NULL,
+        approved_at TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX bridge_mandates_active ON bridge_mandates(agent, machine)
+        WHERE state = 'active';
+    CREATE TABLE bridge_actions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        mandate TEXT NOT NULL,
+        data TEXT NOT NULL
+    );
+    CREATE INDEX bridge_actions_mandate ON bridge_actions(mandate, id);
+    CREATE TABLE bridge_asks (
+        agent TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        state TEXT NOT NULL,
+        at TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        duration TEXT NOT NULL,
+        PRIMARY KEY (agent, unit)
+    );
+    CREATE TABLE bridge_use (
+        agent TEXT NOT NULL,
+        unit TEXT NOT NULL,
+        opened_at TEXT,
+        last_call TEXT,
+        PRIMARY KEY (agent, unit)
+    );
+    """,
 ]
 
 # Requests of agents and the units they made are left out of backups on purpose: they are about
 # the gateway on this host at one moment, which no backup holds. A restored pending request would
 # ask the user about a world that is gone, and without ``bridge_made`` agents simply cannot
-# remove those environments (the user still can), which is the safe direction.
+# remove those environments (the user still can), which is the safe direction. Mandates, what was
+# done under them, agents' requests to their holders and the use of open bridges are left out for
+# the same reason: a restored agent has no mandate until the user approves one here.
 BACKUP = {
     "bridge_offers": (
         "graph",
@@ -41,5 +77,9 @@ BACKUP = {
     ),
     "bridge_requests": None,
     "bridge_made": None,
+    "bridge_mandates": None,
+    "bridge_actions": None,
+    "bridge_asks": None,
+    "bridge_use": None,
 }
 BACKUP_GENERAL = {"bridge_names": "1", "bridge_offers": "scope = 'dashboard'"}

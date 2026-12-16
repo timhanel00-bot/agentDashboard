@@ -270,13 +270,16 @@ class RepoService:
                     fields["local_path"] = str(check_local(patch.local_path.strip()))
                 except ValueError as exc:
                     raise GraphError(str(exc)) from None
-        if "ci_project" in given:
-            fields["ci_project"] = None
-            if patch.ci_project and patch.ci_project.strip():
+        for key in ("ci_project", "change_project"):
+            if key not in given:
+                continue
+            fields[key] = None
+            value = getattr(patch, key)
+            if value and value.strip():
                 from agent_dashboard.repos.ci import CiError, check_project  # noqa: PLC0415
 
                 try:
-                    fields["ci_project"] = check_project(patch.ci_project)
+                    fields[key] = check_project(value)
                 except CiError as exc:
                     raise GraphError(str(exc)) from None
         if "forge_account" in given:

@@ -32,6 +32,7 @@ export function OpenTasks({ bridge, tasks }: { bridge: string; tasks: Bridge['op
       {items.map((t) => (
         <div key={t.agent} className="ad-bridge__target">
           <span>{t.name}</span>
+          {t.by_mandate && <Badge title="It manages this machine's bridges: access to look after it">looks after it</Badge>}
           <span className="ad-bridge__note">{t.project}</span>
           {badge && <Badge tone={toneOf(t.state)}>{t.state}</Badge>}
           <Button size="sm" variant="ghost" disabled={busy} aria-label={`Close for ${t.name}`} onClick={() => void close(t.agent)}>

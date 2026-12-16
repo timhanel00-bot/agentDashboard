@@ -60,6 +60,7 @@ class PresetFile(BaseModel):
     bundles: list[str] = Field(default_factory=list)
     wake_interval_s: int = Field(0, ge=0)
     wake_prompt: str = ""
+    wake_for_bridges: bool = False
     # Roles of PLAN.md 11.6. ``super_mode`` in older user presets means ``coordinator``.
     coordinator: bool = False
     manager: bool = False
@@ -105,6 +106,7 @@ class Preset(DomainModel):
     default_cli: bool = False
     wake_interval_s: int
     wake_prompt: str
+    wake_for_bridges: bool = False
     coordinator: bool
     manager: bool
     rank: RankName | None = None

@@ -12,6 +12,7 @@ import {
   COORDINATOR_CAPABILITIES,
   MANAGER_CAPABILITIES,
   dependentsOf,
+  optionsOf,
   type Capability,
   type Role,
 } from './settings';
@@ -63,7 +64,7 @@ export function CapabilityPicker({
   const isGranted = (id: string) => granted.includes(id);
   const isUnused = (id: string) => role === 'coordinator' && CHANGE_CAPABILITIES.includes(id);
   const isOn = (id: string) => isGranted(id) || (!isUnused(id) && value.includes(id));
-  const box = ({ id, label, optionOf, requires }: Capability) => (
+  const box = ({ id, label, optionOf, requires, without, onlyWith }: Capability) => (
     <div key={id} className={(optionOf || requires) && 'ad-settings__option'}>
       <Checkbox
         label={
@@ -73,6 +74,7 @@ export function CapabilityPicker({
               {label}
               {isGranted(id) && ` · from the ${role} role`}
               {isUnused(id) && ' · never used by a coordinator'}
+              {onlyWith && isOn(id) && !isOn(onlyWith) && ` · no effect now: ${onlyWith} is off`}
             </span>
           </span>
         }
@@ -80,6 +82,11 @@ export function CapabilityPicker({
         disabled={isGranted(id) || isUnused(id)}
         onChange={(on) => onChange(toggleCapability(value, id, on))}
       />
+      {without && (
+        <div className="ad-settings__option ad-settings__note ad-muted">
+          {isOn(id) && !optionsOf(id).some((o) => isOn(o.id)) ? <strong>{without}</strong> : without}
+        </div>
+      )}
     </div>
   );
   const grouped = CAPABILITY_GROUPS.flatMap((g) => g.capabilities);

@@ -1,4 +1,5 @@
 /** A small topology for the tests: HAL with two environments, Rosi; a project with a group. */
+import type { Schemas } from '../../api/types';
 import type { Topology, Unit } from './derive';
 
 const ref = (scope: string, kind: string, name: string) => ({ scope, kind, name, project: kind === 'project' ? '' : 'P' });
@@ -31,6 +32,30 @@ export function unit(over: Partial<Unit> & { id: string }): Unit {
   } as Unit;
 }
 
+export function mandate(over: Partial<Schemas['BridgeMandate']> = {}): Schemas['BridgeMandate'] {
+  return {
+    id: 'm1',
+    agent: 't3',
+    agent_name: 'three',
+    project: 'p',
+    machine: 'hal',
+    machine_name: 'HAL',
+    scope: 'project:p',
+    scope_name: 'the project P',
+    reason: '',
+    request: 'r1',
+    approved_at: '2026-12-11T09:00:00Z',
+    state: 'active',
+    ended_at: null,
+    end_reason: '',
+    own: {},
+    access: [],
+    needs_restart: [],
+    actions: [],
+    ...over,
+  };
+}
+
 export function topology(): Topology {
   return {
     gateway: {
@@ -40,7 +65,7 @@ export function topology(): Topology {
     units: [
       unit({ id: 'hal', name: 'HAL', can_have_environments: true, route: 'connected' }),
       unit({ id: 'hal.rocm', name: 'ROCm', parent: 'hal', env: 'rocm', editable: true, route: 'connected',
-        open: [{ agent: 't1', name: 'one', project: 'P', state: 'Open', active: true }] }),
+        open: [{ agent: 't1', name: 'one', project: 'P', state: 'Open', active: true, by_mandate: false }] }),
       unit({ id: 'hal.cuda', name: 'CUDA', parent: 'hal', env: 'cuda', editable: true }),
       unit({ id: 'rosi', name: 'Rosi', host: 'rosi', second_factor: true }),
     ],
@@ -53,6 +78,7 @@ export function topology(): Topology {
       line(ref('node:t3', 'task', 'three'), 2, 'project:p', 'idle'),
     ],
     jobs: [],
+    mandates: [],
     entries: [
       { unit: 'hal', scope: 'dashboard', offered: true },
       { unit: 'hal', scope: 'node:g', offered: false },
