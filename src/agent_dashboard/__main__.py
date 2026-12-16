@@ -22,26 +22,31 @@ def setup() -> int:
     from agent_dashboard.runtime.terok import install  # noqa: PLC0415
     from agent_dashboard.runtime.terok.cli import (  # noqa: PLC0415
         find_terok_python,
-        launcher_python,
         setup_status,
         terok_command,
         version_warning,
     )
 
-    chosen = os.environ.get("TEROK_PATH") or os.environ.get("TEROK_PYTHON")
-    reused = find_terok_python() if chosen else launcher_python()
-    if chosen and reused is None:
+    python = find_terok_python()
+    named = os.environ.get("TEROK_PATH") or os.environ.get("TEROK_PYTHON")
+    if python is None and (named or install.saved_command()):
+        # TEROK_PATH or TEROK_PYTHON names no terok, or the saved one is gone.
         print(f"agentDashboard: terok cannot be used: {terok_problem()}.")
         return 2
-    if reused is not None:
-        command = terok_command(reused)
+    if python is not None and python != install.managed_python():
+        command = terok_command(python)
         print(f"reusing your terok: {command}")
-        warning = version_warning(reused)
+        warning = version_warning(python)
         if warning:
             print(f"note: {warning}")
+        if os.path.isfile(command):
+            install.save_command(os.path.abspath(command))
+            print("saved it: later starts use this terok without TEROK_PATH")
     else:
         command = str(install.install())
-    status = setup_status(reused or install.managed_python())
+        install.save_command(None)
+        python = install.managed_python()
+    status = setup_status(python)
     if status == "ready":
         print("terok's setup is current; `terok setup` is not needed")
         print("terok is ready; start the dashboard with: agentDashboard")
