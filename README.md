@@ -40,6 +40,39 @@ use its own venv: `make setup VENV=$PWD/.venv` and `AGENT_DASHBOARD_VENV=$PWD/.v
 the fake runtime only. Development: `make check` (linters and tests), `make e2e` (browser
 walk-through, see `docs/DEVELOPING.md`).
 
+### With conda or micromamba
+
+The env needs Python 3.12+, Node.js (with npm), `make` and `git`, all from conda-forge; terok
+can be installed in the same env (podman comes from the system):
+
+```
+micromamba create -n dashboard -c conda-forge "python>=3.12" nodejs make git
+micromamba activate dashboard
+```
+
+Into an env that already exists (for example the one terok is in), add what is missing:
+
+```
+micromamba install -n <env> -c conda-forge nodejs make git
+```
+
+The dashboard never imports terok: it runs terok as a separate process with the Python of the
+`terok` command on `PATH`, so start the dashboard from the activated env (or point at terok with
+`TEROK_PYTHON=$CONDA_PREFIX/bin/python`). Then choose where the dashboard's own packages go:
+
+- **Own venv (default, recommended).** Built from the env's Python; the dashboard's packages
+  cannot clash with terok's.
+  ```
+  make setup && make build
+  bin/agentDashboard
+  ```
+- **Directly in the env.** No extra venv; the dashboard's and terok's packages share the env, so
+  a version conflict between them is possible.
+  ```
+  make setup VENV=$CONDA_PREFIX && make build
+  AGENT_DASHBOARD_VENV=$CONDA_PREFIX bin/agentDashboard
+  ```
+
 ## First use
 
 Open the page: you are in a project called `empty_project` with its orchestrator in the
