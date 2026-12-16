@@ -19,7 +19,8 @@ Status: alpha, built for one user on one Linux machine. See [SECURITY.md](SECURI
 ## Requirements
 
 - Linux with podman (for terok's containers), Python 3.12+, Node.js and npm (to build the
-  frontend), `make` and `git` for a checkout; PyPI and npm must be reachable while installing
+  frontend); PyPI and npm must be reachable while installing
+- From a checkout also `make` and `git` (see [From a checkout](#from-a-checkout-development))
 - An account for the agent CLI you use (Claude Code, Codex, OpenCode or a Claude API key)
 - Optional: a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway for the
   compute bridge
@@ -80,6 +81,14 @@ Without terok (scripted replies, to try things out): `agentDashboard --fake`. Ot
 dashboard does not start when it finds no usable terok, and says why.
 
 ## From a checkout (development)
+
+A checkout is set up with `make`, which therefore has to be there first, with `git`, Python
+3.12+ and Node.js:
+
+```
+sudo apt-get install make git python3-venv nodejs npm               # Debian/Ubuntu
+micromamba install -n <env> -c conda-forge make git nodejs "python>=3.12"   # conda/micromamba
+```
 
 ```
 git clone https://github.com/timhanel00-bot/agentDashboard.git && cd agentDashboard
