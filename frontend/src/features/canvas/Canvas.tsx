@@ -29,7 +29,7 @@ import { views } from '../../app/registry';
 import { useDashboard } from '../../app/store';
 import { ConfirmHost, ErrorText } from '../../ui';
 import { countsByAgent, useAttention } from '../attention/store';
-import { BLANK_MIME, PRESET_MIME, presetLooks, usePresets } from '../palette/presets';
+import { BLANK_MIME, PRESET_MIME, presetLooks, useAgentPresets } from '../palette/presets';
 import { overPresetPalette, usePresetFromNode } from '../presets/fromNode';
 import {
   applyConnection,
@@ -212,7 +212,7 @@ function FlowCanvas() {
   const picked = useCanvas((s) => s.picked);
   const setPicked = useCanvas((s) => s.setPicked);
   const pickedSet = useMemo(() => new Set(picked), [picked]);
-  const presets = usePresets((s) => s.presets);
+  const presets = useAgentPresets();
   const attentionItems = useAttention((s) => s.items);
   const [error, setError] = useState<unknown>(null);
   // Card sizes React Flow measured (fold-outs, long errors): frames grow around them.

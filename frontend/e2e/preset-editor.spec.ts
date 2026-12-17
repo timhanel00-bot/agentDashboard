@@ -119,3 +119,51 @@ test('presets are sorted by dragging, and a built-in one is changed and reset', 
   await expect(entry('Strict reviewer')).toHaveCount(0);
   await expect(entry('Reviewer')).toBeVisible();
 });
+
+test('a project preset survives reload and stays out of General and other projects', async ({ page, request }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const { name: first } = (await (await request.get('/api/projects')).json())[0];
+  const second = await request.post('/api/projects', { data: { name: 'Other canvas' } });
+  expect(second.ok()).toBe(true);
+  await page.goto('/');
+  const palette = page.getByLabel('palette', { exact: true });
+  const project = palette.getByRole('tab', { name: 'Project' });
+  const general = palette.getByRole('tab', { name: 'General' });
+  const entry = palette.getByText('Local analyst', { exact: true });
+  await expect(general).toHaveAttribute('aria-selected', 'true');
+  await expect(palette.getByText('Worker', { exact: true })).toBeVisible();
+  if (shot('general-presets')) await palette.screenshot({ path: shot('general-presets') });
+  await project.click();
+  await expect(palette.getByText(/No project presets yet/)).toBeVisible();
+  await expect(palette.getByText('Blank agent')).toHaveCount(0);
+  if (shot('project-empty')) await palette.screenshot({ path: shot('project-empty') });
+  await palette.getByRole('button', { name: 'Add preset…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name', { exact: true }).fill('Local analyst');
+  await dialog.getByRole('button', { name: 'Add preset', exact: true }).click();
+  await expect(entry).toBeVisible();
+  await general.click();
+  await expect(entry).toHaveCount(0);
+  await page.reload();
+  await project.click();
+  await entry.click();
+  await expect(page.locator('.ad-node--agent').getByText('Local analyst', { exact: true })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Other canvas', exact: true }).click();
+  await project.click();
+  await expect(palette.getByText(/No project presets yet/)).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await page.getByRole('tab', { name: first, exact: true }).click();
+  await project.click();
+  await expect(entry).toBeVisible();
+  if (shot('project-presets')) await palette.screenshot({ path: shot('project-presets') });
+
+  await palette.getByRole('button', { name: 'Edit preset Local analyst' }).click();
+  await dialog.getByLabel('Name', { exact: true }).fill('Local editor');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await palette.getByRole('button', { name: 'Edit preset Local editor' }).click();
+  await dialog.getByRole('button', { name: 'Delete preset' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(palette.getByText(/No project presets yet/)).toBeVisible();
+  await expect(page.locator('.ad-node--agent').getByText('Local analyst', { exact: true })).toBeVisible();
+});

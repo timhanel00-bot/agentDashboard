@@ -269,6 +269,11 @@ class BackupService:
                 message = row["message"]
                 writer.tree(f"{root}/attachments/{message}.tar", state / "attachments" / message)
         if sections.graph:
+            # An empty library must also replace later presets on restore. Older backups
+            # have no presets.tar and leave the current library untouched.
+            presets = self.config.project_dir(project.id) / "presets"
+            presets.mkdir(parents=True, exist_ok=True)
+            writer.tree(f"{root}/presets.tar", presets)
             for row in read_rows(db, "shares", self.tables.project["shares"][1], params):
                 writer.tree(f"{root}/shares/{row['id']}.tar", state / "shares" / row["id"])
             for row in read_rows(db, "embeds", self.tables.project["embeds"][1], params):
@@ -437,6 +442,13 @@ class BackupService:
         if sections.messages:
             places.append(("attachments", state / "attachments"))
         if sections.graph:
+            if f"{root}/presets.tar" in backup.names:
+                await asyncio.to_thread(
+                    backup.unpack,
+                    f"{root}/presets.tar",
+                    self.config.project_dir(entry.id) / "presets",
+                )
+                self.services.bus.publish("preset.restored", {"project": entry.id})
             places += [("shares", state / "shares"), ("uploads", self.config.uploads_dir)]
         for kind, target in places:
             await asyncio.to_thread(_unpack_all, backup, f"{root}/{kind}", target)

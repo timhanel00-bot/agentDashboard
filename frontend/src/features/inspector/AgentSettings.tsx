@@ -7,7 +7,7 @@ import { useDashboard } from '../../app/store';
 import { Button, Checkbox, ErrorText, Field, Select, TextArea, TextInput, Topic } from '../../ui';
 import { BridgeFoldout } from '../bridge/BridgeFoldout';
 import { ScopeBridges } from '../bridge/ScopeBridges';
-import { usePresets } from '../palette/presets';
+import { useAgentPresets, usePresets } from '../palette/presets';
 import { ModelPicker, modelLabel, thinkingLabel } from '../models/ModelPicker';
 import { useInherited } from '../../app/CreateAgentDialog';
 import { applyModel, CLAUDE_API, useModelCatalogue } from '../models/catalogue';
@@ -38,7 +38,8 @@ function AgentForm({ node }: { node: AgentNode }) {
   const runtimes = useDashboard((s) => s.runtimes);
   const nodes = useDashboard((s) => s.nodes);
   const scope = useMemo(() => scopeOf(node.id, nodes), [node.id, nodes]);
-  const { presets, loaded: presetsLoaded, load: loadPresets } = usePresets();
+  const presets = useAgentPresets();
+  const { loaded: presetsLoaded, load: loadPresets } = usePresets();
   useEffect(() => {
     if (!presetsLoaded) void loadPresets();
   }, [presetsLoaded, loadPresets]);
@@ -134,7 +135,10 @@ function AgentForm({ node }: { node: AgentNode }) {
                   const preset = presets.find((p) => p.id === e.target.value);
                   if (preset) update(fillFromPreset(draft, preset));
                 }}
-                options={[{ value: '', label: 'Choose a preset…' }, ...presets.map((p) => ({ value: p.id, label: p.name }))]}
+                options={[
+                  { value: '', label: 'Choose a preset…' },
+                  ...presets.map((p) => ({ value: p.id, label: p.id.includes(':') ? `${p.name} (Project)` : p.name })),
+                ]}
               />
             )}
           </Field>

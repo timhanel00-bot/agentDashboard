@@ -3,6 +3,7 @@
  * package missing or broken) the store reports `available: false` and the palette offers only
  * the blank agent.
  */
+import { useMemo } from 'react';
 import { create } from 'zustand';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode, Schemas } from '../../api/types';
@@ -20,6 +21,7 @@ export const BLANK_MIME = 'application/x-agentdashboard-blank';
 export const BLANK = ':blank';
 
 interface PresetState {
+  project: string | null;
   presets: Preset[];
   /** The palette from top to bottom: preset ids and `BLANK`. */
   order: string[];
@@ -40,37 +42,67 @@ export function moved(order: string[], id: string, before: string | null): strin
   return at < 0 ? [...rest, id] : [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
-export const usePresets = create<PresetState>()((set, get) => ({
-  presets: [],
-  order: [BLANK],
-  available: false,
-  loaded: false,
-  async load() {
-    try {
-      const [found, saved] = await Promise.all([
-        unwrap(api.GET('/api/presets')),
-        unwrap(api.GET('/api/preset-order')).catch(() => null), // the palette works without it
-      ]);
-      const presets = Array.isArray(found) ? found : [];
-      const ids = new Set([BLANK, ...presets.map((p) => p.id)]);
-      const order = (saved?.order ?? []).filter((id) => ids.has(id));
-      set({ presets, order: order.length === ids.size ? order : defaultOrder(presets), available: true, loaded: true });
-    } catch {
-      set({ presets: [], order: [BLANK], available: false, loaded: true });
-    }
-  },
-  async move(id, before) {
-    const order = moved(get().order, id, before);
-    if (order.join() === get().order.join()) return;
-    set({ order });
-    try {
-      await unwrap(api.PUT('/api/preset-order', { body: { order } }));
-    } catch (err) {
-      await get().load();
-      throw err;
-    }
-  },
-}));
+function presetStore(projectOnly: boolean) {
+  let request = 0;
+  const empty = projectOnly ? [] : [BLANK];
+  return create<PresetState>()((set, get) => ({
+    project: null,
+    presets: [],
+    order: empty,
+    available: false,
+    loaded: false,
+    async load() {
+      const current = ++request;
+      const project = projectOnly ? useDashboard.getState().projectId : null;
+      if (projectOnly && !project) return;
+      if (project !== get().project) set({ project, presets: [], order: empty, available: false, loaded: false });
+      try {
+        const [found, saved] = await Promise.all([
+          unwrap(api.GET('/api/presets', { params: { query: { project } } })),
+          // Project presets already come sorted. Only General has a movable blank agent.
+          project ? null : unwrap(api.GET('/api/preset-order')).catch(() => null),
+        ]);
+        if (current !== request) return;
+        const presets = Array.isArray(found) ? found : [];
+        const ids = presets.map((p) => p.id);
+        const order = saved?.order?.filter((id) => id === BLANK || ids.includes(id)) ?? [];
+        const general = order.length === ids.length + 1 ? order : defaultOrder(presets);
+        set({ presets, order: project ? ids : general, available: true, loaded: true });
+      } catch {
+        if (current === request) set({ presets: [], order: empty, available: false, loaded: true });
+      }
+    },
+    async move(id, before) {
+      const { project, order: previous } = get();
+      const order = moved(previous, id, before);
+      if (order.join() === previous.join()) return;
+      set({ order });
+      try {
+        await unwrap(api.PUT('/api/preset-order', { params: { query: { project } }, body: { order } }));
+      } catch (err) {
+        await get().load();
+        throw err;
+      }
+    },
+  }));
+}
+
+export const usePresets = presetStore(false);
+export const useProjectPresets = presetStore(true);
+
+/** Cards and settings see both libraries regardless of the visible palette tab. */
+export function useAgentPresets() {
+  const project = useDashboard((s) => s.projectId);
+  const general = usePresets((s) => s.presets);
+  const local = useProjectPresets((s) => s.project === project ? s.presets : null);
+  return useMemo(() => local?.length ? [...general, ...local] : general, [general, local]);
+}
+
+export function findPreset(id: string | null | undefined) {
+  const local = useProjectPresets.getState();
+  return usePresets.getState().presets.find((p) => p.id === id)
+    ?? (local.project === useDashboard.getState().projectId ? local.presets.find((p) => p.id === id) : undefined);
+}
 
 /** Create an agent from a preset in the project shown (unless the body names one). */
 export function instantiatePreset(id: string, body: InstantiateRequest): Promise<GraphNode> {

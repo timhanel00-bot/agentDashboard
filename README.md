@@ -124,6 +124,10 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   card to see its settings, skills, files and messages in the inspector on the right; Start
   and Stop are there and on the card. "Start in plan mode" (in the inspector or a preset) makes
   Claude Code, Codex or OpenCode plan first and change nothing until you approve the plan.
+- **Agent presets.** Under **Agents**, **General** holds the built-in presets and your
+  shared presets. Edit a built-in preset with the pencil and reset it whenever you like.
+  **Project** starts empty for each project. Choose a tab, then click **Add preset** or
+  drag an agent into the list to save it there. Each tab keeps its own order.
 - **Channels.** Drag from a card's handle to another card to draw a channel. Double-click its
   label to rename it; select it to rename or delete. Agents use the `anet` command inside
   their container to send on channels; a new message nudges an idle recipient.
@@ -220,8 +224,8 @@ first if startup fails.
 ## Where state lives
 
 - `~/.local/share/agentDashboard/`: database, skill repository, uploads, virtualenv, and
-  `projects/<id>/` per project (its shared folder and, for terok, its upstream repository).
-- `~/.config/agentDashboard/`: `config.yml` and your own presets.
+  `projects/<id>/` per project (its presets, shared folder and, for terok, upstream repository).
+- `~/.config/agentDashboard/`: `config.yml` and your General presets.
 - `default_unrestricted: true` in `config.yml` is the first value of the setting below that
   skips CLI tool approvals for new agents; saving the dashboard settings replaces it.
 - `AGENT_DASHBOARD_HOME=<dir>` puts both under `<dir>` (used by the tests).

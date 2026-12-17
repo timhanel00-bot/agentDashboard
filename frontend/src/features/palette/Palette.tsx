@@ -7,14 +7,14 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { useDashboard, useServerEvent } from '../../app/store';
-import { ErrorText, Spinner } from '../../ui';
+import { ErrorText, Spinner, Tabs } from '../../ui';
 import { useCanvas } from '../canvas/canvasStore';
 import { presetColour, PresetIcon } from '../canvas/icons';
 import { childrenOf, freeSlot } from '../canvas/model';
 import { usePresetFromNode } from '../presets/fromNode';
 import { PresetDialog } from '../presets/PresetDialog';
 import { PresetFromNode } from '../presets/PresetFromNode';
-import { asksAtCreation, BLANK, BLANK_MIME, instantiatePreset, openCreateFromPreset, PRESET_MIME, usePresets, type Preset } from './presets';
+import { asksAtCreation, BLANK, BLANK_MIME, instantiatePreset, openCreateFromPreset, PRESET_MIME, usePresets, useProjectPresets, type Preset } from './presets';
 import './palette.css';
 
 /** A free spot to the right of the scope's nodes, for click-to-add. */
@@ -73,7 +73,40 @@ export function PaletteItem({
 }
 
 export function AgentPalette() {
-  const { presets, order, available, loaded, load, move } = usePresets();
+  const project = useDashboard((s) => s.projectId);
+  const general = usePresets();
+  const local = useProjectPresets();
+  const { load } = general;
+  const { load: loadProject } = local;
+  useEffect(() => {
+    if (!general.loaded) void load();
+  }, [general.loaded, load]);
+  useEffect(() => {
+    if (project) void loadProject();
+  }, [project, loadProject]);
+  useServerEvent('preset', () => {
+    void load();
+    void loadProject();
+  });
+
+  return (
+    <div className="ad-palette-tabs">
+      <Tabs
+        tabs={[
+          { id: 'general', title: 'General', content: <PresetList key="general" library={general} /> },
+          {
+            id: 'project',
+            title: 'Project',
+            content: project && local.project === project ? <PresetList key={project} library={local} /> : <Spinner />,
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
+function PresetList({ library }: { library: ReturnType<typeof usePresets.getState> }) {
+  const { presets, order, available, loaded, move, project } = library;
   const scope = useCanvas((s) => s.scope);
   const nodeOver = usePresetFromNode((s) => s.hover);
   const openCreateAgent = useDashboard((s) => s.openCreateAgent);
@@ -86,9 +119,6 @@ export function AgentPalette() {
   const [dragged, setDragged] = useState<string | null>(null);
   const [before, setBefore] = useState<string | null>();
 
-  useEffect(() => {
-    if (!loaded) void load();
-  }, [loaded, load]);
   // The list scrolls on its own; it always starts at its top (Orchestrator, Manager, ...
   // must not be scrolled out of sight when the page loads).
   const listRef = useRef<HTMLDivElement>(null);
@@ -97,7 +127,6 @@ export function AgentPalette() {
     const aside = listRef.current?.closest('.ad-shell__palette');
     if (aside) aside.scrollTop = 0;
   }, [loaded]);
-  useServerEvent('preset', () => void load());
 
   const add = async (preset: Preset) => {
     setError(null);
@@ -210,11 +239,15 @@ export function AgentPalette() {
 
   return (
     <div className={`ad-palette${nodeOver ? ' ad-palette--take' : ''}`} data-preset-drop="">
-      <div className="ad-palette__hint">
-        {nodeOver
-          ? 'Drop to save this agent as a preset.'
-          : 'Drag onto the canvas, or up and down to sort. Drop on an agent to group them. Drag an agent here to save it as a preset.'}
-      </div>
+      {project && available && !entries.length && !nodeOver ? (
+        <div className="ad-palette__note">No project presets yet. Drag an agent here or choose Add preset.</div>
+      ) : (
+        <div className="ad-palette__hint">
+          {nodeOver
+            ? 'Drop to save this agent as a preset.'
+            : 'Drag onto the canvas, or up and down to sort. Drop on an agent to group them. Drag an agent here to save it as a preset.'}
+        </div>
+      )}
       <div
         className="ad-palette__list"
         role="list"
@@ -250,8 +283,8 @@ export function AgentPalette() {
         </button>
       </div>
       <ErrorText error={error} />
-      {editing !== undefined && <PresetDialog preset={editing} onClose={() => setEditing(undefined)} />}
-      <PresetFromNode />
+      {editing !== undefined && <PresetDialog project={project} preset={editing} onClose={() => setEditing(undefined)} />}
+      <PresetFromNode project={project} />
     </div>
   );
 }

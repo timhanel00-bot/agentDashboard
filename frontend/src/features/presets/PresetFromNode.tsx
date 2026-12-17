@@ -5,7 +5,7 @@ import { ErrorText } from '../../ui';
 import { presetFromNode, usePresetFromNode, type NodeAsPreset } from './fromNode';
 import { PresetDialog } from './PresetDialog';
 
-export function PresetFromNode() {
+export function PresetFromNode({ project }: { project: string | null }) {
   const nodeId = usePresetFromNode((s) => s.nodeId);
   const close = usePresetFromNode((s) => s.close);
   const node = useDashboard((s) => (nodeId ? s.nodes[nodeId] : undefined));
@@ -31,5 +31,5 @@ export function PresetFromNode() {
   if (!nodeId) return null;
   if (error) return <ErrorText error={error} />;
   if (!made || !node) return null;
-  return <PresetDialog preset={null} initial={made.draft} from={node.name} left={made.left} onClose={close} />;
+  return <PresetDialog project={project} preset={null} initial={made.draft} from={node.name} left={made.left} onClose={close} />;
 }

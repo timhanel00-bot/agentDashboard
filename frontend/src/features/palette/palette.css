@@ -1,3 +1,17 @@
+.ad-palette-tabs .ad-tabs__list {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+.ad-palette-tabs .ad-tab {
+  flex: 1;
+  justify-content: center;
+}
+.ad-palette-tabs .ad-tabs__panel {
+  overflow: visible;
+}
+.ad-palette__list:empty {
+  display: none;
+}
 .ad-palette {
   display: flex;
   flex-direction: column;
@@ -19,7 +33,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-height: max(150px, calc(100vh - 430px));
+  max-height: max(150px, calc(100vh - 470px));
   margin-right: calc(-1 * var(--space-1));
   padding-top: 3px; /* room for the line above the first entry */
   padding-right: var(--space-1);

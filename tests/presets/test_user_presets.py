@@ -9,7 +9,7 @@ import zlib
 import pytest
 import yaml
 
-from agent_dashboard.capabilities import ControlDenied
+from agent_dashboard.capabilities import ControlDenied, ControlError
 from agent_dashboard.presets import writer
 from agent_dashboard.presets.logo import MAX_LOGO_BYTES, BadLogo, logo_kind
 from agent_dashboard.presets.writer import PresetWrite
@@ -218,3 +218,63 @@ def test_logo_kind_goes_by_content():
         with pytest.raises(BadLogo):
             logo_kind(data)
             pytest.fail(what)
+
+
+def test_project_presets_are_separate_from_general_and_other_projects(client):
+    first = client.get("/api/projects").json()[0]["id"]
+    second = client.post("/api/projects", json={"name": "second"}).json()["id"]
+    here, there = {"project": first}, {"project": second}
+    general = client.get("/api/presets").json()
+    assert any(p["id"] == "worker" for p in general)
+    assert client.get("/api/presets", params=here).json() == []
+    assert client.get("/api/preset-order", params=here).json() == {"order": []}
+    assert client.get("/api/presets?project=unknown").status_code == 404
+
+    body = {"name": "Worker", "instructions": "Project work", "logo": b64(SVG)}
+    own = client.post("/api/presets", params=here, json=body).json()
+    assert own["id"] != "worker" and not own["overrides_builtin"]
+    assert client.get(own["logo"]).content == SVG
+    assert client.get("/api/presets", params=here).json() == [own]
+    assert client.get("/api/presets", params=there).json() == []
+    other = client.post("/api/presets", params=there, json=body).json()
+    assert other["id"] != own["id"]
+    path = f"/api/presets/{own['id']}"
+    assert client.get(path).status_code == 404
+    assert client.delete(path, params=there).status_code == 404
+    assert client.put("/api/presets/worker", params=here, json=body).status_code == 404
+    assert client.post(f"{path}/instantiate", json=there).status_code == 404
+    node = client.post(f"{path}/instantiate", json=here).json()
+    assert node["project"] == first and node["role_instructions"] == "Project work"
+    assert client.put(path, params=here, json={"name": "Edited"}).json()["id"] == own["id"]
+    assert client.delete(path, params=here).status_code == 204
+    assert client.get("/api/presets", params=here).json() == []
+    assert client.get("/api/presets", params=there).json() == [other]
+    assert client.get("/api/presets").json() == general
+
+
+def test_project_order_does_not_change_general(client):
+    project = {"project": client.get("/api/projects").json()[0]["id"]}
+    general = client.get("/api/preset-order").json()
+    ids = [
+        client.post("/api/presets", params=project, json={"name": name}).json()["id"]
+        for name in ("Zulu", "Alpha")
+    ]
+    order = {"order": ids}
+    assert client.put("/api/preset-order", params=project, json=order).json() == order
+    assert client.get("/api/preset-order", params=project).json() == order
+    assert [p["id"] for p in client.get("/api/presets", params=project).json()] == ids
+    assert client.get("/api/preset-order").json() == general
+
+
+async def test_spawn_uses_only_the_callers_project_presets(services):
+    first = services.projects.default_id()
+    second = services.projects.create("second").id
+    own = services.get("presets").for_project(first).create(PresetWrite(name="Analyst"))
+    boss = add_agent(services, "Boss", project=first, options={"manager": True})
+    other = add_agent(services, "Other", project=second, options={"manager": True})
+    control = services.get("control")
+    args = {"preset": own.id, "start": False}
+    made = await control.handle(boss.id, "tasks.spawn", args)
+    assert services.graph.get_agent(made["agent"]).preset == own.id
+    with pytest.raises(ControlError, match="unknown preset"):
+        await control.handle(other.id, "tasks.spawn", args)
