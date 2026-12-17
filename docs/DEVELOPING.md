@@ -1,7 +1,7 @@
 # Developing agentDashboard
 
-Read `docs/PLAN.md` first; this file is how to plug into the WP-0 skeleton. Edit only the
-paths your package owns (PLAN.md section 10). Nobody edits `app.py`, `features.ts`, the shell
+This file is how to plug into the WP-0 skeleton. Edit only the
+paths your package owns. Nobody edits `app.py`, `features.ts`, the shell
 or the registries to add a feature: you add files in your own folders.
 
 ## Run and test

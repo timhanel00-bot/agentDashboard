@@ -9,3 +9,9 @@ frontend/test-results/
 frontend/playwright-report/
 .env
 *.key
+
+# Internal notes and agent instructions are never published
+/docs/PLAN.md
+CLAUDE.md
+AGENTS.md
+.claude/
