@@ -86,28 +86,22 @@ how compute resources are allocated through computeMCP.
 
 Follow the message channels between agents and chat with the station director.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/canvas-dark.png">
-  <img src="docs/screenshots/canvas-light.png" alt="Whale FM canvas with the Call Detection task expanded and the station director’s chat open">
-</picture>
+![Whale FM canvas with the Call Detection task expanded and the station director’s chat open](docs/screenshots/canvas-dark.png#gh-dark-mode-only)
+![Whale FM canvas with the Call Detection task expanded and the station director’s chat open](docs/screenshots/canvas-light.png#gh-light-mode-only)
 
 ### Tasks
 
 See who leads each task, how far it has progressed and what’s ready for review.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.png">
-  <img src="docs/screenshots/tasks-light.png" alt="Whale FM and Drift Atlas task board with priorities, milestones and two tasks in review">
-</picture>
+![Whale FM and Drift Atlas task board with priorities, milestones and two tasks in review](docs/screenshots/tasks-dark.png#gh-dark-mode-only)
+![Whale FM and Drift Atlas task board with priorities, milestones and two tasks in review](docs/screenshots/tasks-light.png#gh-light-mode-only)
 
 ### Compute
 
 Trace which machines each team can use and which agents have an open connection.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compute-dark.png">
-  <img src="docs/screenshots/compute-light.png" alt="Simulated computeMCP gateway linking Harbor, Pelagic GPU and Reef Studio to agents and teams">
-</picture>
+![Simulated computeMCP gateway linking Harbor, Pelagic GPU and Reef Studio to agents and teams](docs/screenshots/compute-dark.png#gh-dark-mode-only)
+![Simulated computeMCP gateway linking Harbor, Pelagic GPU and Reef Studio to agents and teams](docs/screenshots/compute-light.png#gh-light-mode-only)
 
 ## First use
 
