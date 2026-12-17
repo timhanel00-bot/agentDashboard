@@ -78,3 +78,7 @@ each skill's `words` and `over_limit` (above the soft limit, 600 words of `SKILL
 4. Add nothing new in a trim.
 5. Write `why` as `trim: <before> -> <after> words; dropped <what>; kept <notable rules>`.
 6. Read it back. A trim that lost a rule in use is reverted, not patched.
+
+## Presets
+
+To give presets skills (new agents start with them), read `references/presets.md`.

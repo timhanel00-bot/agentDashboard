@@ -11,6 +11,7 @@ describe('capability options', () => {
     expect(groups()).toEqual([
       ['Network 0 of 5 on', false],
       ['Agents 0 of 3 on', false],
+      ['Presets 0 of 1 on', false],
       ['Skills 1 of 2 on', true],
       ['Repositories 0 of 12 on', false],
       ['Compute 0 of 3 on', false],
@@ -21,6 +22,7 @@ describe('capability options', () => {
     expect(groups()).toEqual([
       ['Network 3 of 5 on', true],
       ['Agents 3 of 3 on', true],
+      ['Presets 0 of 1 on', false],
       ['Skills 0 of 2 on', true],
       ['Repositories 0 of 12 on', false],
       ['Compute 0 of 3 on', false],
