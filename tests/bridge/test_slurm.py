@@ -178,7 +178,8 @@ def test_settings_jobs_and_limits_through_the_api(client, tmp_path):
 
     got = client.get("/api/bridges/hal/slurm").json()
     assert got["editable"] and got["settings"]["jobs"] is False
-    assert {c["id"]: c["state"] for c in got["checks"]}["state_root"] == "unknown"
+    # The gateway's state root needs no storage shared with the cluster any more.
+    assert "state_root" not in {c["id"] for c in got["checks"]}
     # A client that exists before the switch gets the new limit as well.
     assert client.post(f"/api/agents/{node.id}/bridge/hal/open").status_code == 200
     (cid,) = gateway.enrolled()

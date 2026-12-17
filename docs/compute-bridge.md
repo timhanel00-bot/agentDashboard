@@ -154,9 +154,8 @@ and time limit your site wants. Everything else is in the machine's settings aft
 ### By hand
 
 1. Install computeMCP 0.2.0+ (Python 3.11+), for example
-   `pipx install git+https://github.com/timhanel00-bot/computeMCP@f96dd257abffe83adab9c4069efcc02fa3ef8cb9`
-   (computeMCP main with the container limits of PR #41: the commit the dashboard is tested
-   against).
+   `pipx install git+https://github.com/psychocoderHPC-bot/computeMCP@038151ec481913c471556b248d0fe43c4937ab23`
+   (main after PR #49: the commit the dashboard is tested against).
 2. Run `computeMCP-gateway --bootstrap` once. It writes `config.toml`, `tokens.toml` and
    `operator.token` to `~/.config/computeMCP-gateway/`. Or start from
    [examples/computemcp](examples/computemcp) (hal: a GPU host with Docker; rosi: a Slurm
@@ -176,7 +175,7 @@ and time limit your site wants. Everything else is in the machine's settings aft
 | `AGENT_DASHBOARD_COMPUTEMCP_URL` | `http://127.0.0.1:2222` | The gateway as the dashboard reaches it. |
 | `AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL` | unset: the socket in the client kit | Another address at which task containers reach the gateway. |
 | `AGENT_DASHBOARD_COMPUTEMCP_TOKEN` | contents of `operator.token` | The operator token. |
-| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/timhanel00-bot/computeMCP@f96dd25…` (computeMCP main with the container limits of PR #41) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
+| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/psychocoderHPC-bot/computeMCP@038151e…` (main after PR #49) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
 
 ## Set up a project
 
@@ -519,9 +518,6 @@ Jobs that run when you move it back go on in Slurm, but the view no longer shows
 **Before jobs work.** The settings list what has to be true. The dashboard checks the gateway, the
 bundle and the login. It cannot check these, and says so:
 
-- **The gateway's state root** must be at the same absolute path on this computer and on the
-  cluster's login and compute nodes ([Known limits](#known-limits)). A gateway on a laptop does not
-  have that by itself, and without it every job fails to open (`registry_unreadable`).
 - **The deploy directory** must be on storage that the login and compute nodes share. Without one
   it is `bundle` in the storage folder.
 - **The container runtime** must be on the compute nodes (see [Setup lines](#setup-lines)).
@@ -572,12 +568,6 @@ dashboard did not install is never changed: the card shows the `pip` command to 
 
 ## Known limits
 
-- **Multi-job state root**: computeMCP keeps durable job state under
-  `COMPUTEMCP_STATE_DIR`, and for a Slurm target that path must be the same absolute path on
-  the gateway host and on the cluster's login and compute nodes. A laptop gateway does not
-  have that. Options: mount the cluster's shared file system at the same path on the
-  gateway host (sshfs or NFS), run the gateway on a host that has it, or leave out
-  `[bundle]`/`[slurm]` and use the target as a plain single-allocation route.
 - **One factor per login**: the gateway takes one second factor per connect. A site that
   asks for a password and an OTP in separate prompts needs a key plus OTP setup.
 - **SSH agent with many keys**: the gateway offers every key of your SSH agent before the host's
