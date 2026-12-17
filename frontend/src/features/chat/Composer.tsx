@@ -5,6 +5,7 @@ import { Send, Square, X, Zap } from 'lucide-react';
 import { api, unwrap } from '../../api/client';
 import type { QueueEntry } from '../../api/types';
 import { Badge, Button, ErrorText } from '../../ui';
+import { CommandList, matching, useSlashCommands, type SlashCommand } from './commands';
 import { preview, SOURCE_LABEL, type PromptSource } from './transcript';
 
 export function QueueList({
@@ -76,6 +77,17 @@ export function Composer({
   const [error, setError] = useState<unknown>(null);
   const [sending, setSending] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
+  // Slash commands of the CLI: suggested while the prompt is `/` and the start of a name.
+  const commands = useSlashCommands(agentId, running, text.startsWith('/'));
+  const [active, setActive] = useState(0);
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const suggested = dismissed === text ? [] : matching(commands, text);
+  const shown = Math.min(active, Math.max(0, suggested.length - 1));
+  const pick = (command: SlashCommand) => {
+    setText(`/${command.name} `);
+    setActive(0);
+    area.current?.focus();
+  };
 
   useLayoutEffect(() => {
     const el = area.current;
@@ -119,6 +131,7 @@ export function Composer({
   return (
     <div className="ad-chat-composer">
       <ErrorText error={error} />
+      <CommandList commands={suggested} active={shown} onPick={pick} />
       <div className="ad-chat-composer__row">
         <textarea
           ref={area}
@@ -134,8 +147,29 @@ export function Composer({
                 ? 'The agent is busy: Enter queues your prompt, Ctrl+Enter commands (stops the turn, runs it first)'
                 : 'Prompt the agent (Enter to send, Shift+Enter for a new line)'
           }
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setActive(0);
+          }}
           onKeyDown={(e) => {
+            if (suggested.length && !e.nativeEvent.isComposing) {
+              const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+              if (step) {
+                e.preventDefault();
+                setActive((shown + step + suggested.length) % suggested.length);
+                return;
+              }
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey)) {
+                e.preventDefault();
+                pick(suggested[shown]);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setDismissed(text);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void send(busy && (e.ctrlKey || e.metaKey) ? 'command' : 'queue');

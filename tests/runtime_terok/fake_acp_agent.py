@@ -80,7 +80,14 @@ class FakeAgent:
         update = schema.AvailableCommandsUpdate(
             session_update="available_commands_update",
             available_commands=[
-                schema.AvailableCommand(name="compact", description="Compact the conversation")
+                schema.AvailableCommand(name="compact", description="Compact the conversation"),
+                schema.AvailableCommand(
+                    name="review",
+                    description="Review changes",
+                    input=schema.AvailableCommandInput(
+                        root=schema.UnstructuredCommandInput(hint="branch or commit")
+                    ),
+                ),
             ],
         )
         asyncio.ensure_future(self.conn.session_update(session_id=session_id, update=update))

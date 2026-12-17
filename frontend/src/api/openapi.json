@@ -11165,6 +11165,38 @@
         "title": "SkillUser",
         "type": "object"
       },
+      "SlashCommand": {
+        "description": "A command the agent's CLI takes as a prompt that starts with ``/<name>`` (ACP\n``available_commands_update``); the user's chat passes it through unchanged.",
+        "properties": {
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "hint"
+        ],
+        "title": "SlashCommand",
+        "type": "object"
+      },
       "SlurmAllocation-Input": {
         "description": "How a request becomes an allocation (computeMCP 10); null: computeMCP's default.",
         "properties": {
@@ -13794,6 +13826,53 @@
           }
         },
         "summary": "Cancel",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/agents/{agent_id}/commands": {
+      "get": {
+        "description": "The slash commands the agent's CLI announced; empty while it is not running. The user's\nprompt ``/<name> [args]`` goes to the CLI unchanged; other sources never run one.",
+        "operationId": "commands_api_agents__agent_id__commands_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SlashCommand"
+                  },
+                  "title": "Response Commands Api Agents  Agent Id  Commands Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Commands",
         "tags": [
           "agents"
         ]

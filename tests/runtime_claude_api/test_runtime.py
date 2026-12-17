@@ -49,6 +49,14 @@ def test_turns_resume_the_same_session(client, fake_claude, api_key, terok):
     assert "--append-system-prompt" in first["argv"]
 
 
+def test_commands_come_from_the_init_line(client, fake_claude, api_key, terok):
+    agent = start(client, api_key)
+    url = f"/api/agents/{agent['id']}/commands"
+    assert client.get(url).json() == []  # named by the first turn
+    run_turn(client, agent["id"], "hello")
+    assert [c["name"] for c in client.get(url).json()] == ["compact", "review", "my-skill"]
+
+
 def test_key_stays_out_of_the_agent_environment(client, fake_claude, api_key, terok):
     agent = start(client, api_key)
     run_turn(client, agent["id"], "hi")
