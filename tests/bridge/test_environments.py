@@ -219,6 +219,72 @@ def test_limits_and_the_rarer_settings(client, tmp_path):
     assert client.patch("/api/bridges/hal/limits", json={"memory": "10M"}).status_code == 422
 
 
+def test_docker_flags(client, tmp_path):
+    """Kept as a list in the file; a change waits for the next start, which creates the
+    container anew; a refused flag comes back with the gateway's reason and changes nothing."""
+    _services, gateway, _bridge = make_env(client, tmp_path)
+    path = gateway.files.directory / "systems" / "hal.toml"
+
+    def table(*names):
+        at = tomllib.loads(path.read_text())["targets"]["hal"]
+        for name in names:
+            at = at[name]
+        return at
+
+    assert client.get("/api/bridge/targets").json()["docker_args"] is True
+    swap = {"memory": "2G", "docker_args": ["--memory-swap=2g", " ", "--shm-size=1g "]}
+    r = client.post("/api/bridges/hal/environments", json={"name": "ci", **swap})
+    assert r.status_code == 201, r.text
+    assert r.json()["docker_args"] == ["--memory-swap=2g", "--shm-size=1g"]
+    assert r.json()["own"]["docker_args"] == ["--memory-swap=2g", "--shm-size=1g"]
+    assert table("environments", "ci")["docker-args"] == ["--memory-swap=2g", "--shm-size=1g"]
+    # Stopped: a new container at the next connect. Running: the old flags until a restart.
+    r = client.patch("/api/bridges/hal.ci/environment", json={"docker_args": ["--init"]})
+    assert "ci starts with the new docker flags at the next connect" in r.json()["note"]
+    assert client.post("/api/bridges/hal.ci/connect", json={}).status_code == 200
+    r = client.patch(
+        "/api/bridges/hal.ci/environment", json={"docker_args": ["--init", "--shm-size=2g"]}
+    )
+    note = r.json()["note"]
+    assert "ci keeps the old docker flags until the next start" in note
+    assert "the home folder stays" in note
+    # Refused: the reason reaches the user and the file is as it was.
+    before = path.read_text()
+    r = client.patch(
+        "/api/bridges/hal/limits", json={"memory": "4G", "docker_args": ["--privileged"]}
+    )
+    assert r.status_code == 409
+    assert "it gives the container access to the host" in r.text and "nothing was changed" in r.text
+    assert path.read_text() == before
+    # The machine's own container, and null or an empty list takes the key out again.
+    r = client.patch("/api/bridges/hal/limits", json={"memory": "4G", "docker_args": ["--init"]})
+    assert r.status_code == 200, r.text
+    assert table("container")["docker-args"] == ["--init"]
+    r = client.patch("/api/bridges/hal/limits", json={"docker_args": []})
+    assert "docker-args" not in table("container") and table("container")["memory"] == "4G"
+    r = client.patch("/api/bridges/hal.ci/environment", json={"docker_args": None})
+    assert "docker-args" not in table("environments", "ci")
+
+
+def test_an_old_gateway_gets_no_docker_flags(client, tmp_path):
+    _services, gateway, _bridge = make_env(client, tmp_path)
+    gateway.docker_args = False
+    for route in gateway.routes.values():
+        route.get("container_limits", {}).pop("docker_args", None)
+    path = gateway.files.directory / "systems" / "hal.toml"
+    before = path.read_text()
+    for r in (
+        client.post(
+            "/api/bridges/hal/environments", json={"name": "ci", "docker_args": ["--init"]}
+        ),
+        client.patch("/api/bridges/hal/limits", json={"docker_args": ["--init"]}),
+    ):
+        assert r.status_code == 409 and "needs_update" in r.text, r.text
+    assert path.read_text() == before
+    assert client.get("/api/bridge/targets").json()["docker_args"] is False
+    assert client.patch("/api/bridges/hal/limits", json={"cpus": 2}).status_code == 200
+
+
 def test_an_old_gateway_gets_no_limits(client, tmp_path):
     """It would refuse the whole file at its next start."""
     _services, gateway, _bridge = make_env(client, tmp_path)

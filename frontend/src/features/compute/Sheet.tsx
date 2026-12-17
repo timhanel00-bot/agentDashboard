@@ -14,6 +14,7 @@ import { OpenTasks } from '../bridge/OpenTasks';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GpuNote } from '../bridge/GpuNote';
 import { GatewaySheet } from './GatewaySheet';
+import { PresetSheet, UnitProfiles } from './JobPresets';
 import { JobSheet, UnitJobs } from './Jobs';
 import { Mandates } from './Mandates';
 import { SlurmEditor } from './SlurmEditor';
@@ -22,7 +23,7 @@ import { UpdateAction } from './Banner';
 import { openBridgeTerminal, removeBridge, renameBridge, type Bridge } from '../bridge/store';
 import { unitColour } from '../bridge/units';
 import { idleText, type Gateway, type Model, type Unit } from './derive';
-import { Advanced, badHome, changedKeys, limitsLine, limitsOf, LimitsField, MachineLimits, MoreOptions, NextStart, type Options } from './EnvOptions';
+import { Advanced, advancedSummary, badHome, changedKeys, limitsLine, limitsOf, LimitsField, MachineLimits, MoreOptions, NextStart, type Options } from './EnvOptions';
 import { BlockPanel, forget, LOGIN_TEXT, NameEdit } from './Machine';
 import { blockOf, containerText, duration, ledOf, stateOf } from './status';
 import { changeEnvironment, connectUnit, stopUnit, useCompute, useNow, type Selection } from './store';
@@ -46,6 +47,8 @@ export function Sheet({ m, selection }: { m: Model; selection: Selection }) {
         <GatewaySheet gateway={m.topology.gateway} />
       </>
     );
+  } else if (selection.kind === 'job-preset') {
+    body = <PresetSheet key={`${selection.id}:${selection.from ?? ''}`} id={selection.id} from={selection.from} />;
   } else if (selection.kind === 'add-machine') {
     body = (
       <>
@@ -254,6 +257,7 @@ function UnitSheet({ unit, m }: { unit: Unit; m: Model }) {
         </Section>
       )}
       {unit.jobs && <UnitJobs unit={unit} m={m} needsFactor={needsFactor} />}
+      {unit.jobs && unit.configured && <UnitProfiles unit={unit} m={m} />}
       <Container unit={unit} host={machine?.host ?? unit.host} now={now} />
       <Section title="Connection">
         {!unit.jobs && <Connect unit={unit} needsFactor={needsFactor} />}
@@ -344,6 +348,15 @@ function Facts({ unit, machine }: { unit: Unit; machine: boolean }) {
           <>
             <dt>May use</dt>
             <dd>{limitsLine(unit)}</dd>
+          </>
+        )}
+        {!!unit.docker_args?.length && (
+          <>
+            <dt>Docker flags</dt>
+            <dd>
+              <code>{unit.docker_args.join(' ')}</code>
+              {unit.parent && !unit.own.docker_args ? ', from the machine' : ''}
+            </dd>
           </>
         )}
         {unit.host && (
@@ -443,10 +456,16 @@ function EnvironmentEditor({ unit, machine, gateway }: { unit: Unit; machine: Un
       </Field>
       <Advanced
         key={unit.id}
-        open={unit.own.host_home !== null || unit.own.auto_connect === true || unit.own.sandbox !== null || unit.own.build_location !== null}
-        summary={machine.runtime === 'apptainer' ? 'home folder, start, build' : 'home folder, start'}
+        open={
+          unit.own.host_home !== null ||
+          unit.own.auto_connect === true ||
+          unit.own.sandbox !== null ||
+          unit.own.build_location !== null ||
+          !!unit.own.docker_args
+        }
+        summary={advancedSummary(machine)}
       >
-        <MoreOptions machine={machine} value={own} disabled={busy} onChange={setOwn} />
+        <MoreOptions machine={machine} gateway={gateway} value={own} disabled={busy} onChange={setOwn} />
       </Advanced>
       <div className="cx-sheet__row">
         {changed && (

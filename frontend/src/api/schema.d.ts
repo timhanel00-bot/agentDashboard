@@ -1202,6 +1202,28 @@ export interface paths {
         patch: operations["change_environment_api_bridges__bridge_id__environment_patch"];
         trace?: never;
     };
+    "/api/bridges/{bridge_id}/job-profiles/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Job Profile
+         * @description Write a job profile of a Slurm unit (computeMCP ``job-profiles.<name>``) into its
+         *     machine's own file and reload the gateway; the file is put back when the gateway refuses.
+         */
+        put: operations["save_job_profile_api_bridges__bridge_id__job_profiles__name__put"];
+        post?: never;
+        /** Remove Job Profile */
+        delete: operations["remove_job_profile_api_bridges__bridge_id__job_profiles__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridges/{bridge_id}/login": {
         parameters: {
             query?: never;
@@ -1705,6 +1727,48 @@ export interface paths {
          */
         post: operations["restart_gateway_api_compute_gateway_restart_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/job-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Presets
+         * @description The job preset library: the dashboard's generic presets, then the user's.
+         */
+        get: operations["job_presets_api_compute_job_presets_get"];
+        put?: never;
+        /** Add Job Preset */
+        post: operations["add_job_preset_api_compute_job_presets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/job-presets/{preset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change Job Preset
+         * @description Change one of the user's presets; the dashboard's own are refused (409).
+         */
+        put: operations["change_job_preset_api_compute_job_presets__preset_id__put"];
+        post?: never;
+        /** Delete Job Preset */
+        delete: operations["delete_job_preset_api_compute_job_presets__preset_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3920,6 +3984,8 @@ export interface components {
             mode?: ("gpu-proportional" | "cpu-proportional" | "full" | "exclusive") | null;
             /** Nodes */
             nodes?: number | null;
+            /** Profile */
+            profile?: string | null;
         };
         /** AssignRequest */
         AssignRequest: {
@@ -4279,6 +4345,8 @@ export interface components {
             connected_since: string | null;
             /** Cpus */
             cpus: number | null;
+            /** Docker Args */
+            docker_args: string[] | null;
             /**
              * Editable
              * @default false
@@ -4318,6 +4386,8 @@ export interface components {
              * @default
              */
             image: string;
+            /** Job Profiles */
+            job_profiles: components["schemas"]["JobProfile"][];
             /**
              * Jobs
              * @default false
@@ -4608,6 +4678,11 @@ export interface components {
              */
             detail: string;
             /**
+             * Docker Args
+             * @default false
+             */
+            docker_args: boolean;
+            /**
              * Environments
              * @default false
              */
@@ -4617,6 +4692,11 @@ export interface components {
              * @default
              */
             gateway: string;
+            /**
+             * Job Profiles
+             * @default false
+             */
+            job_profiles: boolean;
             /**
              * Kit
              * @default false
@@ -5132,6 +5212,8 @@ export interface components {
         ContainerLimits: {
             /** Cpus */
             cpus?: number | null;
+            /** Docker Args */
+            docker_args?: string[] | null;
             /** Memory */
             memory?: string | null;
         };
@@ -5485,6 +5567,8 @@ export interface components {
             build_location?: ("login" | "compute") | null;
             /** Cpus */
             cpus?: number | null;
+            /** Docker Args */
+            docker_args?: string[] | null;
             /** Gpus */
             gpus?: ("nvidia" | "amd" | "intel")[] | null;
             /** Host Home */
@@ -5519,6 +5603,8 @@ export interface components {
             build_location: ("login" | "compute") | null;
             /** Cpus */
             cpus: number | null;
+            /** Docker Args */
+            docker_args: string[] | null;
             /** Host Home */
             host_home: string | null;
             /** Memory */
@@ -6006,6 +6092,63 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** JobPreset */
+        JobPreset: {
+            /**
+             * Builtin
+             * @default false
+             */
+            builtin: boolean;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Options */
+            options: components["schemas"]["ProfileOption"][];
+            /** Profile */
+            profile: string;
+        };
+        /**
+         * JobPresetIn
+         * @description A job preset of the user's library: what a unit's job profile starts from.
+         */
+        JobPresetIn: {
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+            /** Name */
+            name: string;
+            /** Options */
+            options?: components["schemas"]["ProfileOption"][];
+            /** Profile */
+            profile: string;
+        };
+        /**
+         * JobProfile
+         * @description A job profile of a Slurm unit: computeMCP's ``job-profiles.<name>``. A job that picks it
+         *     gets these options over the machine's ``[slurm.sbatch]``.
+         */
+        JobProfile: {
+            /** Name */
+            name: string;
+            /** Options */
+            options: components["schemas"]["ProfileOption"][];
+        };
+        /**
+         * JobProfileSet
+         * @description The options to write for a unit's job profile.
+         */
+        JobProfileSet: {
+            /** Options */
+            options: components["schemas"]["ProfileOption"][];
+        };
         /** JoinedRequest */
         JoinedRequest: {
             /** Agent */
@@ -6245,6 +6388,8 @@ export interface components {
             build_location?: ("login" | "compute") | null;
             /** Cpus */
             cpus?: number | null;
+            /** Docker Args */
+            docker_args?: string[] | null;
             /** Gpus */
             gpus?: ("nvidia" | "amd" | "intel")[] | null;
             /** Host Home */
@@ -6769,6 +6914,17 @@ export interface components {
              * @default
              */
             wake_prompt?: string;
+        };
+        /**
+         * ProfileOption
+         * @description One sbatch option of a job profile or preset, without the leading ``--``; as a manual
+         *     option, and ``account`` is one too.
+         */
+        ProfileOption: {
+            /** Key */
+            key: string;
+            /** Value */
+            value: boolean | number | string | (number | string)[];
         };
         /**
          * ProjectBridgeRequest
@@ -8035,6 +8191,11 @@ export interface components {
              * @default
              */
             owner: string;
+            /**
+             * Profile
+             * @default
+             */
+            profile: string;
             /** Ready */
             ready: string | null;
             /**
@@ -10969,6 +11130,74 @@ export interface operations {
             };
         };
     };
+    save_job_profile_api_bridges__bridge_id__job_profiles__name__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobProfileSet"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_job_profile_api_bridges__bridge_id__job_profiles__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bridge_id: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bridge"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     open_login_api_bridges__bridge_id__login_post: {
         parameters: {
             query?: never;
@@ -11934,6 +12163,123 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["GatewayConfig"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_presets_api_compute_job_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPreset"][];
+                };
+            };
+        };
+    };
+    add_job_preset_api_compute_job_presets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobPresetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPreset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_job_preset_api_compute_job_presets__preset_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobPresetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPreset"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_job_preset_api_compute_job_presets__preset_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                preset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

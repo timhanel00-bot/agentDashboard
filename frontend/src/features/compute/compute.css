@@ -2260,3 +2260,94 @@
 .cx-mandate__failed .cx-mandate__why {
   color: var(--color-danger);
 }
+
+/* ------------------------------------------------------------------ job presets and profiles */
+
+.cx-shelf__label--next {
+  margin-top: 8px;
+}
+
+.cx-cartridge--job {
+  --cx-vendor: var(--color-accent);
+}
+
+.cx-cartridge--own {
+  --cx-vendor: var(--graph-drop);
+}
+
+.cx-cartridge--add {
+  width: 72px;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* While a job preset is dragged: units in Slurm jobs take it, the others fade. */
+.cx-module--drop-can .cx-module__body {
+  outline: 1.5px dashed var(--graph-drop);
+  outline-offset: 2px;
+}
+
+.cx-module--drop-over .cx-module__body {
+  outline: 2px solid var(--graph-drop);
+  outline-offset: 2px;
+  background: var(--graph-drop-ring);
+}
+
+.cx-module--drop-no {
+  opacity: 0.45;
+}
+
+.cx-profile__list {
+  display: grid;
+  gap: 4px;
+}
+
+.cx-profile__item {
+  display: contents;
+}
+
+.cx-profile__actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+.cx-profile__form {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-2);
+}
+
+.cx-profile__rows {
+  display: grid;
+  gap: 6px;
+}
+
+.cx-profile__row {
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr auto;
+  align-items: center;
+  gap: 4px;
+}
+
+.cx-profile__dashes {
+  color: var(--color-text-faint);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.cx-profile__problem {
+  grid-column: 2 / -1;
+  color: var(--color-danger);
+  font-size: var(--font-size-xs, 11px);
+}
+
+.cx-profile__pick {
+  font: inherit;
+}

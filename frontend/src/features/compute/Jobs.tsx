@@ -5,10 +5,11 @@
 import { Bot, Boxes, CircleHelp, LogIn, Play, Plus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
-import { Button, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
+import { Button, ErrorText, Field, Select, Spinner, TextInput, confirmAction } from '../../ui';
 import { unitColour } from '../bridge/units';
 import type { Model, Unit } from './derive';
 import { LANE_TILES } from './layout';
+import { optionsText } from './JobPresets';
 import {
   cleanRequest,
   jobState,
@@ -112,6 +113,7 @@ const REQUEST_WORDS: Record<string, (v: number | string) => string> = {
   'cpus-per-node': (v) => `${v} CPUs per node`,
   'mem-per-node': (v) => `${memoryWords(parseMemory(String(v)) ?? 0)} per node`,
   mode: (v) => `mode ${v}`,
+  profile: (v) => `job profile ${v}`,
 };
 
 export function requestWords(request: Record<string, number | string>): string {
@@ -190,6 +192,16 @@ export function JobSheet({ job, m }: { job: Job; m: Model }) {
           <dd>{job.slurm_id ? <code>{job.slurm_id}</code> : '—'}</dd>
           <dt>Asked for</dt>
           <dd>{requestWords(job.request)}</dd>
+          {job.profile && (
+            <>
+              <dt>Job profile</dt>
+              <dd>
+                <code>{job.profile}</code>
+                {unit?.job_profiles.find((p) => p.name === job.profile) &&
+                  ` · ${optionsText(unit.job_profiles.find((p) => p.name === job.profile)?.options ?? [])}`}
+              </dd>
+            </>
+          )}
           <dt>Node</dt>
           <dd>{job.node || 'not placed yet'}</dd>
           <dt>Submitted</dt>
@@ -237,6 +249,7 @@ export function JobSheet({ job, m }: { job: Job; m: Model }) {
 /** The jobs of a unit in its sheet: what runs, logging in, and starting the shared job. */
 export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needsFactor: boolean }) {
   const select = useCompute((s) => s.select);
+  const setWhatIf = useCompute((s) => s.setWhatIf);
   const request = useCompute((s) => s.whatIf[unit.id]) ?? {};
   const now = useNow(5_000);
   const [factor, setFactor] = useState('');
@@ -317,6 +330,22 @@ export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needs
           disabled={busy !== null}
           onChange={(e) => setFactor(e.target.value)}
         />
+      )}
+      {!shared && unit.job_profiles.length > 0 && (
+        <Field label="Job profile" hint="Further sbatch options for this job; see Job profiles below.">
+          {(id) => (
+            <Select
+              id={id}
+              value={request.profile ?? ''}
+              disabled={busy !== null}
+              onChange={(e) => setWhatIf(unit.id, { ...request, profile: e.target.value || null })}
+              options={[
+                { value: '', label: "none: the machine's settings only" },
+                ...unit.job_profiles.map((p) => ({ value: p.name, label: `${p.name} · ${optionsText(p.options)}` })),
+              ]}
+            />
+          )}
+        </Field>
       )}
       <div className="cx-sheet__row">
         <Button

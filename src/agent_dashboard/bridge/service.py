@@ -64,6 +64,7 @@ from agent_dashboard.bridge.gateway import (
     gateway_port,
 )
 from agent_dashboard.bridge.host_setup import HostSetup, RestartNeeded, SetupError, update_by_hand
+from agent_dashboard.bridge.job_presets import JobPresets
 from agent_dashboard.bridge.models import (
     AgentBridge,
     AllocationRequest,
@@ -80,10 +81,15 @@ from agent_dashboard.bridge.models import (
     GatewayFileEdit,
     GatewayFileResult,
     GatewayFileText,
+    JobPreset,
+    JobPresetIn,
+    JobProfile,
+    JobProfileSet,
     NewEnvironment,
     NewTarget,
     OfferEntry,
     OpenTask,
+    ProfileOption,
     ProjectBridgeResult,
     RuntimeSearch,
     ScopeBridge,
@@ -179,6 +185,7 @@ def _own_options(cfg: TargetConfig) -> EnvironmentOptions:
     return EnvironmentOptions.model_construct(
         cpus=cfg.cpus if "cpus" in own else None,
         memory=cfg.memory if "memory" in own else None,
+        docker_args=list(cfg.docker_args or ()) if "docker-args" in own else None,
         host_home=str(own["host-home"]) if own.get("host-home") else None,
         build_location="compute" if place in ("compute", "compute-node") else place and "login",
         **flags,
@@ -249,6 +256,7 @@ class BridgeService:
     def __init__(self, services: Services) -> None:
         self.services = services
         self.registry = BridgeRegistry(services.store)
+        self.presets = JobPresets(services.store)
         self.gateway: Any = GatewayClient()
         self.store = ClientStore(services.config.state_dir / "compute-clients.json")
         self.kit = mounts.kit_dir(services.config.state_dir)
@@ -324,10 +332,30 @@ class BridgeService:
                 info.limits = all("container_limits" in route for route in routes.values())
                 if info.limits and not routes:
                     info.limits = await asyncio.to_thread(self.host.knows_limits)
+                containers = [
+                    route["container_limits"]
+                    for route in routes.values()
+                    if isinstance(route.get("container_limits"), dict)
+                ]
+                info.docker_args = (
+                    all("docker_args" in limits for limits in containers)
+                    if containers
+                    else await asyncio.to_thread(self.host.knows_docker_args)
+                )
+                slurm_routes = [
+                    r for n, r in routes.items() if configs.get(n, TargetConfig(n)).multijob
+                ]
+                info.job_profiles = (
+                    all("job_profiles" in r for r in slurm_routes)
+                    if slurm_routes
+                    else await asyncio.to_thread(self.host.knows_job_profiles)
+                )
                 if not info.targets:
                     info.detail = f"No targets are configured in {files.config}."
         info.source = mounts.source_spec()
-        old = routes and not (info.environments and info.limits)
+        old = routes and not (
+            info.environments and info.limits and info.docker_args and info.job_profiles
+        )
         if info.available and (old or self.host.outdated()):
             info.can_update = await asyncio.to_thread(self.host.own_gateway)
         self._info = (time.monotonic(), info, configs)
@@ -405,7 +433,9 @@ class BridgeService:
             if target.limits is not None and target.runtime == "docker":
                 limits = self._limit_values(target.limits)
             if limits:
-                self._check_limits(await self.targets(refresh=True))
+                info = await self.targets(refresh=True)
+                self._check_limits(info)
+                self._check_docker_args(info, limits)
             try:
                 files, values = self.gateway.files, target.model_dump()
                 bridge = self.host.free_id(files, values)
@@ -550,14 +580,26 @@ class BridgeService:
             )
 
     @staticmethod
+    def _check_docker_args(info: BridgeTargets, values: dict[str, Any]) -> None:
+        """Docker flags need a gateway that knows them: an older one would refuse the whole
+        configuration."""
+        if values.get("docker-args") is not None and not info.docker_args:
+            raise HTTPException(
+                409,
+                {
+                    "message": "The computeMCP gateway on this computer cannot take further "
+                    "docker flags yet. Update it first.",
+                    "needs_update": True,
+                },
+            )
+
+    @staticmethod
     def _limit_values(body: ContainerLimits, unset: bool = False) -> dict[str, Any]:
         """The limits as the file has them; with ``unset`` a null that was sent removes one."""
-        values = {"cpus": body.cpus, "memory": body.memory}
-        return {
-            k: v
-            for k, v in values.items()
-            if v is not None or (unset and k in body.model_fields_set)
-        }
+        flags = [a.strip() for a in body.docker_args if a.strip()] if body.docker_args else None
+        values = {"cpus": body.cpus, "memory": body.memory, "docker-args": flags}
+        sent = {f.replace("_", "-") for f in body.model_fields_set}
+        return {k: v for k, v in values.items() if v is not None or (unset and k in sent)}
 
     def _environment_values(
         self, info: BridgeTargets, cfg: TargetConfig, body: Any, change: bool = False
@@ -572,11 +614,12 @@ class BridgeService:
         limits = self._limit_values(body, unset=change)
         if any(v is not None for v in limits.values()):
             self._check_limits(info)
+            self._check_docker_args(info, limits)
             if cfg.runtime != "docker":
                 raise HTTPException(
                     409,
-                    f"CPUs and memory can be limited for Docker containers only, and {cfg.name} "
-                    f"runs {cfg.runtime or 'no container'}.",
+                    f"CPUs, memory and docker flags can be set for Docker containers only, and "
+                    f"{cfg.name} runs {cfg.runtime or 'no container'}.",
                 )
         values |= limits
         more = {
@@ -688,8 +731,8 @@ class BridgeService:
         return EnvironmentChanged(unit=await self._unit(unit), note=" ".join(n for n in notes if n))
 
     async def set_limits(self, machine: str, body: ContainerLimits) -> EnvironmentChanged:
-        """CPUs and memory of a machine's default container. Its environments without limits of
-        their own get the same."""
+        """CPUs, memory and docker flags of a machine's default container. Its environments
+        without values of their own get the same."""
         files = self.gateway.files
         async with self._host_lock, self._config_lock:
             info, before = await self._target_info(refresh=True)
@@ -699,13 +742,13 @@ class BridgeService:
                 raise HTTPException(404, f"there is no machine {machine}")
             if cfg.runtime != "docker":
                 raise HTTPException(
-                    409, "CPUs and memory can be limited for Docker containers only."
+                    409, "CPUs, memory and docker flags can be set for Docker containers only."
                 )
+            values = self._limit_values(body, unset=True)
+            self._check_docker_args(info, values)
             what = f"Changing '{machine}'"
             try:
-                old = await asyncio.to_thread(
-                    self.host.set_container, files, machine, self._limit_values(body, unset=True)
-                )
+                old = await asyncio.to_thread(self.host.set_container, files, machine, values)
             except (SetupError, OSError) as exc:
                 raise HTTPException(409, f"{what}: {exc}") from exc
             await self._reload_or_restore(machine, old, what)
@@ -716,22 +759,44 @@ class BridgeService:
         return EnvironmentChanged(unit=await self._unit(machine), note=note)
 
     def _limits_note(self, before: dict[str, TargetConfig], after: dict[str, TargetConfig]) -> str:
-        """Which running containers keep their old limits for now."""
+        """Which running containers keep their old limits for now, and which get a new container
+        at their next start for changed docker flags."""
         names = self.registry.names()
-        waiting = [
+        changed = [n for n in before if n in after]
+        waiting = sorted(
             names.get(n, n)
-            for n, old in before.items()
-            if n in after
-            and (after[n].cpus, after[n].memory) != (old.cpus, old.memory)
+            for n in changed
+            if (after[n].cpus, after[n].memory) != (before[n].cpus, before[n].memory)
+            and (after[n].docker_args or ()) == (before[n].docker_args or ())
             and self._connected(n)
-        ]
-        if not waiting:
-            return ""
-        return (
-            f"{', '.join(sorted(waiting))} {'keeps' if len(waiting) == 1 else 'keep'} the old "
-            "limits until the next start: stop it and connect again. Its files and installed "
-            "software stay."
         )
+        recreated = [
+            n for n in changed if (after[n].docker_args or ()) != (before[n].docker_args or ())
+        ]
+        running = sorted(names.get(n, n) for n in recreated if self._connected(n))
+        stopped = sorted(names.get(n, n) for n in recreated if not self._connected(n))
+        notes = []
+        if waiting:
+            notes.append(
+                f"{', '.join(waiting)} {'keeps' if len(waiting) == 1 else 'keep'} the old limits "
+                "until the next start: stop it and connect again. Its files and installed "
+                "software stay."
+            )
+        if running:
+            notes.append(
+                f"{', '.join(running)} {'keeps' if len(running) == 1 else 'keep'} the old docker "
+                "flags until the next start: stop it and connect again. Docker cannot change "
+                "them on a container, so it is then created anew from its image: the home "
+                "folder stays, software installed elsewhere in it is gone."
+            )
+        if stopped:
+            notes.append(
+                f"{', '.join(stopped)} {'starts' if len(stopped) == 1 else 'start'} with the new "
+                "docker flags at the next connect. A container made before is then created anew "
+                "from its image: the home folder stays, software installed elsewhere in it is "
+                "gone."
+            )
+        return " ".join(notes)
 
     async def _reload_or_restore(self, machine: str, old: str, what: str) -> None:
         """Reload the gateway after an edit of the machine's file; when the gateway refuses the
@@ -934,6 +999,57 @@ class BridgeService:
         )
         return checks
 
+    # ------------------------------------------------------------------ job profiles
+
+    def job_presets(self) -> list[JobPreset]:
+        return self.presets.all()
+
+    def save_job_preset(self, preset_id: str | None, body: JobPresetIn) -> JobPreset:
+        preset = self.presets.save(preset_id, body)
+        self._changed()
+        return preset
+
+    def delete_job_preset(self, preset_id: str) -> None:
+        self.presets.delete(preset_id)
+        self._changed()
+
+    async def set_job_profile(self, unit: str, name: str, body: JobProfileSet | None) -> Bridge:
+        """Write (or, ``body`` None, remove) a job profile of a Slurm unit into its machine's
+        own file and reload the gateway; the file is put back when the gateway refuses."""
+        files = self.gateway.files
+        what = f"{'Saving' if body else 'Removing'} the job profile '{name}'"
+        async with self._host_lock, self._config_lock:
+            info, configs = await self._target_info(refresh=True)
+            cfg = self._multijob(unit, configs)
+            if not info.job_profiles:
+                raise HTTPException(
+                    409,
+                    {
+                        "message": "The computeMCP gateway on this computer does not know job "
+                        "profiles yet. Update it first.",
+                        "needs_update": True,
+                    },
+                )
+            machine = cfg.environment_of or unit
+            if not self._own_file(machine):
+                raise HTTPException(
+                    409,
+                    f"{machine} is not a file of its own (systems/{machine}.toml): change its "
+                    "job profiles there by hand.",
+                )
+            env = unit[len(machine) + 1 :] if cfg.environment_of else None
+            options = {o.key: o.value for o in body.options} if body else None
+            try:
+                old = await asyncio.to_thread(
+                    self.host.set_job_profile, files, machine, env, name, options
+                )
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"{what}: {exc}") from exc
+            await self._reload_or_restore(machine, old, what)
+            await self._target_info(refresh=True)
+        self._changed()
+        return await self._unit(unit)
+
     async def set_slurm(
         self, machine: str, settings: SlurmSettings, confirm: bool = False
     ) -> SlurmConfig:
@@ -1075,7 +1191,7 @@ class BridgeService:
 
     async def _preview(self, unit: str, request: AllocationRequest) -> dict[str, Any]:
         try:
-            return await self.gateway.preview(unit, request.overrides())
+            return await self.gateway.preview(unit, request.overrides(), request.profile)
         except GatewayError as exc:
             if exc.status == 0:
                 raise HTTPException(409, exc.message) from exc
@@ -1119,7 +1235,9 @@ class BridgeService:
                 )
             result = await self._with_apptainer(
                 unit,
-                lambda: self.gateway.shared(unit, body.request.overrides(), body.factor),
+                lambda: self.gateway.shared(
+                    unit, body.request.overrides(), body.factor, body.request.profile
+                ),
                 body.factor,
             )
         except GatewayError as exc:
@@ -1523,8 +1641,12 @@ class BridgeService:
                     jobs=bool(cfg and cfg.multijob),
                     cpus=cfg.cpus if cfg else None,
                     memory=cfg.memory if cfg else None,
+                    docker_args=list(cfg.docker_args)
+                    if cfg and cfg.docker_args is not None
+                    else None,
                     own=_own_options(cfg) if cfg else EnvironmentOptions(),
                     setup_lines=list(cfg.setup_lines) if cfg and not parent else [],
+                    job_profiles=_job_profiles(cfg) if cfg and cfg.multijob else [],
                     apptainer=self._searches.get(bridge),
                     offers=offers.offers_of(bridge),
                     open=open_tasks.get(bridge, []),
@@ -2738,4 +2860,19 @@ def _job(raw: dict[str, Any], unit: str, owners: dict[str, tuple[str, str]]) -> 
             for k, v in request.items()
             if isinstance(v, int | str) and not isinstance(v, bool)
         },
+        profile=str(params.get("profile") or ""),
     )
+
+
+def _job_profiles(cfg: TargetConfig) -> list[JobProfile]:
+    """The unit's job profiles as its table has them. Not validated: the file may hold what the
+    dashboard would not write."""
+    return [
+        JobProfile.model_construct(
+            name=name,
+            options=[
+                ProfileOption.model_construct(key=str(k), value=v) for k, v in options.items()
+            ],
+        )
+        for name, options in sorted(cfg.job_profiles.items())
+    ]

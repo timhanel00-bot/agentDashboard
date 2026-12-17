@@ -3,7 +3,7 @@
 import { ChevronRight, RotateCw } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from '../../api/types';
-import { Button, Checkbox, ErrorText, Field, Select, Spinner, TextInput } from '../../ui';
+import { Button, Checkbox, ErrorText, Field, Select, Spinner, TextArea, TextInput } from '../../ui';
 import { Limits, LimitsLocked } from '../bridge/Limits';
 import { limitText, NO_LIMIT, type LimitValues } from '../bridge/limits';
 import { UpdateAction } from './Banner';
@@ -53,6 +53,84 @@ export function LimitsField({
   return <Limits value={value} inherited={inherited} disabled={disabled} onChange={onChange} />;
 }
 
+/** Why docker flags cannot be set for a unit; '' when they can be. */
+export function noFlagsReason(unit: Unit): string {
+  if (unit.runtime !== 'docker') return '';
+  if (unit.jobs) return 'Not for containers in Slurm jobs: the job, not the gateway, decides what they may use.';
+  return '';
+}
+
+const FLAGS_HINT =
+  'One flag per line, as --flag=value. For example --memory-swap=2g with 2 GB of memory gives a container without swap, ' +
+  'as CI runners have (--memory-swap is memory plus swap). Docker cannot change these flags on a container: a change takes effect at ' +
+  'the next start, which creates the container anew from its image. Its home folder stays; software installed elsewhere in it is gone. ' +
+  'The gateway refuses flags it sets itself (--memory, --cpus, --gpus, ...) and flags that reach the host (--privileged, --volume, ' +
+  '--network, ...), and says why for each.';
+
+const flagsText = (flags: string[] | null | undefined) => (flags ?? []).join('\n');
+
+/** Further `docker create` flags of a container, one per line; null: as the machine, or none. */
+export function DockerFlags({
+  unit,
+  gateway,
+  value,
+  inherited,
+  disabled,
+  onChange,
+}: {
+  unit: Unit;
+  gateway: Gateway;
+  value: string[] | null;
+  inherited: string[] | null;
+  disabled?: boolean;
+  onChange: (value: string[] | null) => void;
+}) {
+  const [text, setText] = useState(flagsText(value));
+  // Another unit or a saved value: the text follows; typing keeps its own blank lines.
+  const key = JSON.stringify(value);
+  useEffect(() => {
+    if (JSON.stringify(parseFlags(text)) !== key) setText(flagsText(value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  if (unit.runtime !== 'docker') return null;
+  const reason = noFlagsReason(unit);
+  return (
+    <Field label="Docker flags" hint={!reason && gateway.docker_args ? FLAGS_HINT : undefined}>
+      {(id) =>
+        reason ? (
+          <div className="cx-sheet__note">{reason}</div>
+        ) : !gateway.docker_args ? (
+          <LimitsLocked action={<UpdateAction gateway={gateway} compact />}>
+            Docker flags cannot be set yet: the gateway runs an older computeMCP that does not know them.
+          </LimitsLocked>
+        ) : (
+          <TextArea
+            id={id}
+            rows={3}
+            spellCheck={false}
+            value={text}
+            placeholder={inherited?.length ? `as the machine:\n${flagsText(inherited)}` : '--memory-swap=2g'}
+            disabled={disabled}
+            onChange={(e) => {
+              setText(e.target.value);
+              onChange(parseFlags(e.target.value));
+            }}
+          />
+        )
+      }
+    </Field>
+  );
+}
+
+/** The flags of the text, one per line; null when there are none. */
+export function parseFlags(text: string): string[] | null {
+  const flags = text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  return flags.length ? flags : null;
+}
+
 const BUILD = [
   { value: '', label: 'as the machine' },
   { value: 'login', label: 'on the login host' },
@@ -67,6 +145,7 @@ const YES_NO = [
 export const EMPTY_OPTIONS: Options = {
   cpus: null,
   memory: null,
+  docker_args: null,
   host_home: null,
   auto_connect: null,
   sandbox: null,
@@ -76,14 +155,17 @@ export const EMPTY_OPTIONS: Options = {
 /** A home folder as the backend takes it: an absolute path without spaces, or empty. */
 export const badHome = (value: string | null) => !!value && !/^\/[A-Za-z0-9_./@+-]+$/.test(value);
 
-/** Home folder, connecting at the gateway's start, and how Apptainer builds the container. */
+/** Home folder, connecting at the gateway's start, further docker flags, and how Apptainer
+ * builds the container. */
 export function MoreOptions({
   machine,
+  gateway,
   value,
   disabled,
   onChange,
 }: {
   machine: Unit;
+  gateway: Gateway;
   value: Options;
   disabled?: boolean;
   onChange: (value: Options) => void;
@@ -117,6 +199,14 @@ export function MoreOptions({
         onChange={(on) => onChange({ ...value, auto_connect: on || null })}
       />
       {machine.second_factor && <div className="cx-sheet__note">Not for a login that asks for a one-time code.</div>}
+      <DockerFlags
+        unit={machine}
+        gateway={gateway}
+        value={value.docker_args ?? null}
+        inherited={machine.docker_args ?? null}
+        disabled={disabled}
+        onChange={(docker_args) => onChange({ ...value, docker_args })}
+      />
       {machine.runtime === 'apptainer' && (
         <>
           <Field label="Writable copy of the image (sandbox)">
@@ -177,10 +267,17 @@ export function limitsLine(unit: Unit): string | null {
   return `${limitText(limitsOf(unit))}${inherited}${partly}`;
 }
 
-/** The keys of `now` that differ from `before`, for a PATCH that leaves the rest alone. */
+/** The keys of `now` that differ from `before`, for a PATCH that leaves the rest alone. Lists
+ * count by their content. */
 export function changedKeys<T extends object>(before: T, now: T): Partial<T> {
-  return Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k as keyof T])) as Partial<T>;
+  return Object.fromEntries(
+    Object.entries(now).filter(([k, v]) => JSON.stringify(v ?? null) !== JSON.stringify(before[k as keyof T] ?? null)),
+  ) as Partial<T>;
 }
+
+/** The summary of the "Advanced" part for a machine's environments. */
+export const advancedSummary = (machine: Unit) =>
+  machine.runtime === 'apptainer' ? 'home folder, start, build' : machine.runtime === 'docker' && !machine.jobs ? 'home folder, start, docker flags' : 'home folder, start';
 
 /** What was saved but waits for the container's next start, with the way there. */
 export function NextStart({ note, unit, onDone }: { note: string; unit: Unit; onDone: () => void }) {
@@ -218,14 +315,16 @@ export function NextStart({ note, unit, onDone }: { note: string; unit: Unit; on
   );
 }
 
-/** CPUs and memory of a machine's default container, changed on the spot. */
+/** CPUs, memory and docker flags of a machine's default container, changed on the spot. */
 export function MachineLimits({ machine, gateway }: { machine: Unit; gateway: Gateway }) {
-  const [value, setValue] = useState(limitsOf(machine));
+  const saved = { ...limitsOf(machine), docker_args: machine.docker_args ?? null };
+  const [value, setValue] = useState(saved);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => setValue({ cpus: machine.cpus, memory: machine.memory }), [machine.id, machine.cpus, machine.memory]);
-  const changes = changedKeys(limitsOf(machine), value);
+  const savedKey = JSON.stringify(saved);
+  useEffect(() => setValue(JSON.parse(savedKey) as typeof saved), [machine.id, savedKey]);
+  const changes = changedKeys(saved, value);
   const changed = Object.keys(changes).length > 0;
   async function save() {
     setBusy(true);
@@ -240,16 +339,24 @@ export function MachineLimits({ machine, gateway }: { machine: Unit; gateway: Ga
   }
   return (
     <div className="cx-editor">
-      <LimitsField unit={machine} gateway={gateway} value={value} inherited={null} disabled={busy} onChange={setValue} />
+      <LimitsField unit={machine} gateway={gateway} value={value} inherited={null} disabled={busy} onChange={(v) => setValue({ ...value, ...v })} />
+      <DockerFlags
+        unit={machine}
+        gateway={gateway}
+        value={value.docker_args}
+        inherited={null}
+        disabled={busy}
+        onChange={(docker_args) => setValue({ ...value, docker_args })}
+      />
       {machine.can_have_environments && !noLimitsReason(machine) && (
         <div className="cx-sheet__note">Its environments get the same, unless they have values of their own.</div>
       )}
       {changed && (
         <div className="cx-sheet__row">
           <Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>
-            Save limits
+            Save
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setValue(limitsOf(machine))}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => setValue(saved)}>
             Undo
           </Button>
           {busy && <Spinner />}

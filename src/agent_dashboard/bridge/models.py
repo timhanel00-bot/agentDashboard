@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     Field,
@@ -88,6 +88,11 @@ class ContainerLimits(DomainModel):
 
     cpus: int | None = Field(default=None, ge=0, le=100_000)
     memory: str | None = Field(default=None, max_length=20, pattern=_LIMIT_MEMORY)
+    # Further ``docker create`` flags, one per entry (``--flag=value``). The gateway's computeMCP
+    # decides which pass and names the reason for every one it refuses.
+    docker_args: list[Annotated[str, Field(max_length=300)]] | None = Field(
+        default=None, max_length=32
+    )
 
     @field_validator("memory")
     @classmethod
@@ -185,9 +190,13 @@ class Bridge(DomainModel):
     # nowhere, 0: no limit), and what its own table sets.
     cpus: int | None = None
     memory: str | None = None
+    docker_args: list[str] | None = None
     own: EnvironmentOptions = Field(default_factory=EnvironmentOptions)
     # A machine's ``provision-env``: lines the gateway runs on the host before the runtime.
     setup_lines: list[str] = Field(default_factory=list)
+    # A Slurm unit's job profiles: named sbatch options a job of it can pick (its own only; an
+    # environment does not inherit its machine's).
+    job_profiles: list[JobProfile] = Field(default_factory=list)
     # The last search for Apptainer on a machine's host, since the dashboard started.
     apptainer: RuntimeSearch | None = None
     offers: list[ScopeOffer] = Field(default_factory=list)
@@ -278,6 +287,10 @@ class BridgeTargets(DomainModel):
     environments: bool = False
     # The gateway knows limits of a container (its routes have ``container_limits``).
     limits: bool = False
+    # The gateway takes further ``docker create`` flags (``container_limits.docker_args``).
+    docker_args: bool = False
+    # The gateway knows job profiles (a Slurm job picks named sbatch options).
+    job_profiles: bool = False
     # The dashboard can update the gateway to ``source`` (it runs as the dashboard's service).
     can_update: bool = False
     # The computeMCP the dashboard installs: a pip requirement or a checkout.
@@ -571,6 +584,80 @@ class SlurmOption(DomainModel):
         return self
 
 
+# Options a job profile cannot set: the gateway's own, and the mapping (a table, not an option).
+PROFILE_RESERVED = ("parsable", "quiet", "wrap", "mapping")
+PROFILE_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+
+
+class ProfileOption(DomainModel):
+    """One sbatch option of a job profile or preset, without the leading ``--``; as a manual
+    option, and ``account`` is one too."""
+
+    key: str = Field(pattern=_OPTION)
+    value: OptionValue
+
+    @model_validator(mode="after")
+    def _check(self) -> ProfileOption:
+        if self.key.lower() in PROFILE_RESERVED:
+            raise ValueError(f"'{self.key}' cannot be an option of a job profile")
+        if not _no_breaks(self.value):
+            raise ValueError(f"the value of '{self.key}' has a line break")
+        return self
+
+
+def _unique_keys(options: list[ProfileOption]) -> list[ProfileOption]:
+    keys = [o.key for o in options]
+    twice = sorted({k for k in keys if keys.count(k) > 1})
+    if twice:
+        raise ValueError(f"{', '.join(twice)} is given more than once")
+    return options
+
+
+class JobProfile(DomainModel):
+    """A job profile of a Slurm unit: computeMCP's ``job-profiles.<name>``. A job that picks it
+    gets these options over the machine's ``[slurm.sbatch]``."""
+
+    name: str = Field(pattern=PROFILE_NAME)
+    options: list[ProfileOption] = Field(default_factory=list, max_length=40)
+
+    @field_validator("options")
+    @classmethod
+    def _unique(cls, options: list[ProfileOption]) -> list[ProfileOption]:
+        return _unique_keys(options)
+
+
+class JobProfileSet(DomainModel):
+    """The options to write for a unit's job profile."""
+
+    options: list[ProfileOption] = Field(min_length=1, max_length=40)
+
+    @field_validator("options")
+    @classmethod
+    def _unique(cls, options: list[ProfileOption]) -> list[ProfileOption]:
+        return _unique_keys(options)
+
+
+class JobPresetIn(DomainModel):
+    """A job preset of the user's library: what a unit's job profile starts from."""
+
+    name: str = Field(min_length=1, max_length=60)
+    # The profile name a drop proposes.
+    profile: str = Field(pattern=PROFILE_NAME)
+    description: str = Field(default="", max_length=300)
+    options: list[ProfileOption] = Field(default_factory=list, max_length=40)
+
+    @field_validator("options")
+    @classmethod
+    def _unique(cls, options: list[ProfileOption]) -> list[ProfileOption]:
+        return _unique_keys(options)
+
+
+class JobPreset(JobPresetIn):
+    id: str
+    # One of the dashboard's: copied before it is changed.
+    builtin: bool = False
+
+
 class SlurmStage(DomainModel):
     """What ``sbatch`` (or ``srun`` inside the job) receives besides the calculated request."""
 
@@ -696,10 +783,12 @@ class AllocationRequest(DomainModel):
     cpus_per_node: int | None = Field(default=None, ge=1, le=100_000)
     mem_per_node: str | None = Field(default=None, max_length=20, pattern=_MEMORY)
     mode: AllocationMode | None = None
+    # A job profile of the unit (null: none).
+    profile: str | None = Field(default=None, pattern=PROFILE_NAME)
 
     def overrides(self) -> dict[str, int | str]:
         out: dict[str, int | str] = {}
-        for key, value in self.model_dump().items():
+        for key, value in self.model_dump(exclude={"profile"}).items():
             if value not in (None, ""):
                 out[key.replace("_", "-")] = value
         return out
@@ -751,6 +840,8 @@ class SlurmJob(DomainModel):
     task_name: str = ""
     owner: str = ""
     request: dict[str, int | str] = Field(default_factory=dict)
+    # The job profile it was submitted with ("" none).
+    profile: str = ""
 
 
 class SharedJobRequest(DomainModel):

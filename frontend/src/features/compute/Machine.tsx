@@ -14,7 +14,7 @@ import type { UnitGroup } from '../bridge/units';
 import { unitColour } from '../bridge/units';
 import { JobLane } from './Jobs';
 import { UpdateAction } from './Banner';
-import { Advanced, badHome, EMPTY_OPTIONS, limitsOf, LimitsField, MoreOptions, noLimitsReason, startLimits } from './EnvOptions';
+import { Advanced, advancedSummary, badHome, EMPTY_OPTIONS, limitsOf, LimitsField, MoreOptions, noLimitsReason, startLimits } from './EnvOptions';
 import { idleShort, idleText, type Gateway, type Unit } from './derive';
 import { SPRING } from './Hub';
 import type { RackLayout } from './layout';
@@ -103,6 +103,7 @@ export function Rack({
   dimMachine,
   dragging,
   over,
+  preset = null,
   onPort,
 }: {
   group: UnitGroup<Unit>;
@@ -115,6 +116,8 @@ export function Rack({
   dragging: boolean;
   /** The image is over this rack. */
   over: boolean;
+  /** A job preset is dragged: the drop target under it ('' none); null when none is dragged. */
+  preset?: string | null;
   onPort: (unit: string, e: ReactPointerEvent) => void;
 }) {
   const select = useCompute((s) => s.select);
@@ -254,6 +257,7 @@ export function Rack({
               h={module.rect.h}
               dim={dimUnit(unit.id)}
               now={now}
+              drop={preset === null ? null : preset === `unit:${unit.id}` ? 'over' : unit.jobs && unit.configured ? 'can' : 'no'}
               onPort={onPort}
             />
           );
@@ -360,6 +364,7 @@ function Module({
   h,
   dim,
   now,
+  drop = null,
   onPort,
 }: {
   unit: Unit;
@@ -369,6 +374,8 @@ function Module({
   h: number;
   dim: boolean;
   now: number;
+  /** A job preset is dragged: it can drop here, is over it, or this unit does not take one. */
+  drop?: 'can' | 'over' | 'no' | null;
   onPort: (unit: string, e: ReactPointerEvent) => void;
 }) {
   const select = useCompute((s) => s.select);
@@ -381,9 +388,10 @@ function Module({
   const laned = unit.jobs && unit.configured;
   return (
     <motion.div
-      className={`cx-module${laned ? ' cx-module--laned' : ''}${selected ? ' cx-module--selected' : ''}${unit.configured ? '' : ' cx-module--ghost'}${dim ? ' cx-dim' : ''}`}
+      className={`cx-module${laned ? ' cx-module--laned' : ''}${selected ? ' cx-module--selected' : ''}${unit.configured ? '' : ' cx-module--ghost'}${dim ? ' cx-dim' : ''}${drop ? ` cx-module--drop-${drop}` : ''}`}
       style={{ ['--cx-unit' as string]: unitColour(colour), height: h }}
       data-unit={unit.id}
+      data-drop={`unit:${unit.id}`}
       initial={{ opacity: 0, x: -12, y }}
       animate={{ opacity: 1, x: 0, y }}
       exit={{ opacity: 0, x: -12 }}
@@ -578,8 +586,8 @@ export function EnvForm({ machine, gateway, image: initial }: { machine: Unit; g
         onChange={(e) => setIdle(e.target.value)}
       />
       <Checkbox label={`Offer it where ${machineName} is offered`} checked={like} disabled={busy} onChange={setLike} />
-      <Advanced summary={machine.runtime === 'apptainer' ? 'home folder, start, build' : 'home folder, start'}>
-        <MoreOptions machine={machine} value={more} disabled={busy} onChange={setMore} />
+      <Advanced summary={advancedSummary(machine)}>
+        <MoreOptions machine={machine} gateway={gateway} value={more} disabled={busy} onChange={setMore} />
       </Advanced>
       <div className="cx-envform__actions">
         <Button size="sm" variant="primary" disabled={busy || !ready} onClick={() => void create()}>

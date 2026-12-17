@@ -680,5 +680,5 @@ def test_example_gateway_config_is_understood():
 def test_default_kit_source_is_pinned_to_a_commit():
     """An unpinned git URL would build the kit from the default branch, not the tested commit."""
     url, _, ref = mounts.DEFAULT_SOURCE.rpartition("@")
-    assert url == "git+https://github.com/psychocoderHPC-bot/computeMCP"
+    assert url == "git+https://github.com/timhanel00-bot/computeMCP"
     assert re.fullmatch(r"[0-9a-f]{40}", ref)
