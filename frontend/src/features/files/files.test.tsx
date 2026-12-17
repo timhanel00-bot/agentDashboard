@@ -100,19 +100,19 @@ describe('HostEmbedFlow', () => {
         onCancel={() => {}}
       />,
     );
-    const button = await screen.findByRole('button', { name: 'Embed' });
+    const button = await screen.findByRole('button', { name: 'Copy in' });
     await waitFor(() => expect((button as HTMLInputElement).disabled).toBe(false));
 
     fireEvent.change(screen.getByLabelText('How'), { target: { value: 'link' } });
     await screen.findByText('Every task of project p sees it.');
-    expect((screen.getByRole('button', { name: 'Embed' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Link read-only' }) as HTMLInputElement).disabled).toBe(true);
     const boxes = screen.getAllByLabelText('I understand');
     expect(boxes).toHaveLength(2);
     fireEvent.click(boxes[0]);
-    expect((screen.getByRole('button', { name: 'Embed' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Link read-only' }) as HTMLInputElement).disabled).toBe(true);
     fireEvent.click(boxes[1]);
-    expect((screen.getByRole('button', { name: 'Embed' }) as HTMLInputElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Embed' }));
+    expect((screen.getByRole('button', { name: 'Link read-only' }) as HTMLInputElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Link read-only' }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     const create = requests.find((r) => r.url.endsWith('/api/agents/a1/embeds'));
     expect(create?.body).toMatchObject({
@@ -138,7 +138,7 @@ describe('HostEmbedFlow', () => {
       <HostEmbedFlow target={{ id: 'a1', kind: 'agent', name: 'worker' }} source={{ kind: 'path', path: '/home/u/env', isDir: true }}
         onDone={onDone} onCancel={() => {}} />,
     );
-    const button = await screen.findByRole('button', { name: 'Embed' });
+    const button = await screen.findByRole('button', { name: 'Copy in' });
     await waitFor(() => expect((button as HTMLInputElement).disabled).toBe(false));
     fireEvent.change(screen.getByLabelText('Put it at'), { target: { value: ' ~/.local ' } });
     fireEvent.change(screen.getByLabelText('Then run'), { target: { value: './install.sh' } });

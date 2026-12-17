@@ -143,7 +143,7 @@ export function PresetDialog({
           <SectionBody draft={agent} update={update} />
         </Section>
       ))}
-      <Section title="Files">
+      <Section title="Files and folders copied in">
         <PresetFiles value={draft.files} onChange={(files) => change({ files })} />
         {left.length > 0 && (
           <div className="pr-muted" role="note">

@@ -160,8 +160,10 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   Attention (top bar) until you resolve it.
 - **Skills.** The Skills view edits the shared skill repository (with history). Assign skills
   to an agent or a group in the inspector's Skills tab. Every agent has `network-messaging`.
-- **Files.** In the Files tab, drop files or name a host path to copy or link into the agent's
-  workspace. Files embedded in a group reach every member; remove them in the group.
+- **Files.** Two ways to give an agent host files and folders. In the *Copied in* tab, drop them or
+  name a host path: the agent gets its own copy (or clone) and may change it. What is copied into
+  a group reaches every member; remove it in the group. *Read-only* shares (tab, view and bundles)
+  let agents read host paths without changing them.
 - **Compute.** The Compute view connects terok agents to containers on other machines (HPC clusters,
   GPU hosts) through a [computeMCP](https://github.com/psychocoderHPC-bot/computeMCP) gateway on
   the host: a map of machines, their environments (several containers behind one login) and the

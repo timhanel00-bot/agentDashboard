@@ -1,4 +1,4 @@
-/** Inspector tab "Files": drop zone, host path picker and the list of embeds of a node. */
+/** Inspector tab "Copied in": drop zone, host path picker and the list of embeds of a node. */
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard, useServerEvent } from '../../app/store';
@@ -64,13 +64,16 @@ export function FilesTab({ node }: { node: GraphNode }) {
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
       >
-        <div>Drop files or folders here to copy them into {node.kind === 'group' ? 'every member' : 'this agent'}.</div>
+        <div>
+          Drop files or folders here to copy them into {node.kind === 'group' ? 'every member' : 'this agent'}. Each agent gets
+          its own copy and may change it; the original on the host stays as it is.
+        </div>
         <Button size="sm" onClick={() => setStep({ kind: 'picking' })}>
           Choose a host path…
         </Button>
       </div>
       {node.kind === 'group' && (
-        <div className="ad-embed-flow__muted">Group embeds apply to every member, including agents that join later.</div>
+        <div className="ad-embed-flow__muted">What is copied into a group reaches every member, including agents that join later.</div>
       )}
       {step.kind === 'picking' && (
         <PathPicker onPick={(source) => setStep({ kind: 'host', source })} onCancel={() => setStep({ kind: 'idle' })} />
@@ -108,7 +111,7 @@ function EmbedList({
   const nodes = useDashboard((s) => s.nodes);
   const [error, setError] = useState<unknown>(null);
   if (embeds === null) return null;
-  if (!embeds.length) return <EmptyState>Nothing embedded yet.</EmptyState>;
+  if (!embeds.length) return <EmptyState>Nothing copied in yet.</EmptyState>;
   const nameOf = (id: string) => nodes[id]?.name ?? id;
 
   async function remove(embed: Embed | AgentEmbed) {
@@ -129,7 +132,7 @@ function EmbedList({
   const anyStuck = embeds.some((e) => e.placements.some((p) => p.status !== 'placed'));
   return (
     <Section
-      title="Embedded"
+      title={node.kind === 'group' ? 'Copied into every member' : 'Copied into this agent'}
       actions={
         node.kind === 'agent' && anyStuck ? (
           <Button size="sm" onClick={() => retryEmbeds(node.id).then(onChange, setError)}>
@@ -151,7 +154,7 @@ function EmbedList({
                 <Badge tone="accent">{e.mode}</Badge>
                 {e.mode === 'link' && <Badge>read-only</Badge>}
                 <Badge tone={status.tone}>{status.text}</Badge>
-                {inherited && <Badge title={`Embedded in the group ${nameOf(inherited)}`}>from {nameOf(inherited)}</Badge>}
+                {inherited && <Badge title={`Copied into the group ${nameOf(inherited)}`}>from {nameOf(inherited)}</Badge>}
                 {e.from_preset && <Badge title="Given by the agent's preset">from preset</Badge>}
                 {e.fresh && <Badge title="The host path is read anew for each agent it is placed into">read anew</Badge>}
                 <span className="ad-spacer" />
@@ -166,7 +169,7 @@ function EmbedList({
                   <Button
                     size="sm"
                     variant="ghost"
-                    title={`A group embed applies to every member: remove it in ${nameOf(inherited)}, or move this agent out of the group`}
+                    title={`What is copied into a group reaches every member: remove it in ${nameOf(inherited)}, or move this agent out of the group`}
                     onClick={() => useDashboard.getState().select(inherited)}
                   >
                     Remove in {nameOf(inherited)}…
