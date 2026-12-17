@@ -48,6 +48,11 @@ CAPABILITIES: dict[str, str] = {
         "Delete agents and groups (a group with everything inside); never yourself or a node "
         "that holds more than you."
     ),
+    "presets.configure": (
+        "Create, change and delete presets, the starting values of new agents: name, "
+        "instructions, skills, capabilities and options, never more than you could hand out. "
+        "Agents that exist keep their settings. Only the user grants it."
+    ),
     "skills.read": "Read the shared skill repository and its history.",
     "skills.write": "Add and edit skills; every change is a recorded revision.",
     "transcripts.read": "Read other agents' transcripts, event logs and messages.",
@@ -122,7 +127,7 @@ REQUIRES: dict[str, str] = {"tasks.observe": "transcripts.read"}
 
 # Capabilities that only the user grants (module docstring).
 USER_GRANTED: frozenset[str] = frozenset(
-    {"bridges.spawn", "bridges.manage", "bridges.inspect", "tasks.command"}
+    {"bridges.spawn", "bridges.manage", "bridges.inspect", "tasks.command", "presets.configure"}
 )
 
 

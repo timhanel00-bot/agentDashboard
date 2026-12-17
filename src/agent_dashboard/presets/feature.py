@@ -15,6 +15,7 @@ from fastapi import APIRouter, Response
 from pydantic import BaseModel, Field
 
 from agent_dashboard.domain.graph import AgentNode, Position
+from agent_dashboard.presets import operations  # noqa: F401 - registers the control operations
 from agent_dashboard.presets.loader import Preset, PresetLibrary
 from agent_dashboard.presets.logo import HEADERS
 from agent_dashboard.presets.service import PresetService

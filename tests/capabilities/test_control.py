@@ -86,6 +86,8 @@ def test_every_operation_has_a_case():
     repos |= {op for op in OPERATIONS if op.startswith("bridges.")}
     # The board.* operations need task items; tests/board covers them.
     repos |= {op for op in OPERATIONS if op.startswith("board.")}
+    # The presets.* operations write presets; tests/presets/test_operations covers them.
+    repos |= {op for op in OPERATIONS if op.startswith("presets.")}
     assert set(VALID_CALLS) == set(OPERATIONS) - {"control.list"} - repos
 
 
@@ -124,6 +126,8 @@ async def test_control_list_shows_only_held_operations(services):
         "skills.history",
         "repos.list",
         "repos.submit",
+        "presets.list",
+        "presets.read",
     }
 
 
