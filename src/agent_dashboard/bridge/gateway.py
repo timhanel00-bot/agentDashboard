@@ -99,6 +99,9 @@ class TargetConfig:
     # The container's home directory on the host: ``host-home`` (never inherited by an
     # environment), else ``<storage>/<name>/home``, else "".
     home: str = ""
+    # ``job-profiles``: name -> sbatch options, of this unit's own table (an environment does not
+    # inherit its machine's).
+    job_profiles: dict[str, dict[str, Any]] = field(default_factory=dict, hash=False, compare=False)
 
 
 @dataclass
@@ -162,6 +165,7 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
             memory=_memory(container.get("memory")),
             docker_args=_args(container.get("docker-args")),
             own={**container, **{k: raw[k] for k in ("auto_connect",) if k in raw}},
+            job_profiles=_profiles(raw.get("job-profiles")),
         )
         machine = replace(machine, home=_home(name, container.get("host-home"), machine.storage))
         found[name] = machine
@@ -184,8 +188,15 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
                 else machine.docker_args,
                 own=dict(table),
                 can_have_environments=False,
+                job_profiles=_profiles(table.get("job-profiles")),
             )
     return found
+
+
+def _profiles(value: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(value, dict):
+        return {}
+    return {str(k): dict(v) for k, v in value.items() if isinstance(v, dict)}
 
 
 def _lines(value: Any) -> tuple[str, ...]:
@@ -330,16 +341,26 @@ class GatewayClient:
             "POST", f"/v1/targets/{_q(target)}/open", body, timeout=CONNECT_TIMEOUT_S
         )
 
-    async def preview(self, target: str, overrides: dict[str, Any]) -> dict[str, Any]:
+    async def preview(
+        self, target: str, overrides: dict[str, Any], profile: str | None = None
+    ) -> dict[str, Any]:
         """What sbatch and srun would receive; computed by the gateway without a login."""
-        body = {"set": overrides} if overrides else {}
+        body: dict[str, Any] = {"set": overrides} if overrides else {}
+        if profile:
+            body["profile"] = profile
         return await self.call("POST", f"/v1/targets/{_q(target)}/preview", body)
 
     async def shared(
-        self, target: str, overrides: dict[str, Any], factor: str | None = None
+        self,
+        target: str,
+        overrides: dict[str, Any],
+        factor: str | None = None,
+        profile: str | None = None,
     ) -> dict[str, Any]:
         """Open the login and start (or reuse) the target's shared job."""
         body: dict[str, Any] = {"set": overrides} if overrides else {}
+        if profile:
+            body["profile"] = profile
         if factor:
             body["factor"] = factor
         return await self.call(

@@ -544,6 +544,37 @@ in and starts the shared job with the defaults. Closing the login, a lost connec
 the gateway never ends a job; **Cancel job**, the time limit and Slurm do. Closing a bridge for a
 task cancels that task's private jobs.
 
+### Job profiles
+
+A **job profile** is a named set of further `sbatch` options that a job of one unit can pick,
+such as another partition or a longer time limit. It is computeMCP's
+`job-profiles.<name>` in the unit's table of the machine's file; a job that picks it gets these
+options over the machine's Slurm settings, and an option of the profile replaces the machine's
+value of the same name. An environment has profiles of its own and does not get those of the
+machine.
+
+On the Map, the shelf shows the **job presets** below the images as soon as a unit runs in Slurm
+jobs. The dashboard brings five generic ones (a short test, a long run, another partition, no GPU,
+the whole node); **+ preset** adds one of your own, and a click on a preset shows it, with **Copy and
+change** for the dashboard's. Drag a preset onto a unit: the units in Slurm jobs light up, and the
+drop opens the unit's panel with the profile filled in from the preset. Check the values (the
+generic partition preset has none yet: `sinfo` on the login host lists the partitions) and save;
+the profile is written into the machine's file and the gateway reloads, or gets the old file back
+when it refuses. The panel lists the unit's profiles, to change or remove, and **Add from a
+preset** does the same as a drop.
+
+When a unit has profiles, its panel asks which one the shared job uses, and the preview shows its
+options. Agents see the profiles of their targets (`job_profiles` in `computeMCP_targets`) and
+pick one with `profile` in `computeMCP_job_start`. The job's panel names the profile it was
+submitted with. Profiles need a computeMCP that knows them; with an older one the panel says to
+update it first. Presets are kept in the dashboard's database and backed up with it.
+
+A cluster whose default partition has no GPUs refuses a job that asks for one with `Requested
+node configuration is not available`. Either set the partition in the machine's Slurm settings,
+or give the unit a profile with a GPU partition and start its jobs with that profile. For an
+environment that needs no GPU on such a machine, **CPU only** (`gpus-per-node = 0`, which takes
+the place of the GPU request) with a CPU partition gets it a job without one.
+
 ## Updating the gateway
 
 Environments need computeMCP from the environments pull request, pinned by commit in

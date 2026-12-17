@@ -64,6 +64,7 @@ from agent_dashboard.bridge.gateway import (
     gateway_port,
 )
 from agent_dashboard.bridge.host_setup import HostSetup, RestartNeeded, SetupError, update_by_hand
+from agent_dashboard.bridge.job_presets import JobPresets
 from agent_dashboard.bridge.models import (
     AgentBridge,
     AllocationRequest,
@@ -80,10 +81,15 @@ from agent_dashboard.bridge.models import (
     GatewayFileEdit,
     GatewayFileResult,
     GatewayFileText,
+    JobPreset,
+    JobPresetIn,
+    JobProfile,
+    JobProfileSet,
     NewEnvironment,
     NewTarget,
     OfferEntry,
     OpenTask,
+    ProfileOption,
     ProjectBridgeResult,
     RuntimeSearch,
     ScopeBridge,
@@ -250,6 +256,7 @@ class BridgeService:
     def __init__(self, services: Services) -> None:
         self.services = services
         self.registry = BridgeRegistry(services.store)
+        self.presets = JobPresets(services.store)
         self.gateway: Any = GatewayClient()
         self.store = ClientStore(services.config.state_dir / "compute-clients.json")
         self.kit = mounts.kit_dir(services.config.state_dir)
@@ -335,10 +342,20 @@ class BridgeService:
                     if containers
                     else await asyncio.to_thread(self.host.knows_docker_args)
                 )
+                slurm_routes = [
+                    r for n, r in routes.items() if configs.get(n, TargetConfig(n)).multijob
+                ]
+                info.job_profiles = (
+                    all("job_profiles" in r for r in slurm_routes)
+                    if slurm_routes
+                    else await asyncio.to_thread(self.host.knows_job_profiles)
+                )
                 if not info.targets:
                     info.detail = f"No targets are configured in {files.config}."
         info.source = mounts.source_spec()
-        old = routes and not (info.environments and info.limits and info.docker_args)
+        old = routes and not (
+            info.environments and info.limits and info.docker_args and info.job_profiles
+        )
         if info.available and (old or self.host.outdated()):
             info.can_update = await asyncio.to_thread(self.host.own_gateway)
         self._info = (time.monotonic(), info, configs)
@@ -982,6 +999,57 @@ class BridgeService:
         )
         return checks
 
+    # ------------------------------------------------------------------ job profiles
+
+    def job_presets(self) -> list[JobPreset]:
+        return self.presets.all()
+
+    def save_job_preset(self, preset_id: str | None, body: JobPresetIn) -> JobPreset:
+        preset = self.presets.save(preset_id, body)
+        self._changed()
+        return preset
+
+    def delete_job_preset(self, preset_id: str) -> None:
+        self.presets.delete(preset_id)
+        self._changed()
+
+    async def set_job_profile(self, unit: str, name: str, body: JobProfileSet | None) -> Bridge:
+        """Write (or, ``body`` None, remove) a job profile of a Slurm unit into its machine's
+        own file and reload the gateway; the file is put back when the gateway refuses."""
+        files = self.gateway.files
+        what = f"{'Saving' if body else 'Removing'} the job profile '{name}'"
+        async with self._host_lock, self._config_lock:
+            info, configs = await self._target_info(refresh=True)
+            cfg = self._multijob(unit, configs)
+            if not info.job_profiles:
+                raise HTTPException(
+                    409,
+                    {
+                        "message": "The computeMCP gateway on this computer does not know job "
+                        "profiles yet. Update it first.",
+                        "needs_update": True,
+                    },
+                )
+            machine = cfg.environment_of or unit
+            if not self._own_file(machine):
+                raise HTTPException(
+                    409,
+                    f"{machine} is not a file of its own (systems/{machine}.toml): change its "
+                    "job profiles there by hand.",
+                )
+            env = unit[len(machine) + 1 :] if cfg.environment_of else None
+            options = {o.key: o.value for o in body.options} if body else None
+            try:
+                old = await asyncio.to_thread(
+                    self.host.set_job_profile, files, machine, env, name, options
+                )
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"{what}: {exc}") from exc
+            await self._reload_or_restore(machine, old, what)
+            await self._target_info(refresh=True)
+        self._changed()
+        return await self._unit(unit)
+
     async def set_slurm(
         self, machine: str, settings: SlurmSettings, confirm: bool = False
     ) -> SlurmConfig:
@@ -1123,7 +1191,7 @@ class BridgeService:
 
     async def _preview(self, unit: str, request: AllocationRequest) -> dict[str, Any]:
         try:
-            return await self.gateway.preview(unit, request.overrides())
+            return await self.gateway.preview(unit, request.overrides(), request.profile)
         except GatewayError as exc:
             if exc.status == 0:
                 raise HTTPException(409, exc.message) from exc
@@ -1167,7 +1235,9 @@ class BridgeService:
                 )
             result = await self._with_apptainer(
                 unit,
-                lambda: self.gateway.shared(unit, body.request.overrides(), body.factor),
+                lambda: self.gateway.shared(
+                    unit, body.request.overrides(), body.factor, body.request.profile
+                ),
                 body.factor,
             )
         except GatewayError as exc:
@@ -1576,6 +1646,7 @@ class BridgeService:
                     else None,
                     own=_own_options(cfg) if cfg else EnvironmentOptions(),
                     setup_lines=list(cfg.setup_lines) if cfg and not parent else [],
+                    job_profiles=_job_profiles(cfg) if cfg and cfg.multijob else [],
                     apptainer=self._searches.get(bridge),
                     offers=offers.offers_of(bridge),
                     open=open_tasks.get(bridge, []),
@@ -2789,4 +2860,19 @@ def _job(raw: dict[str, Any], unit: str, owners: dict[str, tuple[str, str]]) -> 
             for k, v in request.items()
             if isinstance(v, int | str) and not isinstance(v, bool)
         },
+        profile=str(params.get("profile") or ""),
     )
+
+
+def _job_profiles(cfg: TargetConfig) -> list[JobProfile]:
+    """The unit's job profiles as its table has them. Not validated: the file may hold what the
+    dashboard would not write."""
+    return [
+        JobProfile.model_construct(
+            name=name,
+            options=[
+                ProfileOption.model_construct(key=str(k), value=v) for k, v in options.items()
+            ],
+        )
+        for name, options in sorted(cfg.job_profiles.items())
+    ]

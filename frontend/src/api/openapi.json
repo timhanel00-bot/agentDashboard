@@ -1092,6 +1092,18 @@
               }
             ],
             "title": "Nodes"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
           }
         },
         "title": "AllocationRequest",
@@ -1971,6 +1983,13 @@
             "title": "Image",
             "type": "string"
           },
+          "job_profiles": {
+            "items": {
+              "$ref": "#/components/schemas/JobProfile"
+            },
+            "title": "Job Profiles",
+            "type": "array"
+          },
           "jobs": {
             "default": false,
             "title": "Jobs",
@@ -2096,6 +2115,7 @@
           "docker_args",
           "own",
           "setup_lines",
+          "job_profiles",
           "apptainer",
           "offers",
           "open"
@@ -2571,6 +2591,11 @@
             "title": "Gateway",
             "type": "string"
           },
+          "job_profiles": {
+            "default": false,
+            "title": "Job Profiles",
+            "type": "boolean"
+          },
           "kit": {
             "default": false,
             "title": "Kit",
@@ -2625,6 +2650,7 @@
           "environments",
           "limits",
           "docker_args",
+          "job_profiles",
           "can_update",
           "source"
         ],
@@ -6265,6 +6291,133 @@
         "title": "InstantiateRequest",
         "type": "object"
       },
+      "JobPreset": {
+        "properties": {
+          "builtin": {
+            "default": false,
+            "title": "Builtin",
+            "type": "boolean"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileOption"
+            },
+            "maxItems": 40,
+            "title": "Options",
+            "type": "array"
+          },
+          "profile": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Profile",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "profile",
+          "description",
+          "options",
+          "id",
+          "builtin"
+        ],
+        "title": "JobPreset",
+        "type": "object"
+      },
+      "JobPresetIn": {
+        "description": "A job preset of the user's library: what a unit's job profile starts from.",
+        "properties": {
+          "description": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileOption"
+            },
+            "maxItems": 40,
+            "title": "Options",
+            "type": "array"
+          },
+          "profile": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Profile",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "profile"
+        ],
+        "title": "JobPresetIn",
+        "type": "object"
+      },
+      "JobProfile": {
+        "description": "A job profile of a Slurm unit: computeMCP's ``job-profiles.<name>``. A job that picks it\ngets these options over the machine's ``[slurm.sbatch]``.",
+        "properties": {
+          "name": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileOption"
+            },
+            "maxItems": 40,
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "options"
+        ],
+        "title": "JobProfile",
+        "type": "object"
+      },
+      "JobProfileSet": {
+        "description": "The options to write for a unit's job profile.",
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ProfileOption"
+            },
+            "maxItems": 40,
+            "minItems": 1,
+            "title": "Options",
+            "type": "array"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "JobProfileSet",
+        "type": "object"
+      },
       "JoinedRequest": {
         "properties": {
           "agent": {
@@ -8312,6 +8465,49 @@
           "name"
         ],
         "title": "PresetWrite",
+        "type": "object"
+      },
+      "ProfileOption": {
+        "description": "One sbatch option of a job profile or preset, without the leading ``--``; as a manual\noption, and ``account`` is one too.",
+        "properties": {
+          "key": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$",
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ]
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "ProfileOption",
         "type": "object"
       },
       "ProjectBridgeRequest": {
@@ -11593,6 +11789,11 @@
             "title": "Owner",
             "type": "string"
           },
+          "profile": {
+            "default": "",
+            "title": "Profile",
+            "type": "string"
+          },
           "ready": {
             "anyOf": [
               {
@@ -11667,7 +11868,8 @@
           "task",
           "task_name",
           "owner",
-          "request"
+          "request",
+          "profile"
         ],
         "title": "SlurmJob",
         "type": "object"
@@ -16811,6 +17013,117 @@
         ]
       }
     },
+    "/api/bridges/{bridge_id}/job-profiles/{name}": {
+      "delete": {
+        "operationId": "remove_job_profile_api_bridges__bridge_id__job_profiles__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bridge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Job Profile",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "put": {
+        "description": "Write a job profile of a Slurm unit (computeMCP ``job-profiles.<name>``) into its\nmachine's own file and reload the gateway; the file is put back when the gateway refuses.",
+        "operationId": "save_job_profile_api_bridges__bridge_id__job_profiles__name__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bridge_id",
+            "required": true,
+            "schema": {
+              "title": "Bridge Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobProfileSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bridge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Job Profile",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridges/{bridge_id}/login": {
       "post": {
         "description": "Log in to a multi-job unit's machine without starting a job.",
@@ -18174,6 +18487,157 @@
           }
         },
         "summary": "Restart Gateway",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/job-presets": {
+      "get": {
+        "description": "The job preset library: the dashboard's generic presets, then the user's.",
+        "operationId": "job_presets_api_compute_job_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JobPreset"
+                  },
+                  "title": "Response Job Presets Api Compute Job Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Job Presets",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "post": {
+        "operationId": "add_job_preset_api_compute_job_presets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobPresetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPreset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Job Preset",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/job-presets/{preset_id}": {
+      "delete": {
+        "operationId": "delete_job_preset_api_compute_job_presets__preset_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Job Preset",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "put": {
+        "description": "Change one of the user's presets; the dashboard's own are refused (409).",
+        "operationId": "change_job_preset_api_compute_job_presets__preset_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobPresetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPreset"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Job Preset",
         "tags": [
           "bridge"
         ]

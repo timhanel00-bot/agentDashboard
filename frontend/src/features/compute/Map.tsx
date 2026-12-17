@@ -14,13 +14,14 @@ import { dropEffect, focusOf, model, taskDots, within, type Topology } from './d
 import { AddMachine } from './AddMachine';
 import { FileEditor } from './FileEditor';
 import { Hub } from './Hub';
+import { draftOf, PresetGhost } from './JobPresets';
 import { cablePath, layout as computeLayout, type CableLayout, type Point } from './layout';
 import { Rack } from './Machine';
 import { ScopeBox, TaskPill } from './ScopeBox';
 import { CartridgeGhost, Shelf, type Cartridge } from './Shelf';
 import { Sheet } from './Sheet';
 import { blockOf } from './status';
-import { useCompute } from './store';
+import { useCompute, type JobPreset } from './store';
 
 /** Width of the side sheet (compute.css `.cx-sheet`). */
 const SHEET_W = 400;
@@ -39,6 +40,14 @@ type Drag =
   | {
       kind: 'image';
       image: Cartridge;
+      client: Point;
+      over: string | null;
+      moved: boolean;
+      start: Point;
+    }
+  | {
+      kind: 'preset';
+      preset: JobPreset;
       client: Point;
       over: string | null;
       moved: boolean;
@@ -159,6 +168,13 @@ export function ComputeMap({ topology }: { topology: Topology }) {
     });
   };
 
+  const onPickPreset = (preset: JobPreset, e: ReactPointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY };
+    setDrag({ kind: 'preset', preset, client: start, over: null, moved: false, start });
+  };
+
   // While something is dragged: follow the pointer, and finish on release.
   const dragging = drag !== null;
   const latest = useRef(drag);
@@ -199,6 +215,23 @@ export function ComputeMap({ topology }: { topology: Topology }) {
 
   async function finish(done: Drag, over: string | null) {
     const store = useCompute.getState();
+    if (done.kind === 'preset') {
+      if (!done.moved) {
+        store.select({ kind: 'job-preset', id: done.preset.id });
+        return;
+      }
+      const unit = over?.startsWith('unit:') ? m.units[over.slice(5)] : undefined;
+      if (!unit) return;
+      if (!unit.jobs) {
+        setNotice(
+          `${unit.name} runs its container on its login host. Job profiles are for units in Slurm jobs: set that in the machine's settings (Where containers run).`,
+        );
+        return;
+      }
+      store.setDraft(draftOf(done.preset, unit));
+      store.select({ kind: 'unit', id: unit.id });
+      return;
+    }
     if (done.kind === 'image') {
       const image = done.image.value;
       const blocked = (id: string) => blockOf(topology.gateway, m.groups.find((g) => g.id === id)?.machine ?? null, id);
@@ -328,6 +361,7 @@ export function ComputeMap({ topology }: { topology: Topology }) {
                   dimMachine={dimMachine}
                   dragging={drag?.kind === 'image' && drag.moved}
                   over={imageOver === `rack:${group.id}`}
+                  preset={drag?.kind === 'preset' && drag.moved ? (drag.over ?? '') : null}
                   onPort={onPort}
                 />
               ) : null;
@@ -368,8 +402,15 @@ export function ComputeMap({ topology }: { topology: Topology }) {
           )}
         </div>
       </div>
-      <Shelf empty={!m.groups.length} away={form !== null} onPick={onPick} />
+      <Shelf
+        empty={!m.groups.length}
+        away={form !== null}
+        slurm={topology.units.some((u) => u.jobs && u.configured)}
+        onPick={onPick}
+        onPickPreset={onPickPreset}
+      />
       {drag?.kind === 'image' && drag.moved && <CartridgeGhost image={drag.image} x={drag.client.x} y={drag.client.y} />}
+      {drag?.kind === 'preset' && drag.moved && <PresetGhost preset={drag.preset} x={drag.client.x} y={drag.client.y} />}
       <AnimatePresence>
         {notice && (
           <motion.div

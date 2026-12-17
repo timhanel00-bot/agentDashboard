@@ -6,19 +6,26 @@ import { Disc } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { IMAGES } from '../bridge/AddBridge';
+import { PresetCartridges } from './JobPresets';
+import type { JobPreset } from './store';
 
 export type Cartridge = (typeof IMAGES)[number];
 
 export function Shelf({
   empty,
   away,
+  slurm,
   onPick,
+  onPickPreset,
 }: {
   /** No machine yet: the shelf says how to add the first one. */
   empty: boolean;
   /** A form is open in a rack: the image is chosen, and the shelf would cover the form. */
   away: boolean;
   onPick: (image: Cartridge, e: ReactPointerEvent) => void;
+  /** A unit runs in Slurm jobs: the job presets are shown too. */
+  slurm: boolean;
+  onPickPreset: (preset: JobPreset, e: ReactPointerEvent) => void;
 }) {
   return (
     <motion.div
@@ -40,6 +47,14 @@ export function Shelf({
           <CartridgeView key={image.short} image={image} onPick={onPick} />
         ))}
       </div>
+      {slurm && (
+        <>
+          <div className="cx-shelf__label cx-shelf__label--next">
+            Job presets <span className="cx-shelf__hint">· drag one onto a unit in Slurm jobs to give its jobs these sbatch options</span>
+          </div>
+          <PresetCartridges onPick={onPickPreset} />
+        </>
+      )}
     </motion.div>
   );
 }

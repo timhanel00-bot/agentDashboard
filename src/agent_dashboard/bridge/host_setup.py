@@ -63,6 +63,11 @@ import json
 from compute_mcp.config import ContainerConfig
 print(json.dumps(sorted(ContainerConfig.__dataclass_fields__)))
 """
+TARGET_FIELDS_SCRIPT = """
+import json
+from compute_mcp.config import TargetConfig
+print(json.dumps(sorted(TargetConfig.__dataclass_fields__)))
+"""
 # Sessions per client in a configuration the dashboard creates (computeMCP's default: 16).
 MAX_SESSIONS = 64
 
@@ -372,6 +377,19 @@ class HostSetup:
         """Whether the gateway's computeMCP takes further ``docker create`` flags."""
         return "docker_args" in self._container_fields()
 
+    def knows_job_profiles(self) -> bool:
+        """Whether the gateway's computeMCP takes ``job-profiles`` of a target."""
+        python = self.gateway_python()
+        done = self._run([python, "-c", TARGET_FIELDS_SCRIPT], check=False) if python else None
+        try:
+            return (
+                "job_profiles" in json.loads(done.stdout.strip().splitlines()[-1])
+                if done
+                else False
+            )
+        except (ValueError, IndexError, TypeError):
+            return False
+
     def can_restart(self) -> bool:
         try:
             self._active_unit()
@@ -455,7 +473,7 @@ class HostSetup:
         """Drop an environment's block from the machine's own file."""
 
         def change(tables: dict[str, Any], lines: list[str]) -> list[str]:
-            start, end = _block(lines, machine, slug, tables)
+            start, end = _block(lines, machine, slug, tables, family=True)
             del tables[slug]
             # The blank lines around the block go with it; one stays between its neighbours.
             while start and not lines[start - 1].strip():
@@ -523,6 +541,78 @@ class HostSetup:
             safe = False
         if not safe:
             raise SetupError(f"{path} could not be edited safely; change its environments there.")
+        ssh_config._write(path, new, path.stat().st_mode & 0o777)
+        return text
+
+    # ------------------------------------------------------------------ job profiles
+
+    def set_job_profile(
+        self,
+        files: GatewayFiles,
+        machine: str,
+        env: str | None,
+        name: str,
+        options: dict[str, Any] | None,
+    ) -> str:
+        """Write ``job-profiles.<name>`` of the machine (``env`` None) or of one of its
+        environments, with exactly ``options`` (None removes it). Written only when the result
+        parses to the old content with exactly that change; returns the old text for
+        ``restore_environments``. The caller reloads the gateway."""
+        path = self.environment_file(files, machine)
+        try:
+            text = path.read_text()
+            before = tomllib.loads(text)
+        except (OSError, ValueError) as exc:
+            raise SetupError(f"{path} cannot be read: {exc}") from exc
+        expected = copy.deepcopy(before)
+        owner = expected["targets"][machine]
+        if env is not None:
+            owner = (owner.get("environments") or {}).get(env)
+            if not isinstance(owner, dict):
+                raise SetupError(f"'{machine}' has no environment '{env}' in {path}.")
+        profiles = owner.setdefault("job-profiles", {})
+        if options is None:
+            if name not in profiles:
+                raise SetupError(f"There is no job profile '{name}' to remove.")
+            del profiles[name]
+        else:
+            profiles[name] = dict(options)
+        if not profiles:
+            del owner["job-profiles"]
+        unit = ("environments", env) if env is not None else ()
+        head = slurm.header(machine, (*unit, "job-profiles", name))
+        lines = text.splitlines()
+        start = next((i for i, line in enumerate(lines) if line.strip() == head), None)
+        body = [f"{slurm.key(k)} = {slurm.value_text(v)}" for k, v in (options or {}).items()]
+        if start is not None:
+            end = _next_header(lines, start)
+            if options is None:
+                while start and not lines[start - 1].strip():
+                    start -= 1
+                lines[start:end] = [""] if start and end < len(lines) else []
+            else:
+                tail = end
+                while tail > start + 1 and not lines[tail - 1].strip():
+                    tail -= 1
+                lines[start + 1 : tail] = body
+        elif options is not None:
+            at = _profile_place(lines, machine, env)
+            while at and not lines[at - 1].strip():
+                at -= 1
+            after = lines[at:]
+            while after and not after[0].strip():
+                after = after[1:]
+            lines = [*lines[:at], "", head, *body, *([""] if after else []), *after]
+        new = "\n".join(lines).rstrip("\n") + "\n"
+        try:
+            safe = tomllib.loads(new) == expected
+        except ValueError:
+            safe = False
+        if not safe:
+            raise SetupError(
+                f"{path} could not be edited safely (its job profiles are written in a way the "
+                "dashboard does not change); change them there."
+            )
         ssh_config._write(path, new, path.stat().st_mode & 0o777)
         return text
 
@@ -756,8 +846,37 @@ def _value_lines(values: dict[str, Any]) -> list[str]:
     return [f"{key} = {slurm.value_text(value)}" for key, value in values.items()]
 
 
-def _block(lines: list[str], machine: str, slug: str, tables: dict[str, Any]) -> tuple[int, int]:
-    """Line range of the environment's block: its header up to the next table header."""
+def _next_header(lines: list[str], start: int) -> int:
+    return next(
+        (i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")),
+        len(lines),
+    )
+
+
+def _profile_place(lines: list[str], machine: str, env: str | None) -> int:
+    """Where a new job profile table goes: after the environment's block and its tables, or, for
+    the machine, before its environments (else at the end)."""
+    if env is None:
+        envs = slurm.header(machine, ("environments",))[:-1] + "."
+        return next(
+            (i for i, line in enumerate(lines) if line.strip().startswith(envs)), len(lines)
+        )
+    own = _environment_header(machine, env)
+    inside = own[:-1] + "."
+    start = next((i for i, line in enumerate(lines) if line.strip() == own), None)
+    if start is None:
+        raise SetupError(f"The environment '{env}' of '{machine}' is not written as {own}.")
+    end = _next_header(lines, start)
+    while end < len(lines) and lines[end].strip().startswith(inside):
+        end = _next_header(lines, end)
+    return end
+
+
+def _block(
+    lines: list[str], machine: str, slug: str, tables: dict[str, Any], family: bool = False
+) -> tuple[int, int]:
+    """Line range of the environment's block: its header up to the next table header; with
+    ``family`` also the tables inside it (its job profiles) that follow."""
     if slug not in tables:
         raise SetupError(f"'{machine}' has no environment '{slug}'.")
     header = _environment_header(machine, slug)
@@ -768,8 +887,8 @@ def _block(lines: list[str], machine: str, slug: str, tables: dict[str, Any]) ->
             f"The environment '{slug}' of '{machine}' is not written as {header}; "
             "change it by hand."
         ) from None
-    end = next(
-        (i for i in range(start + 1, len(lines)) if lines[i].lstrip().startswith("[")),
-        len(lines),
-    )
+    end = _next_header(lines, start)
+    inside = header[:-1] + "."
+    while family and end < len(lines) and lines[end].strip().startswith(inside):
+        end = _next_header(lines, end)
     return start, end

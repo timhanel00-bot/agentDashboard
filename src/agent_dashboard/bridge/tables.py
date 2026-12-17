@@ -61,6 +61,12 @@ MIGRATIONS = [
         PRIMARY KEY (agent, unit)
     );
     """,
+    """
+    CREATE TABLE bridge_job_presets (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+    );
+    """,
 ]
 
 # Requests of agents and the units they made are left out of backups on purpose: they are about
@@ -82,4 +88,8 @@ BACKUP = {
     "bridge_asks": None,
     "bridge_use": None,
 }
-BACKUP_GENERAL = {"bridge_names": "1", "bridge_offers": "scope = 'dashboard'"}
+BACKUP_GENERAL = {
+    "bridge_names": "1",
+    "bridge_job_presets": "1",
+    "bridge_offers": "scope = 'dashboard'",
+}

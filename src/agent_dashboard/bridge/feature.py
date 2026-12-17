@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import shlex
 from collections.abc import Callable, Coroutine
 from typing import Any
@@ -19,6 +20,7 @@ from agent_dashboard.bridge import (
 )
 from agent_dashboard.bridge.mandates import Mandates
 from agent_dashboard.bridge.models import (
+    PROFILE_NAME,
     AgentBridge,
     AllocationRequest,
     Bridge,
@@ -37,6 +39,9 @@ from agent_dashboard.bridge.models import (
     GatewayFileEdit,
     GatewayFileResult,
     GatewayFileText,
+    JobPreset,
+    JobPresetIn,
+    JobProfileSet,
     NewEnvironment,
     NewTarget,
     OfferRequest,
@@ -282,6 +287,52 @@ async def search_apptainer(machine: str, services: ServicesDep) -> RuntimeSearch
     """Look for Apptainer on the machine's host (up to a minute) and write the setup lines it
     needs, unless the machine has some already."""
     return await bridge(services).find_apptainer(machine)
+
+
+@router.get("/api/compute/job-presets", response_model=list[JobPreset])
+async def job_presets(services: ServicesDep) -> list[JobPreset]:
+    """The job preset library: the dashboard's generic presets, then the user's."""
+    return bridge(services).job_presets()
+
+
+@router.post("/api/compute/job-presets", response_model=JobPreset, status_code=201)
+async def add_job_preset(body: JobPresetIn, services: ServicesDep) -> JobPreset:
+    return bridge(services).save_job_preset(None, body)
+
+
+@router.put("/api/compute/job-presets/{preset_id}", response_model=JobPreset)
+async def change_job_preset(preset_id: str, body: JobPresetIn, services: ServicesDep) -> JobPreset:
+    """Change one of the user's presets; the dashboard's own are refused (409)."""
+    return bridge(services).save_job_preset(preset_id, body)
+
+
+@router.delete("/api/compute/job-presets/{preset_id}", status_code=204)
+async def delete_job_preset(preset_id: str, services: ServicesDep) -> None:
+    bridge(services).delete_job_preset(preset_id)
+
+
+@router.put("/api/bridges/{bridge_id}/job-profiles/{name}", response_model=Bridge)
+async def save_job_profile(
+    bridge_id: str, name: str, body: JobProfileSet, services: ServicesDep
+) -> Bridge:
+    """Write a job profile of a Slurm unit (computeMCP ``job-profiles.<name>``) into its
+    machine's own file and reload the gateway; the file is put back when the gateway refuses."""
+    return await bridge(services).set_job_profile(bridge_id, _profile_name(name), body)
+
+
+@router.delete("/api/bridges/{bridge_id}/job-profiles/{name}", response_model=Bridge)
+async def remove_job_profile(bridge_id: str, name: str, services: ServicesDep) -> Bridge:
+    return await bridge(services).set_job_profile(bridge_id, _profile_name(name), None)
+
+
+def _profile_name(name: str) -> str:
+    if not re.match(PROFILE_NAME, name):
+        raise HTTPException(
+            422,
+            "A profile name has letters, digits, '.', '_' and '-', and starts with a letter "
+            "or digit.",
+        )
+    return name
 
 
 @router.post("/api/bridges/{bridge_id}/preview", response_model=SlurmPreview)

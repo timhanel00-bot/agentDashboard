@@ -96,7 +96,8 @@ class FakeComputeGateway:
     reload refuses a configuration that has any. ``limits`` false: the same for ``cpus`` and
     ``memory`` of a container (no ``container_limits`` in the routes). ``docker_args`` false:
     the same for further docker flags (no ``docker_args`` in ``container_limits``); a reload
-    refuses ``--privileged`` with its reason, as computeMCP does.
+    refuses ``--privileged`` with its reason, as computeMCP does. ``job_profiles`` false: the
+    same for job profiles (no ``job_profiles`` in the routes of Slurm units).
     """
 
     def __init__(
@@ -108,11 +109,13 @@ class FakeComputeGateway:
         environments: bool = True,
         limits: bool = True,
         docker_args: bool = True,
+        job_profiles: bool = True,
     ) -> None:
         from pathlib import Path
 
         from agent_dashboard.bridge.gateway import GatewayFiles
 
+        self.job_profiles = job_profiles
         self.limits = limits
         self.docker_args = docker_args
         self.files = GatewayFiles(Path(directory))
@@ -176,6 +179,10 @@ class FakeComputeGateway:
                 route["container_limits"] = {"cpus": cfg.cpus, "memory": cfg.memory}
                 if self.docker_args:
                     route["container_limits"]["docker_args"] = list(cfg.docker_args or ())
+            if self.job_profiles and cfg.multijob:
+                route["job_profiles"] = dict(cfg.job_profiles)
+            else:
+                route.pop("job_profiles", None)
 
     def _check(self) -> None:
         from agent_dashboard.bridge.gateway import GatewayError
@@ -258,14 +265,24 @@ class FakeComputeGateway:
         self.calls.append(("open", target, factor))
         return await self.connect(target, factor)
 
-    async def preview(self, target: str, overrides: dict) -> dict:
-        """A small stand-in for computeMCP's renderer: manual options, then the request."""
+    async def preview(self, target: str, overrides: dict, profile: str | None = None) -> dict:
+        """A small stand-in for computeMCP's renderer: manual options (with the profile's over
+        them), then the request."""
         from agent_dashboard.bridge.gateway import GatewayError
 
         self._check()
-        self.calls.append(("preview", target, dict(overrides)))
+        self.calls.append(("preview", target, dict(overrides), profile))
         raw = self._slurm(target)
-        sbatch = (raw.get("slurm") or {}).get("sbatch") or {}
+        sbatch = dict((raw.get("slurm") or {}).get("sbatch") or {})
+        if profile is not None:
+            profiles = self._units()[target].job_profiles
+            if profile not in profiles:
+                raise GatewayError(
+                    400,
+                    f"target '{target}' has no job profile '{profile}' (job profiles: "
+                    f"{', '.join(sorted(profiles)) or 'none'})",
+                )
+            sbatch.update(profiles[profile])
         node, alloc = raw.get("node") or {}, raw.get("allocation") or {}
         nodes = int(overrides.get("nodes", 1))
         if nodes > int(alloc.get("max-nodes", 1 << 30)):
@@ -311,9 +328,11 @@ class FakeComputeGateway:
             "quota_available": True,
         }
 
-    async def shared(self, target: str, overrides: dict, factor: str | None = None) -> dict:
+    async def shared(
+        self, target: str, overrides: dict, factor: str | None = None, profile: str | None = None
+    ) -> dict:
         self._check()
-        self.calls.append(("shared", target, dict(overrides)))
+        self.calls.append(("shared", target, dict(overrides), profile))
         route = await self.connect(target, factor)
         job = next(
             (
@@ -331,7 +350,10 @@ class FakeComputeGateway:
                 "state": "pending",
                 "scheduler_state": "PENDING",
                 "slurm_job_id": str(4711 + len(self.jobs_)),
-                "parameters": {"set": dict(overrides)} if overrides else {},
+                "parameters": {
+                    **({"set": dict(overrides)} if overrides else {}),
+                    **({"profile": profile} if profile else {}),
+                },
                 "created_at": 1767261600.0,
             }
             self.jobs_.append(job)
@@ -353,6 +375,8 @@ class FakeComputeGateway:
         flags = {a for c in units.values() for a in c.docker_args or ()}
         if flags and not self.docker_args:
             raise GatewayError(400, "[targets.hal.container] has unknown key(s): docker-args")
+        if not self.job_profiles and any(c.job_profiles for c in units.values()):
+            raise GatewayError(400, "environment 'hal.a' has unknown key(s): job-profiles")
         if "--privileged" in flags:
             raise GatewayError(
                 400,

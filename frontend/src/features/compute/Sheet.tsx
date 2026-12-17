@@ -14,6 +14,7 @@ import { OpenTasks } from '../bridge/OpenTasks';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GpuNote } from '../bridge/GpuNote';
 import { GatewaySheet } from './GatewaySheet';
+import { PresetSheet, UnitProfiles } from './JobPresets';
 import { JobSheet, UnitJobs } from './Jobs';
 import { Mandates } from './Mandates';
 import { SlurmEditor } from './SlurmEditor';
@@ -46,6 +47,8 @@ export function Sheet({ m, selection }: { m: Model; selection: Selection }) {
         <GatewaySheet gateway={m.topology.gateway} />
       </>
     );
+  } else if (selection.kind === 'job-preset') {
+    body = <PresetSheet key={`${selection.id}:${selection.from ?? ''}`} id={selection.id} from={selection.from} />;
   } else if (selection.kind === 'add-machine') {
     body = (
       <>
@@ -254,6 +257,7 @@ function UnitSheet({ unit, m }: { unit: Unit; m: Model }) {
         </Section>
       )}
       {unit.jobs && <UnitJobs unit={unit} m={m} needsFactor={needsFactor} />}
+      {unit.jobs && unit.configured && <UnitProfiles unit={unit} m={m} />}
       <Container unit={unit} host={machine?.host ?? unit.host} now={now} />
       <Section title="Connection">
         {!unit.jobs && <Connect unit={unit} needsFactor={needsFactor} />}

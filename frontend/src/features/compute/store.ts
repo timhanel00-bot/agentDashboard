@@ -17,6 +17,20 @@ export type GatewayFileText = Schemas['GatewayFileText'];
 export type GatewayFileEdit = Schemas['GatewayFileEdit'];
 export type GatewayFileResult = Schemas['GatewayFileResult'];
 export type SessionLimits = Schemas['SessionLimits-Output'];
+export type JobPreset = Schemas['JobPreset'];
+export type JobPresetIn = Schemas['JobPresetIn'];
+export type ProfileOption = Schemas['ProfileOption'];
+
+/** A job profile being written for a Slurm unit: from a dropped preset, or one it has. */
+export interface ProfileDraft {
+  unit: string;
+  name: string;
+  options: ProfileOption[];
+  /** It replaces the unit's profile of this name (an edit), not a new one. */
+  editing: boolean;
+  /** Where it comes from, for the form's hint ("" for an edit). */
+  from: string;
+}
 
 export type Selection =
   | { kind: 'unit'; id: string }
@@ -28,7 +42,9 @@ export type Selection =
   /** The gateway's own settings and its files. */
   | { kind: 'gateway'; id: string }
   /** The form for a new machine, with the image dropped on "+ machine". */
-  | { kind: 'add-machine'; id: string; image: string };
+  | { kind: 'add-machine'; id: string; image: string }
+  /** A job preset of the library; id 'new' for a new one, `from` the preset it copies. */
+  | { kind: 'job-preset'; id: string; from?: string };
 
 const MODE_KEY = 'ad-compute-mode';
 
@@ -63,6 +79,12 @@ interface ComputeStore {
   update: UpdateState;
   /** The what-if request per unit: the preview shows it, "Start shared job" sends it. */
   whatIf: Record<string, Request>;
+  /** The job preset library; null until loaded. */
+  presets: JobPreset[] | null;
+  /** The job profile form open in a unit's sheet. */
+  draft: ProfileDraft | null;
+  loadPresets(): Promise<void>;
+  setDraft(draft: ProfileDraft | null): void;
   load(): Promise<void>;
   setMode(mode: Mode): void;
   setLayers(layers: Layers): void;
@@ -105,6 +127,12 @@ export const useCompute = create<ComputeStore>()((set, get) => ({
   shake: null,
   update: { phase: 'idle', since: 0, error: null },
   whatIf: {},
+  presets: null,
+  draft: null,
+  async loadPresets() {
+    set({ presets: await unwrap(api.GET('/api/compute/job-presets')) });
+  },
+  setDraft: (draft) => set({ draft }),
   async load() {
     // One request at a time; a change meanwhile loads once more afterwards.
     if (loading) {
@@ -334,4 +362,35 @@ export async function startSharedJob(id: string, request: Request, factor?: stri
 export async function cancelJob(id: string) {
   await unwrap(api.POST('/api/compute/jobs/{job_id}/cancel', { params: { path: { job_id: id } } }));
   bump();
+}
+
+// ------------------------------------------------------------------------------- job profiles
+
+/** Save a preset of the library (id null: a new one) and load the library again. */
+export async function saveJobPreset(id: string | null, body: JobPresetIn): Promise<JobPreset> {
+  const preset = id
+    ? await unwrap(api.PUT('/api/compute/job-presets/{preset_id}', { params: { path: { preset_id: id } }, body }))
+    : await unwrap(api.POST('/api/compute/job-presets', { body }));
+  await useCompute.getState().loadPresets();
+  return preset;
+}
+
+export async function deleteJobPreset(id: string) {
+  await unwrap(api.DELETE('/api/compute/job-presets/{preset_id}', { params: { path: { preset_id: id } } }));
+  await useCompute.getState().loadPresets();
+}
+
+const profilePath = (id: string, name: string) => ({ params: { path: { bridge_id: id, name } } });
+
+/** Write a job profile of a Slurm unit into its machine's file; the gateway reloads. */
+export async function saveJobProfile(id: string, name: string, options: ProfileOption[]) {
+  const unit = await unwrap(api.PUT('/api/bridges/{bridge_id}/job-profiles/{name}', { ...profilePath(id, name), body: { options } }));
+  bump();
+  return unit;
+}
+
+export async function removeJobProfile(id: string, name: string) {
+  const unit = await unwrap(api.DELETE('/api/bridges/{bridge_id}/job-profiles/{name}', profilePath(id, name)));
+  bump();
+  return unit;
 }
