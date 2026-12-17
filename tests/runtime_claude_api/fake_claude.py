@@ -69,7 +69,13 @@ def main():
         return 1
     (state / session).touch()
 
-    out(type="system", subtype="init", session_id=session, model=arg("--model") or "claude-x")
+    out(
+        type="system",
+        subtype="init",
+        session_id=session,
+        model=arg("--model") or "claude-x",
+        slash_commands=["compact", "review", "my-skill"],
+    )
 
     def assistant(*content, parent=None, usage=None):
         message = {"role": "assistant", "content": list(content)}

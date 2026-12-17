@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.domain.sessions import PromptSource, QueueEntry, TranscriptEntry
+from agent_dashboard.runtime.base import SlashCommand
 from agent_dashboard.services import Services, ServicesDep
 from agent_dashboard.sessions.service import AgentStatus
 
@@ -85,6 +86,15 @@ async def prompt(agent_id: str, body: PromptRequest, services: ServicesDep) -> Q
     if body.mode == "command":
         return await services.sessions.command(agent_id, body.text, body.source)
     return services.sessions.enqueue(agent_id, body.text, body.source)
+
+
+@router.get("/api/agents/{agent_id}/commands", response_model=list[SlashCommand])
+async def commands(agent_id: str, services: ServicesDep) -> list[SlashCommand]:
+    """The slash commands the agent's CLI announced; empty while it is not running. The user's
+    prompt ``/<name> [args]`` goes to the CLI unchanged; other sources never run one."""
+    services.graph.get_agent(agent_id)
+    session = services.sessions.session(agent_id)
+    return session.slash_commands() if session is not None else []
 
 
 @router.get("/api/agents/{agent_id}/queue", response_model=list[QueueEntry])

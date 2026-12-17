@@ -21,7 +21,7 @@ from acp import schema
 
 from agent_dashboard.domain.sessions import SessionEvent
 from agent_dashboard.modelcatalog import thinking
-from agent_dashboard.runtime.base import AgentSession, ModelReport, RuntimeFailure
+from agent_dashboard.runtime.base import AgentSession, ModelReport, RuntimeFailure, SlashCommand
 from agent_dashboard.runtime.terok import model_config
 from agent_dashboard.runtime.terok.acp_events import (
     available_commands,
@@ -143,6 +143,8 @@ class TerokSession(AgentSession):
         self.process: asyncio.subprocess.Process | None = None
         self.capabilities: schema.AgentCapabilities | None = None
         self.agent_info: Any = None
+        # The slash commands the adapter announced (``available_commands_update``) and their names.
+        self.announced: list[SlashCommand] = []
         self.commands: list[str] = []
         self.resumed = False
         self._replaying = False
@@ -389,6 +391,9 @@ class TerokSession(AgentSession):
         self._modes = (offered, target)
         return True
 
+    def slash_commands(self) -> list[SlashCommand]:
+        return list(self.announced)
+
     async def set_model(self, model: str | None, effort: str | None) -> bool:
         if self._closed or self.conn is None or not self.session_id:
             return False
@@ -452,7 +457,8 @@ class TerokSession(AgentSession):
                 self._modes = (self._modes[0], getattr(update, "current_mode_id", None))
             commands = available_commands(update)
             if commands is not None:
-                self.commands = commands
+                self.announced = commands
+                self.commands = [c.name for c in commands]
                 return
         events = self.subagents.route(session_id, update)  # learns replayed subagents too
         if self._replaying:

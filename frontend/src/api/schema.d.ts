@@ -103,6 +103,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/agents/{agent_id}/commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Commands
+         * @description The slash commands the agent's CLI announced; empty while it is not running. The user's
+         *     prompt ``/<name> [args]`` goes to the CLI unchanged; other sources never run one.
+         */
+        get: operations["commands_api_agents__agent_id__commands_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agents/{agent_id}/compact": {
         parameters: {
             query?: never;
@@ -7876,6 +7897,22 @@ export interface components {
             name: string;
         };
         /**
+         * SlashCommand
+         * @description A command the agent's CLI takes as a prompt that starts with ``/<name>`` (ACP
+         *     ``available_commands_update``); the user's chat passes it through unchanged.
+         */
+        SlashCommand: {
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Hint */
+            hint: string | null;
+            /** Name */
+            name: string;
+        };
+        /**
          * SlurmAllocation
          * @description How a request becomes an allocation (computeMCP 10); null: computeMCP's default.
          */
@@ -8952,6 +8989,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    commands_api_agents__agent_id__commands_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlashCommand"][];
+                };
             };
             /** @description Validation Error */
             422: {

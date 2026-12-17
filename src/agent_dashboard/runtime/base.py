@@ -96,6 +96,16 @@ class ModelReport(DomainModel):
     current_effort: str | None = None
 
 
+class SlashCommand(DomainModel):
+    """A command the agent's CLI takes as a prompt that starts with ``/<name>`` (ACP
+    ``available_commands_update``); the user's chat passes it through unchanged."""
+
+    name: str
+    description: str = ""
+    # What to type after the name, when it takes an argument.
+    hint: str | None = None
+
+
 class AgentSession(abc.ABC):
     """A live conversation with an agent.
 
@@ -169,6 +179,12 @@ class AgentSession(abc.ABC):
         """Enter (``on``) or leave the CLI's plan mode in the running session. False when the
         session cannot; ``AgentOptions.plan_mode`` then applies at the next start."""
         return False
+
+    # ---- slash commands; optional
+
+    def slash_commands(self) -> list[SlashCommand]:
+        """The commands the CLI announced for this session, empty while it announced none."""
+        return []
 
     @abc.abstractmethod
     async def prompt(self, text: str) -> str: ...

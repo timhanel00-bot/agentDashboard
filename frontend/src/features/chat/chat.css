@@ -493,6 +493,45 @@
   gap: var(--space-2);
 }
 
+/* Slash commands of the agent's CLI, above the prompt while it is `/` and a name. */
+.ad-chat-commands {
+  max-width: 920px;
+  max-height: 220px;
+  margin: 0 auto var(--space-2);
+  padding: var(--space-1);
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+.ad-chat-commands__item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.ad-chat-commands__item[aria-selected='true'] {
+  background: var(--color-accent-soft);
+}
+.ad-chat-commands__name {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.ad-chat-commands__hint {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+.ad-chat-commands__about {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Command interrupts: a quiet outline beside the primary Queue, which stays the default. */
 .ad-chat-composer__command {
   background: transparent;

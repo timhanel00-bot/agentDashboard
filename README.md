@@ -156,7 +156,9 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
 - **Skill upkeep.** The Skills view shows each skill's size and growth and marks skills above
   600 words; the skill manager both improves skills and trims them back.
 - **Chat.** "Open chat" shows the transcript with tool calls, permission requests to answer,
-  and the context use. Prompts sent while the agent is busy wait in a queue. The side list
+  and the context use. Prompts sent while the agent is busy wait in a queue. Typing `/` lists the
+  slash commands the agent's CLI offers (Codex `/plan`, `/review`, Claude skills, ...); they go
+  to the CLI unchanged. The side list
   shows the messages the agent received from peers. When an agent raises a blocker it lands in
   Attention (top bar) until you resolve it.
 - **Skills.** The Skills view edits the shared skill repository (with history). Assign skills
