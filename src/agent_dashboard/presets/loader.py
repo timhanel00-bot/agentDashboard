@@ -94,7 +94,7 @@ class PresetFile(BaseModel):
     # File bundles (PLAN.md 11.7) each agent made from the preset gets at task level.
     bundles: list[str] = Field(default_factory=list)
     # Host files and folders each agent made from the preset gets in its own environment
-    # (``EmbedService.apply_preset_files``): its personal setup.
+    # (``EmbedService.apply_preset_files``).
     files: list[PresetFileEntry] = Field(default_factory=list, max_length=100)
     wake_interval_s: int = Field(0, ge=0)
     wake_prompt: str = ""
