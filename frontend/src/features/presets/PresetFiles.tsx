@@ -13,8 +13,7 @@ export function PresetFiles({ value, onChange }: { value: Entry[]; onChange: (ne
   return (
     <Stack gap={2}>
       <span className="pr-muted">
-        Each new agent of this preset gets these in its own environment, e.g. your config repo clone merged into{' '}
-        <code>~</code>, scripts into <code>~/.local/bin</code>, a <code>~/.gitconfig</code>.
+        Host files and folders each new agent of this preset gets in its own environment.
       </span>
       {value.map((entry, i) => (
         <div key={`${entry.path}-${i}`} className="pr-file" aria-label={`File ${entry.path}`}>
