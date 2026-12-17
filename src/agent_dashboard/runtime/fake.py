@@ -144,10 +144,18 @@ class FakeSession(AgentSession):
         self.model = agent.model
         self.effort = agent.effort
         self.model_changes: list[tuple[str | None, str | None]] = []
+        # Plan mode it started in, then each live switch.
+        self.plan = agent.options.plan_mode
+        self.plan_changes: list[bool] = []
 
     async def set_model(self, model: str | None, effort: str | None) -> bool:
         self.model, self.effort = model, effort
         self.model_changes.append((model, effort))
+        return True
+
+    async def set_plan(self, on: bool) -> bool:
+        self.plan = on
+        self.plan_changes.append(on)
         return True
 
     def _emit(self, event_kind: str, /, **data: Any) -> None:

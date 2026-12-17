@@ -58,6 +58,9 @@ class AgentOptions(DomainModel):
     rank: RankName | None = None
     # Presets it may create with ``tasks.spawn``; null: any (within its capabilities).
     spawns: list[str] | None = None
+    # Every start of its session begins in the CLI's own plan mode (Claude Code, Codex,
+    # OpenCode); set per agent or by its preset, never inherited (``planmode``).
+    plan_mode: bool = False
 
     @model_validator(mode="before")
     @classmethod

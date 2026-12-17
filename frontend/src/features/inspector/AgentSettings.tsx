@@ -12,6 +12,7 @@ import { ModelPicker, modelLabel, thinkingLabel } from '../models/ModelPicker';
 import { useInherited } from '../../app/CreateAgentDialog';
 import { applyModel, CLAUDE_API, useModelCatalogue } from '../models/catalogue';
 import { CapabilityPicker } from './CapabilityPicker';
+import { applyPlan, PlanModeField } from './planMode';
 import {
   RANKS,
   draftOf,
@@ -77,7 +78,11 @@ function AgentForm({ node }: { node: AgentNode }) {
       if (dirty)
         await unwrap(api.PATCH('/api/nodes/{node_id}', { params: { path: { node_id: node.id } }, body: patch }));
       setSaved(true);
-      setModelNote(await applyModel(node.id, live, patch, switchProvider));
+      const notes = [
+        await applyModel(node.id, live, patch, switchProvider),
+        await applyPlan(node.id, live, (patch.options?.plan_mode ?? false) !== (node.options.plan_mode ?? false)),
+      ].filter(Boolean);
+      setModelNote(notes.length ? notes.join(' ') : null);
     } catch (err) {
       setError(err);
     } finally {
@@ -201,6 +206,7 @@ function AgentForm({ node }: { node: AgentNode }) {
             checked={draft.unrestricted}
             onChange={(unrestricted) => update({ unrestricted })}
           />
+          <PlanModeField checked={draft.plan_mode} onChange={(plan_mode) => update({ plan_mode })} />
         </Topic>
 
         {node.runtime === 'terok' && (

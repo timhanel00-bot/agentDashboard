@@ -1105,7 +1105,8 @@ class TerokRuntime(AgentRuntime):
                 resume or str(uuid.uuid4()),
                 resumable=resume is not None,
                 model=agent.model,
-                launcher=lambda model, session_id, resumable: headless_launch(
+                plan=agent.options.plan_mode,
+                launcher=lambda model, session_id, resumable, plan: headless_launch(
                     agent,
                     podman=cli.podman,
                     container=state["container"],
@@ -1117,6 +1118,7 @@ class TerokRuntime(AgentRuntime):
                     session_id=session_id,
                     resume=resumable,
                     mcp_servers=servers,
+                    plan=plan,
                 ),
                 log_path=self.root / "logs" / f"{agent.id}.claude-api.log",
                 on_session_id=(
@@ -1177,6 +1179,7 @@ class TerokRuntime(AgentRuntime):
             permission_mode="bypassPermissions"
             if provider == "claude" and agent.unrestricted
             else None,
+            plan=agent.options.plan_mode,
             mcp_servers=[acp_stdio_server(s) for s in servers],
         )
         return await session.start(resume)

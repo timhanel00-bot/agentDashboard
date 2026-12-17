@@ -193,6 +193,7 @@ class PresetService:
                 manager=preset.manager,
                 rank=preset.rank,
                 spawns=preset.spawns,
+                plan_mode=preset.plan_mode,
             ),
             capabilities=list(preset.capabilities),
             skills=starting_skills(preset),

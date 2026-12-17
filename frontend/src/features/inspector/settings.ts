@@ -140,6 +140,8 @@ export interface AgentDraft {
   rank: Rank;
   /** Presets it may create with tasks.spawn; null: any. */
   spawns: string[] | null;
+  /** Every start begins in the CLI's plan mode; from the preset or set here, never inherited. */
+  plan_mode: boolean;
   capabilities: string[];
   /** Own skills; edited in the Skills tab, filled here only by `fillFromPreset`. */
   skills: string[];
@@ -190,6 +192,7 @@ export function draftOf(node: AgentNode): AgentDraft {
     cross_project: node.options.cross_project ?? false,
     rank: node.options.rank ?? null,
     spawns: node.options.spawns ?? null,
+    plan_mode: node.options.plan_mode ?? false,
     capabilities: [...node.capabilities].sort(),
     skills: [...node.skills],
     preset: node.preset ?? null,
@@ -216,6 +219,7 @@ export function draftFromPreset(preset: Schemas['Preset']): Partial<AgentCreate>
       cross_project: false,
       rank: preset.rank ?? null,
       spawns: preset.spawns ?? null,
+      plan_mode: preset.plan_mode ?? false,
     },
     ...(!preset.default_cli && { agent_cli: preset.agent_cli, model: preset.model, model_inherited: false }),
     ...(!preset.default_thinking && { thinking: preset.thinking ?? null, thinking_inherited: false }),
@@ -240,6 +244,7 @@ export function fillFromPreset(draft: AgentDraft, preset: Schemas['Preset']): Ag
     manager: preset.manager,
     rank: preset.rank ?? null,
     spawns: preset.spawns ?? null,
+    plan_mode: preset.plan_mode ?? false,
     capabilities: [...preset.capabilities].sort(),
     skills: preset.skills.filter((s) => !BASE_SKILLS.includes(s)),
   };
@@ -280,6 +285,7 @@ export function patchOf(node: AgentNode, draft: AgentDraft): NodePatch {
     cross_project: draft.cross_project,
     rank: draft.rank,
     spawns: draft.spawns,
+    plan_mode: draft.plan_mode,
   };
   const current = {
     wake_interval_s: node.options.wake_interval_s,
@@ -291,6 +297,7 @@ export function patchOf(node: AgentNode, draft: AgentDraft): NodePatch {
     cross_project: node.options.cross_project ?? false,
     rank: node.options.rank ?? null,
     spawns: node.options.spawns ?? null,
+    plan_mode: node.options.plan_mode ?? false,
   };
   if (!same(options, current)) patch.options = options;
   const caps = [...draft.capabilities].sort();

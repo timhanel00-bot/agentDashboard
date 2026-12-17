@@ -26,7 +26,7 @@ const agent: AgentNode = {
   model_inherited: false,
   thinking_inherited: false,
   unrestricted: false,
-  options: { wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, autocompact: { enabled: true, threshold: 0.5 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null },
+  options: { wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, autocompact: { enabled: true, threshold: 0.5 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null, plan_mode: false },
   capabilities: [],
   skills: [],
   bridge_targets: [],
