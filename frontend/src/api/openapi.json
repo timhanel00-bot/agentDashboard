@@ -1911,6 +1911,20 @@
             ],
             "title": "Cpus"
           },
+          "docker_args": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docker Args"
+          },
           "editable": {
             "default": false,
             "title": "Editable",
@@ -2079,6 +2093,7 @@
           "jobs",
           "cpus",
           "memory",
+          "docker_args",
           "own",
           "setup_lines",
           "apptainer",
@@ -2541,6 +2556,11 @@
             "title": "Detail",
             "type": "string"
           },
+          "docker_args": {
+            "default": false,
+            "title": "Docker Args",
+            "type": "boolean"
+          },
           "environments": {
             "default": false,
             "title": "Environments",
@@ -2604,6 +2624,7 @@
           "setup_paths",
           "environments",
           "limits",
+          "docker_args",
           "can_update",
           "source"
         ],
@@ -3864,6 +3885,22 @@
             ],
             "title": "Cpus"
           },
+          "docker_args": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docker Args"
+          },
           "memory": {
             "anyOf": [
               {
@@ -4687,6 +4724,22 @@
             ],
             "title": "Cpus"
           },
+          "docker_args": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docker Args"
+          },
           "gpus": {
             "anyOf": [
               {
@@ -4833,6 +4886,22 @@
             ],
             "title": "Cpus"
           },
+          "docker_args": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docker Args"
+          },
           "host_home": {
             "anyOf": [
               {
@@ -4874,6 +4943,7 @@
         "required": [
           "cpus",
           "memory",
+          "docker_args",
           "host_home",
           "auto_connect",
           "sandbox",
@@ -6880,6 +6950,22 @@
               }
             ],
             "title": "Cpus"
+          },
+          "docker_args": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docker Args"
           },
           "gpus": {
             "anyOf": [

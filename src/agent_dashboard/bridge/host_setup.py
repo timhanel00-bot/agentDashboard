@@ -59,8 +59,9 @@ print(json.dumps({"error": error}))
 # Whether an installed computeMCP knows limits of a container: asked when the gateway has no
 # target yet whose ``container_limits`` would say it.
 LIMITS_SCRIPT = """
+import json
 from compute_mcp.config import ContainerConfig
-print("cpus" in ContainerConfig.__dataclass_fields__)
+print(json.dumps(sorted(ContainerConfig.__dataclass_fields__)))
 """
 # Sessions per client in a configuration the dashboard creates (computeMCP's default: 16).
 MAX_SESSIONS = 64
@@ -129,7 +130,7 @@ class HostSetup:
         self.venv = state_dir / "compute-gateway" / "venv"
         base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
         self.unit = Path(base) / "systemd" / "user" / UNIT
-        self._limits: tuple[str, bool] | None = None
+        self._limits: tuple[str, frozenset[str]] | None = None
 
     def install(self, files: GatewayFiles, port: int) -> None:
         """Install, configure and start the gateway. Every step may be repeated."""
@@ -343,8 +344,8 @@ class HostSetup:
             raise SetupError("computeMCP gave no answer to the check.") from exc
         return error.replace(copy, place)
 
-    def knows_limits(self) -> bool:
-        """Whether the gateway's computeMCP takes ``cpus`` and ``memory`` of a container."""
+    def _container_fields(self) -> frozenset[str]:
+        """The fields of the installed computeMCP's ``ContainerConfig``."""
         try:
             stamp = (self.venv / ".agentdash-source").stat().st_mtime_ns
         except OSError:
@@ -352,8 +353,24 @@ class HostSetup:
         if self._limits is None or self._limits[0] != str(stamp):
             python = self.gateway_python()
             done = self._run([python, "-c", LIMITS_SCRIPT], check=False) if python else None
-            self._limits = (str(stamp), bool(done and done.stdout.strip() == "True"))
+            try:
+                fields = (
+                    frozenset(json.loads(done.stdout.strip().splitlines()[-1]))
+                    if done
+                    else frozenset()
+                )
+            except (ValueError, IndexError, TypeError):
+                fields = frozenset()
+            self._limits = (str(stamp), fields)
         return self._limits[1]
+
+    def knows_limits(self) -> bool:
+        """Whether the gateway's computeMCP takes ``cpus`` and ``memory`` of a container."""
+        return "cpus" in self._container_fields()
+
+    def knows_docker_args(self) -> bool:
+        """Whether the gateway's computeMCP takes further ``docker create`` flags."""
+        return "docker_args" in self._container_fields()
 
     def can_restart(self) -> bool:
         try:
@@ -724,6 +741,7 @@ ENVIRONMENT_KEYS = (
     "idle_stop",
     "cpus",
     "memory",
+    "docker-args",
     "host-home",
     "auto_connect",
     "sandbox",

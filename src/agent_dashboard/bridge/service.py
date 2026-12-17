@@ -179,6 +179,7 @@ def _own_options(cfg: TargetConfig) -> EnvironmentOptions:
     return EnvironmentOptions.model_construct(
         cpus=cfg.cpus if "cpus" in own else None,
         memory=cfg.memory if "memory" in own else None,
+        docker_args=list(cfg.docker_args or ()) if "docker-args" in own else None,
         host_home=str(own["host-home"]) if own.get("host-home") else None,
         build_location="compute" if place in ("compute", "compute-node") else place and "login",
         **flags,
@@ -324,10 +325,20 @@ class BridgeService:
                 info.limits = all("container_limits" in route for route in routes.values())
                 if info.limits and not routes:
                     info.limits = await asyncio.to_thread(self.host.knows_limits)
+                containers = [
+                    route["container_limits"]
+                    for route in routes.values()
+                    if isinstance(route.get("container_limits"), dict)
+                ]
+                info.docker_args = (
+                    all("docker_args" in limits for limits in containers)
+                    if containers
+                    else await asyncio.to_thread(self.host.knows_docker_args)
+                )
                 if not info.targets:
                     info.detail = f"No targets are configured in {files.config}."
         info.source = mounts.source_spec()
-        old = routes and not (info.environments and info.limits)
+        old = routes and not (info.environments and info.limits and info.docker_args)
         if info.available and (old or self.host.outdated()):
             info.can_update = await asyncio.to_thread(self.host.own_gateway)
         self._info = (time.monotonic(), info, configs)
@@ -405,7 +416,9 @@ class BridgeService:
             if target.limits is not None and target.runtime == "docker":
                 limits = self._limit_values(target.limits)
             if limits:
-                self._check_limits(await self.targets(refresh=True))
+                info = await self.targets(refresh=True)
+                self._check_limits(info)
+                self._check_docker_args(info, limits)
             try:
                 files, values = self.gateway.files, target.model_dump()
                 bridge = self.host.free_id(files, values)
@@ -550,14 +563,26 @@ class BridgeService:
             )
 
     @staticmethod
+    def _check_docker_args(info: BridgeTargets, values: dict[str, Any]) -> None:
+        """Docker flags need a gateway that knows them: an older one would refuse the whole
+        configuration."""
+        if values.get("docker-args") is not None and not info.docker_args:
+            raise HTTPException(
+                409,
+                {
+                    "message": "The computeMCP gateway on this computer cannot take further "
+                    "docker flags yet. Update it first.",
+                    "needs_update": True,
+                },
+            )
+
+    @staticmethod
     def _limit_values(body: ContainerLimits, unset: bool = False) -> dict[str, Any]:
         """The limits as the file has them; with ``unset`` a null that was sent removes one."""
-        values = {"cpus": body.cpus, "memory": body.memory}
-        return {
-            k: v
-            for k, v in values.items()
-            if v is not None or (unset and k in body.model_fields_set)
-        }
+        flags = [a.strip() for a in body.docker_args if a.strip()] if body.docker_args else None
+        values = {"cpus": body.cpus, "memory": body.memory, "docker-args": flags}
+        sent = {f.replace("_", "-") for f in body.model_fields_set}
+        return {k: v for k, v in values.items() if v is not None or (unset and k in sent)}
 
     def _environment_values(
         self, info: BridgeTargets, cfg: TargetConfig, body: Any, change: bool = False
@@ -572,11 +597,12 @@ class BridgeService:
         limits = self._limit_values(body, unset=change)
         if any(v is not None for v in limits.values()):
             self._check_limits(info)
+            self._check_docker_args(info, limits)
             if cfg.runtime != "docker":
                 raise HTTPException(
                     409,
-                    f"CPUs and memory can be limited for Docker containers only, and {cfg.name} "
-                    f"runs {cfg.runtime or 'no container'}.",
+                    f"CPUs, memory and docker flags can be set for Docker containers only, and "
+                    f"{cfg.name} runs {cfg.runtime or 'no container'}.",
                 )
         values |= limits
         more = {
@@ -688,8 +714,8 @@ class BridgeService:
         return EnvironmentChanged(unit=await self._unit(unit), note=" ".join(n for n in notes if n))
 
     async def set_limits(self, machine: str, body: ContainerLimits) -> EnvironmentChanged:
-        """CPUs and memory of a machine's default container. Its environments without limits of
-        their own get the same."""
+        """CPUs, memory and docker flags of a machine's default container. Its environments
+        without values of their own get the same."""
         files = self.gateway.files
         async with self._host_lock, self._config_lock:
             info, before = await self._target_info(refresh=True)
@@ -699,13 +725,13 @@ class BridgeService:
                 raise HTTPException(404, f"there is no machine {machine}")
             if cfg.runtime != "docker":
                 raise HTTPException(
-                    409, "CPUs and memory can be limited for Docker containers only."
+                    409, "CPUs, memory and docker flags can be set for Docker containers only."
                 )
+            values = self._limit_values(body, unset=True)
+            self._check_docker_args(info, values)
             what = f"Changing '{machine}'"
             try:
-                old = await asyncio.to_thread(
-                    self.host.set_container, files, machine, self._limit_values(body, unset=True)
-                )
+                old = await asyncio.to_thread(self.host.set_container, files, machine, values)
             except (SetupError, OSError) as exc:
                 raise HTTPException(409, f"{what}: {exc}") from exc
             await self._reload_or_restore(machine, old, what)
@@ -716,22 +742,44 @@ class BridgeService:
         return EnvironmentChanged(unit=await self._unit(machine), note=note)
 
     def _limits_note(self, before: dict[str, TargetConfig], after: dict[str, TargetConfig]) -> str:
-        """Which running containers keep their old limits for now."""
+        """Which running containers keep their old limits for now, and which get a new container
+        at their next start for changed docker flags."""
         names = self.registry.names()
-        waiting = [
+        changed = [n for n in before if n in after]
+        waiting = sorted(
             names.get(n, n)
-            for n, old in before.items()
-            if n in after
-            and (after[n].cpus, after[n].memory) != (old.cpus, old.memory)
+            for n in changed
+            if (after[n].cpus, after[n].memory) != (before[n].cpus, before[n].memory)
+            and (after[n].docker_args or ()) == (before[n].docker_args or ())
             and self._connected(n)
-        ]
-        if not waiting:
-            return ""
-        return (
-            f"{', '.join(sorted(waiting))} {'keeps' if len(waiting) == 1 else 'keep'} the old "
-            "limits until the next start: stop it and connect again. Its files and installed "
-            "software stay."
         )
+        recreated = [
+            n for n in changed if (after[n].docker_args or ()) != (before[n].docker_args or ())
+        ]
+        running = sorted(names.get(n, n) for n in recreated if self._connected(n))
+        stopped = sorted(names.get(n, n) for n in recreated if not self._connected(n))
+        notes = []
+        if waiting:
+            notes.append(
+                f"{', '.join(waiting)} {'keeps' if len(waiting) == 1 else 'keep'} the old limits "
+                "until the next start: stop it and connect again. Its files and installed "
+                "software stay."
+            )
+        if running:
+            notes.append(
+                f"{', '.join(running)} {'keeps' if len(running) == 1 else 'keep'} the old docker "
+                "flags until the next start: stop it and connect again. Docker cannot change "
+                "them on a container, so it is then created anew from its image: the home "
+                "folder stays, software installed elsewhere in it is gone."
+            )
+        if stopped:
+            notes.append(
+                f"{', '.join(stopped)} {'starts' if len(stopped) == 1 else 'start'} with the new "
+                "docker flags at the next connect. A container made before is then created anew "
+                "from its image: the home folder stays, software installed elsewhere in it is "
+                "gone."
+            )
+        return " ".join(notes)
 
     async def _reload_or_restore(self, machine: str, old: str, what: str) -> None:
         """Reload the gateway after an edit of the machine's file; when the gateway refuses the
@@ -1523,6 +1571,9 @@ class BridgeService:
                     jobs=bool(cfg and cfg.multijob),
                     cpus=cfg.cpus if cfg else None,
                     memory=cfg.memory if cfg else None,
+                    docker_args=list(cfg.docker_args)
+                    if cfg and cfg.docker_args is not None
+                    else None,
                     own=_own_options(cfg) if cfg else EnvironmentOptions(),
                     setup_lines=list(cfg.setup_lines) if cfg and not parent else [],
                     apptainer=self._searches.get(bridge),

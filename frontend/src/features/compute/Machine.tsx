@@ -14,7 +14,7 @@ import type { UnitGroup } from '../bridge/units';
 import { unitColour } from '../bridge/units';
 import { JobLane } from './Jobs';
 import { UpdateAction } from './Banner';
-import { Advanced, badHome, EMPTY_OPTIONS, limitsOf, LimitsField, MoreOptions, noLimitsReason, startLimits } from './EnvOptions';
+import { Advanced, advancedSummary, badHome, EMPTY_OPTIONS, limitsOf, LimitsField, MoreOptions, noLimitsReason, startLimits } from './EnvOptions';
 import { idleShort, idleText, type Gateway, type Unit } from './derive';
 import { SPRING } from './Hub';
 import type { RackLayout } from './layout';
@@ -578,8 +578,8 @@ export function EnvForm({ machine, gateway, image: initial }: { machine: Unit; g
         onChange={(e) => setIdle(e.target.value)}
       />
       <Checkbox label={`Offer it where ${machineName} is offered`} checked={like} disabled={busy} onChange={setLike} />
-      <Advanced summary={machine.runtime === 'apptainer' ? 'home folder, start, build' : 'home folder, start'}>
-        <MoreOptions machine={machine} value={more} disabled={busy} onChange={setMore} />
+      <Advanced summary={advancedSummary(machine)}>
+        <MoreOptions machine={machine} gateway={gateway} value={more} disabled={busy} onChange={setMore} />
       </Advanced>
       <div className="cx-envform__actions">
         <Button size="sm" variant="primary" disabled={busy || !ready} onClick={() => void create()}>

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     Field,
@@ -88,6 +88,11 @@ class ContainerLimits(DomainModel):
 
     cpus: int | None = Field(default=None, ge=0, le=100_000)
     memory: str | None = Field(default=None, max_length=20, pattern=_LIMIT_MEMORY)
+    # Further ``docker create`` flags, one per entry (``--flag=value``). The gateway's computeMCP
+    # decides which pass and names the reason for every one it refuses.
+    docker_args: list[Annotated[str, Field(max_length=300)]] | None = Field(
+        default=None, max_length=32
+    )
 
     @field_validator("memory")
     @classmethod
@@ -185,6 +190,7 @@ class Bridge(DomainModel):
     # nowhere, 0: no limit), and what its own table sets.
     cpus: int | None = None
     memory: str | None = None
+    docker_args: list[str] | None = None
     own: EnvironmentOptions = Field(default_factory=EnvironmentOptions)
     # A machine's ``provision-env``: lines the gateway runs on the host before the runtime.
     setup_lines: list[str] = Field(default_factory=list)
@@ -278,6 +284,8 @@ class BridgeTargets(DomainModel):
     environments: bool = False
     # The gateway knows limits of a container (its routes have ``container_limits``).
     limits: bool = False
+    # The gateway takes further ``docker create`` flags (``container_limits.docker_args``).
+    docker_args: bool = False
     # The dashboard can update the gateway to ``source`` (it runs as the dashboard's service).
     can_update: bool = False
     # The computeMCP the dashboard installs: a pip requirement or a checkout.

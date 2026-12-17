@@ -94,7 +94,9 @@ class FakeComputeGateway:
     them), with ``[container]`` and ``[bundle]``, so it can have environments. ``environments``
     false acts as a gateway without them (0.2.0): no ``environment_of`` in the routes, and a
     reload refuses a configuration that has any. ``limits`` false: the same for ``cpus`` and
-    ``memory`` of a container (no ``container_limits`` in the routes).
+    ``memory`` of a container (no ``container_limits`` in the routes). ``docker_args`` false:
+    the same for further docker flags (no ``docker_args`` in ``container_limits``); a reload
+    refuses ``--privileged`` with its reason, as computeMCP does.
     """
 
     def __init__(
@@ -105,12 +107,14 @@ class FakeComputeGateway:
         own_files: bool = False,
         environments: bool = True,
         limits: bool = True,
+        docker_args: bool = True,
     ) -> None:
         from pathlib import Path
 
         from agent_dashboard.bridge.gateway import GatewayFiles
 
         self.limits = limits
+        self.docker_args = docker_args
         self.files = GatewayFiles(Path(directory))
         self.url = "http://127.0.0.1:2222"
         self.environments = environments
@@ -170,6 +174,8 @@ class FakeComputeGateway:
                 route.pop("environment_of", None)
             if self.limits:
                 route["container_limits"] = {"cpus": cfg.cpus, "memory": cfg.memory}
+                if self.docker_args:
+                    route["container_limits"]["docker_args"] = list(cfg.docker_args or ())
 
     def _check(self) -> None:
         from agent_dashboard.bridge.gateway import GatewayError
@@ -344,6 +350,16 @@ class FakeComputeGateway:
             raise GatewayError(400, "unknown key 'environments'")
         if not self.limits and any(c.cpus is not None or c.memory for c in units.values()):
             raise GatewayError(400, "[targets.hal.container] has unknown key(s): cpus, memory")
+        flags = {a for c in units.values() for a in c.docker_args or ()}
+        if flags and not self.docker_args:
+            raise GatewayError(400, "[targets.hal.container] has unknown key(s): docker-args")
+        if "--privileged" in flags:
+            raise GatewayError(
+                400,
+                "[targets.hal.container] docker-args refused:\n  '--privileged': --privileged "
+                "is not allowed: it gives the container access to the host (all devices and "
+                "capabilities)",
+            )
         for name, client in config.get("clients", {}).items():
             if unknown := set(client["targets"]) - {*units, "*"}:
                 raise GatewayError(400, f"[clients.{name}] references unknown target {unknown}")

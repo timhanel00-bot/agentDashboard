@@ -83,6 +83,8 @@ class TargetConfig:
     # Limits of its container, as configured (None: not set; 0: no limit).
     cpus: int | None = None
     memory: str | None = None
+    # Further ``docker create`` flags of its container (None: not set).
+    docker_args: tuple[str, ...] | None = None
     # The keys its own table sets: an environment's (everything else comes from its machine), or
     # a machine's ``[container]`` and ``auto_connect``.
     own: dict[str, Any] = field(default_factory=dict, hash=False, compare=False)
@@ -158,6 +160,7 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
             storage=str(container.get("storage-root") or ""),
             cpus=_cpus(container.get("cpus")),
             memory=_memory(container.get("memory")),
+            docker_args=_args(container.get("docker-args")),
             own={**container, **{k: raw[k] for k in ("auto_connect",) if k in raw}},
         )
         machine = replace(machine, home=_home(name, container.get("host-home"), machine.storage))
@@ -176,6 +179,9 @@ def parse_targets(config: dict[str, Any]) -> dict[str, TargetConfig]:
                 idle_stop=_seconds(table.get("idle_stop")),
                 cpus=_cpus(table["cpus"]) if "cpus" in table else machine.cpus,
                 memory=_memory(table["memory"]) if "memory" in table else machine.memory,
+                docker_args=_args(table["docker-args"])
+                if "docker-args" in table
+                else machine.docker_args,
                 own=dict(table),
                 can_have_environments=False,
             )
@@ -206,6 +212,10 @@ def _cpus(value: Any) -> int | None:
 
 def _memory(value: Any) -> str | None:
     return str(value) if isinstance(value, int | str) and not isinstance(value, bool) else None
+
+
+def _args(value: Any) -> tuple[str, ...] | None:
+    return tuple(str(v) for v in value) if isinstance(value, list) else None
 
 
 def _load_merged(path: Path, seen: set[Path] | None = None) -> dict[str, Any]:

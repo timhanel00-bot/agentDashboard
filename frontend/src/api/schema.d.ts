@@ -4279,6 +4279,8 @@ export interface components {
             connected_since: string | null;
             /** Cpus */
             cpus: number | null;
+            /** Docker Args */
+            docker_args: string[] | null;
             /**
              * Editable
              * @default false
@@ -4607,6 +4609,11 @@ export interface components {
              * @default
              */
             detail: string;
+            /**
+             * Docker Args
+             * @default false
+             */
+            docker_args: boolean;
             /**
              * Environments
              * @default false
@@ -5132,6 +5139,8 @@ export interface components {
         ContainerLimits: {
             /** Cpus */
             cpus?: number | null;
+            /** Docker Args */
+            docker_args?: string[] | null;
             /** Memory */
             memory?: string | null;
         };
@@ -5485,6 +5494,8 @@ export interface components {
             build_location?: ("login" | "compute") | null;
             /** Cpus */
             cpus?: number | null;
+            /** Docker Args */
+            docker_args?: string[] | null;
             /** Gpus */
             gpus?: ("nvidia" | "amd" | "intel")[] | null;
             /** Host Home */
@@ -5519,6 +5530,8 @@ export interface components {
             build_location: ("login" | "compute") | null;
             /** Cpus */
             cpus: number | null;
+            /** Docker Args */
+            docker_args: string[] | null;
             /** Host Home */
             host_home: string | null;
             /** Memory */
@@ -6245,6 +6258,8 @@ export interface components {
             build_location?: ("login" | "compute") | null;
             /** Cpus */
             cpus?: number | null;
+            /** Docker Args */
+            docker_args?: string[] | null;
             /** Gpus */
             gpus?: ("nvidia" | "amd" | "intel")[] | null;
             /** Host Home */
