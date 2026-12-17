@@ -60,10 +60,10 @@ describe('preset dialog', () => {
       vi.fn(async (req: Request) => {
         const path = new URL(req.url).pathname;
         if (req.method !== 'GET') {
-          sent.push({ method: req.method, path, body: req.method === 'DELETE' ? null : await req.json() });
+          sent.push({ method: req.method, path: path + new URL(req.url).search, body: req.method === 'DELETE' ? null : await req.json() });
           return req.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json(SAVED);
         }
-        if (path === '/api/presets') return Response.json([BUILT_IN, SAVED]);
+        if (path === '/api/presets') return Response.json(new URL(req.url).search ? [] : [BUILT_IN, SAVED]);
         if (path === '/api/agents/a1/embeds') return Response.json(AGENT_EMBEDS);
         if (path === '/api/shares') return Response.json(AGENT_SHARES);
         if (path === '/api/skills') return Response.json([{ name: 'repo-workflow', description: 'Branches. Read it first.' }, { name: 'network-messaging', description: '' }]);
@@ -174,6 +174,20 @@ describe('preset dialog', () => {
     expect(withDescription('Be brief.', ' Lints ')).toBe('Lints\n\nBe brief.');
     expect(withDescription('Lints\n\nBe brief.', 'Lints')).toBe('Lints\n\nBe brief.');
     expect(withDescription('Be brief.', ' ')).toBe('Be brief.');
+  });
+
+  it('adds new presets and saves existing agents to the selected Project tab', async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Project' }));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add preset…' })));
+    expect(screen.getByText(/this project only/)).toBeTruthy();
+    type('Name', 'Local');
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add preset' })));
+    expect(sent[0]).toMatchObject({ path: '/api/presets?project=p1', body: { name: 'Local' } });
+
+    useDashboard.setState({ nodes: { a1: WORKER as unknown as GraphNode } });
+    await act(async () => usePresetFromNode.getState().open('a1'));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Add preset' })));
+    expect(sent[1]).toMatchObject({ path: '/api/presets?project=p1', body: { name: 'Planner' } });
   });
 
   it('saves an agent as a preset with its setup and says what stays behind', async () => {

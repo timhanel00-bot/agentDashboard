@@ -201,7 +201,7 @@ def _preset_named(call: Call, agent_ids: list[str]) -> list[str]:
         agent = state.nodes.get(agent_id)
         if not isinstance(agent, AgentNode) or agent.preset is None:
             continue
-        preset = presets.find(agent.preset)
+        preset = presets.find(agent.preset, agent.project)
         if preset is not None and agent.name.casefold().startswith(preset.name.casefold()):
             named.append(agent.name)
     return named

@@ -1,7 +1,4 @@
-/**
- * Add, change or delete a preset (PLAN.md 6.2), or save an own version of a built-in one: the create dialog's fields, kept for every
- * project instead of making one agent, plus a description and a logo.
- */
+/** Add, edit or delete a preset in General or the current project. */
 import { useEffect, useRef, useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import { ModelFields, RuntimeFields } from '../../app/CreateAgentDialog';
@@ -10,7 +7,7 @@ import { Button, Checkbox, confirmAction, Dialog, ErrorText, Field, Row, Section
 import { COLOUR_NAMES, ICON_NAMES, presetColour, PresetIcon } from '../canvas/icons';
 import { BASE_SKILLS, RANKS, roleOf } from '../inspector/settings';
 import { PlanModeField } from '../inspector/planMode';
-import { usePresets } from '../palette/presets';
+import { usePresets, useProjectPresets } from '../palette/presets';
 import { useSkills, wireSkillEvents } from '../skills/api';
 import type { PresetInfo } from './api';
 import { presetBody, presetDraft, readLogo, splitSentence, withDescription, type PresetDraft } from './draft';
@@ -22,17 +19,17 @@ const ROLES = [
   { value: 'manager', label: 'Manager: also creates, changes and deletes agents there' },
 ];
 
-const at = (id: string) => ({ params: { path: { preset_id: id } } });
-
 /** `preset` null: a new one. */
 export function PresetDialog({
   preset,
+  project = null,
   onClose,
   initial,
   from,
   left = [],
 }: {
   preset: PresetInfo | null;
+  project?: string | null;
   onClose: () => void;
   /** A draft to start from (a node saved as a preset). */
   initial?: PresetDraft;
@@ -41,6 +38,8 @@ export function PresetDialog({
   /** What that node has that the preset does not take. */
   left?: string[];
 }) {
+  const query = { project };
+  const at = (id: string) => ({ params: { path: { preset_id: id }, query } });
   const sections = useRegistry(createAgentSections).filter((s) => s.presets);
   const [draft, setDraft] = useState<PresetDraft>(() => initial ?? presetDraft(preset));
   const [error, setError] = useState<unknown>(null);
@@ -55,7 +54,7 @@ export function PresetDialog({
     setError(null);
     try {
       await request();
-      void usePresets.getState().load();
+      void (project ? useProjectPresets : usePresets).getState().load();
       onClose();
     } catch (err) {
       setError(err);
@@ -67,7 +66,7 @@ export function PresetDialog({
     if (problem) return setError(problem);
     const body = presetBody(draft, preset);
     void run(() =>
-      unwrap(preset ? api.PUT('/api/presets/{preset_id}', { ...at(preset.id), body }) : api.POST('/api/presets', { body })),
+      unwrap(preset ? api.PUT('/api/presets/{preset_id}', { ...at(preset.id), body }) : api.POST('/api/presets', { params: { query }, body })),
     );
   };
   const remove = async (own: PresetInfo) => {
@@ -75,7 +74,7 @@ export function PresetDialog({
       title: own.overrides_builtin ? `Reset ${own.name} to the built-in preset?` : `Delete preset ${own.name}?`,
       body: own.overrides_builtin
         ? 'Your changes to this preset are lost. Agents made from it stay as they are.'
-        : 'It leaves the palette of every project. Agents made from it stay as they are.',
+        : `It leaves the palette of ${project ? 'this project' : 'every project'}. Agents made from it stay as they are.`,
       confirmLabel: own.overrides_builtin ? 'Reset' : 'Delete',
       danger: true,
     });
@@ -104,7 +103,7 @@ export function PresetDialog({
     >
       <Stack>
         <p className="pr-muted">
-          Starting values for new agents, in the palette of every project.
+          Starting values for new agents in {project ? 'this project only' : 'every project'}.
           {preset && ' Agents made from it before do not change.'}
           {from &&
             ` It takes ${from}'s setup: model and thinking level, role, capabilities, skills, options, setup files and bundles. Its workspace and session stay with it.`}

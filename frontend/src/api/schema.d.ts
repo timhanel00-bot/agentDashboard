@@ -13007,7 +13007,9 @@ export interface operations {
     };
     preset_order_api_preset_order_get: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13023,11 +13025,22 @@ export interface operations {
                     "application/json": components["schemas"]["PresetOrder"];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     set_preset_order_api_preset_order_put: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13060,7 +13073,9 @@ export interface operations {
     };
     list_presets_api_presets_get: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13076,11 +13091,22 @@ export interface operations {
                     "application/json": components["schemas"]["Preset"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     create_preset_api_presets_post: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13144,7 +13170,9 @@ export interface operations {
     };
     get_preset_api_presets__preset_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path: {
                 preset_id: string;
@@ -13175,7 +13203,9 @@ export interface operations {
     };
     update_preset_api_presets__preset_id__put: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path: {
                 preset_id: string;
@@ -13210,7 +13240,9 @@ export interface operations {
     };
     delete_preset_api_presets__preset_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path: {
                 preset_id: string;
@@ -13274,7 +13306,9 @@ export interface operations {
     };
     preset_logo_api_presets__preset_id__logo_get: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path: {
                 preset_id: string;

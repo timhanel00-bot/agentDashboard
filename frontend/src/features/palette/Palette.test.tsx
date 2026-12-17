@@ -4,10 +4,11 @@ import { useDashboard } from '../../app/store';
 import { AgentPalette } from './Palette';
 import { BLANK_MIME, PRESET_MIME, usePresets } from './presets';
 
-function stubFetch(presets: unknown, status = 200) {
+function stubFetch(presets: unknown, status = 200, projects: Record<string, unknown> = {}) {
   const fetch = vi.fn(async (req: Request) => {
     const path = new URL(req.url).pathname;
-    if (path === '/api/presets') return new Response(JSON.stringify(presets), { status });
+    const project = new URL(req.url).searchParams.get('project');
+    if (path === '/api/presets') return Response.json(project ? projects[project] ?? [] : presets, { status });
     if (req.method === 'PUT') return new Response('{}');
     if (path.endsWith('/instantiate'))
       return new Response(JSON.stringify({ id: 'n1', kind: 'agent', name: 'Reviewer' }), { status: 201 });
@@ -59,6 +60,34 @@ describe('AgentPalette', () => {
     expect(new URL(post.url).pathname).toBe('/api/presets/reviewer/instantiate');
     expect(await post.json()).toEqual({ parent: null, position: { x: 0, y: 0 }, project: 'p1' });
     expect(useDashboard.getState().selectedId).toBe('n1');
+  });
+
+  it('starts on General and shows only the active project’s presets in Project', async () => {
+    const fetch = stubFetch([{ id: 'worker', name: 'Worker' }], 200, {
+      p2: [{ id: 'p2:a', name: 'Analyst' }, { id: 'p2:b', name: 'Builder' }],
+    });
+    await act(async () => void render(<AgentPalette />));
+    const general = screen.getByRole('tab', { name: 'General' });
+    expect(general.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Worker')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Project' }));
+    expect(screen.getByText(/No project presets yet/)).toBeTruthy();
+    expect(screen.queryByText('Worker')).toBeNull();
+    expect(screen.queryByText('Blank agent')).toBeNull();
+    await act(async () => useDashboard.setState({ projectId: 'p2' }));
+    await act(async () => void fireEvent.keyDown(screen.getByText('Builder'), { key: 'ArrowUp', altKey: true }));
+    const put = fetch.mock.calls.map(([r]) => r).find((r) => r.method === 'PUT')!;
+    expect(new URL(put.url).search).toBe('?project=p2');
+    expect(await put.json()).toEqual({ order: ['p2:b', 'p2:a'] });
+    expect(usePresets.getState().order).toEqual(['worker', ':blank']);
+    await act(async () => void fireEvent.click(screen.getByText('Analyst')));
+    const post = fetch.mock.calls.map(([r]) => r).find((r) => r.method === 'POST')!;
+    expect(await post.json()).toMatchObject({ project: 'p2' });
+    await act(async () => useDashboard.setState({ projectId: 'p1' }));
+    expect(screen.queryByText('Builder')).toBeNull();
+    expect(screen.getByText(/No project presets yet/)).toBeTruthy();
+    fireEvent.click(general);
+    expect(screen.getByText('Worker')).toBeTruthy();
   });
 
   it('sorts its entries by drag and by keyboard, and saves the order', async () => {

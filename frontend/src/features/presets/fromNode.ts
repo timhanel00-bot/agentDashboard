@@ -9,7 +9,7 @@ import { api, unwrap } from '../../api/client';
 import type { AgentNode, Schemas } from '../../api/types';
 import { emptyDraft } from '../../app/CreateAgentDialog';
 import { BASE_SKILLS } from '../inspector/settings';
-import { usePresets } from '../palette/presets';
+import { findPreset } from '../palette/presets';
 import { presetDraft, type PresetDraft } from './draft';
 
 export type PresetFileEntry = Schemas['PresetFileEntry'];
@@ -77,7 +77,7 @@ export async function presetFromNode(node: AgentNode): Promise<NodeAsPreset> {
     if (s.bundle) bundles.add(s.bundle);
     else left.push(`${s.name}: shared with this node alone (put it in a bundle to take it along)`);
   }
-  const base = usePresets.getState().presets.find((p) => p.id === node.preset) ?? null;
+  const base = findPreset(node.preset) ?? null;
   const look = presetDraft(base);
   const agent = emptyDraft({
     project: node.project,

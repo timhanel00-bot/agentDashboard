@@ -446,9 +446,10 @@ def check_grant(caller: AgentNode, capabilities: set[str], what: str) -> None:
 )
 async def tasks_spawn(call: Call, args: SpawnArgs) -> dict[str, Any]:
     presets = call.service("presets")
-    preset = presets.find(args.preset)
+    preset = presets.find(args.preset, call.caller.project)
     if preset is None:
-        ids = ", ".join(p.id for p in presets.all())
+        visible = presets.all() + presets.for_project(call.caller.project).all()
+        ids = ", ".join(p.id for p in visible)
         raise ControlError(f"unknown preset {args.preset!r}; available: {ids}")
     if args.prompt and not (args.name and args.name.strip()):
         raise ControlError(
@@ -997,7 +998,11 @@ async def agents_configure(call: Call, args: ConfigureArgs) -> dict[str, Any]:
                     f"you may create only {', '.join(own) or 'nothing'}, so you cannot let "
                     "another agent create more"
                 )
-            unknown = [p for p in patch.spawns or [] if call.service("presets").find(p) is None]
+            unknown = [
+                p
+                for p in patch.spawns or []
+                if call.service("presets").find(p, call.caller.project) is None
+            ]
             if unknown:
                 raise ControlError(f"unknown presets {unknown}")
             options.spawns = patch.spawns

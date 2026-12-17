@@ -188,15 +188,18 @@ def role_extras(manager: bool, coordinator: bool) -> tuple[list[str], list[str]]
     return capabilities, skills
 
 
-def logo_url(directory: Path) -> str | None:
+def logo_url(directory: Path, preset_id: str, project: str | None) -> str | None:
     path = logo_file(directory)
     if path is None:
         return None
     stat = path.stat()
-    return f"/api/presets/{directory.name}/logo?v={stat.st_mtime_ns:x}-{stat.st_size:x}"
+    url = f"/api/presets/{preset_id}/logo?v={stat.st_mtime_ns:x}-{stat.st_size:x}"
+    return f"{url}&project={project}" if project else url
 
 
-def load_preset(directory: Path, source: Literal["builtin", "user"]) -> Preset:
+def load_preset(
+    directory: Path, source: Literal["builtin", "user"], project: str | None = None
+) -> Preset:
     if not ID_RE.match(directory.name):
         raise ValueError(f"invalid preset id {directory.name!r}")
     raw = yaml.safe_load((directory / "preset.yml").read_text("utf-8")) or {}
@@ -206,12 +209,13 @@ def load_preset(directory: Path, source: Literal["builtin", "user"]) -> Preset:
     role_capabilities, role_skills = role_extras(data.manager, data.coordinator)
     instructions_path = directory / "instructions.md"
     instructions = instructions_path.read_text("utf-8") if instructions_path.is_file() else ""
+    preset_id = f"{project}:{directory.name}" if project else directory.name
     return Preset(
-        id=directory.name,
+        id=preset_id,
         source=source,
         overrides_builtin=False,
         instructions=instructions,
-        logo=logo_url(directory),
+        logo=logo_url(directory, preset_id, project),
         role_capabilities=role_capabilities,
         role_skills=role_skills,
         default_cli=not data.model_fields_set & {"agent_cli", "model"},
@@ -223,7 +227,12 @@ def load_preset(directory: Path, source: Literal["builtin", "user"]) -> Preset:
 class PresetLibrary:
     """Reads presets from disk on every call, so edits show up without a restart."""
 
-    def __init__(self, user_dir: Path, builtin_dir: Path = BUILTIN_PRESETS) -> None:
+    def __init__(
+        self, user_dir: Path, builtin_dir: Path = BUILTIN_PRESETS, *, project: str | None = None
+    ) -> None:
+        self.project = project
+        # A project preset keeps a distinct id even when its name matches a general preset.
+        self.prefix = f"{project}:" if project else ""
         self.user_dir = user_dir
         self.builtin_dir = builtin_dir
         self.errors: dict[str, str] = {}
@@ -237,7 +246,8 @@ class PresetLibrary:
             if directory.name.startswith(".") or not (directory / "preset.yml").is_file():
                 continue
             try:
-                found[directory.name] = load_preset(directory, source)
+                preset = load_preset(directory, source, self.project)
+                found[preset.id] = preset
             except (OSError, ValueError, yaml.YAMLError, ValidationError) as exc:
                 key = f"{source}:{directory.name}"
                 self.errors[key] = str(exc)
@@ -246,7 +256,7 @@ class PresetLibrary:
 
     def all(self) -> list[Preset]:
         self.errors = {}
-        presets = self._scan(self.builtin_dir, "builtin")
+        presets = {} if self.project else self._scan(self.builtin_dir, "builtin")
         for preset_id, preset in self._scan(self.user_dir, "user").items():
             preset.overrides_builtin = preset_id in presets
             presets[preset_id] = preset
@@ -268,6 +278,8 @@ class PresetLibrary:
         """The palette's entries from top to bottom. Presets the saved order does not name come
         last; without a saved one the blank agent is second."""
         ids, saved = [p.id for p in self.all()], self._saved_order()
+        if self.project:
+            return ids
         before = saved[: saved.index(BLANK)] if BLANK in saved else ids[:1]
         ids.insert(len([i for i in before if i in ids]), BLANK)
         return ids
@@ -276,13 +288,14 @@ class PresetLibrary:
         return next((p for p in self.all() if p.id == preset_id), None)
 
     def directory(self, preset: Preset) -> Path:
-        return (self.user_dir if preset.source == "user" else self.builtin_dir) / preset.id
+        root = self.user_dir if preset.source == "user" else self.builtin_dir
+        return root / preset.id.removeprefix(self.prefix)
 
     def ids(self) -> set[str]:
         """Every id in use, also by presets that fail to load."""
         return {
             directory.name
-            for root in (self.builtin_dir, self.user_dir)
+            for root in ([self.user_dir] if self.project else [self.builtin_dir, self.user_dir])
             if root.is_dir()
             for directory in root.iterdir()
         }

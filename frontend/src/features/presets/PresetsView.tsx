@@ -7,11 +7,17 @@ import { PresetDialog } from './PresetDialog';
 import { presetsApi, useCapabilities, type AuditEntry, type PresetInfo } from './api';
 
 export function PresetsView({ params }: { params: ViewParams; close: () => void }) {
+  const project = useDashboard((s) => s.projectId);
   return (
     <Tabs
       active={params.tab === 'audit' ? 'audit' : undefined}
       tabs={[
-        { id: 'presets', title: 'Presets', content: <PresetList /> },
+        { id: 'presets', title: 'Presets', content: (
+          <Tabs tabs={[
+            { id: 'general', title: 'General', content: <PresetList key="general" project={null} /> },
+            { id: 'project', title: 'Project', content: project && <PresetList key={project} project={project} /> },
+          ]} />
+        ) },
         { id: 'capabilities', title: 'Capabilities', content: <CapabilityList /> },
         { id: 'audit', title: 'Control audit', content: <AuditLog /> },
       ]}
@@ -19,22 +25,22 @@ export function PresetsView({ params }: { params: ViewParams; close: () => void 
   );
 }
 
-function PresetList() {
+function PresetList({ project }: { project: string | null }) {
   const [presets, setPresets] = useState<PresetInfo[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   /** The preset in the dialog; null: a new one, undefined: closed. */
   const [editing, setEditing] = useState<PresetInfo | null>();
-  const load = () => void presetsApi.list().then(setPresets, setError);
-  useEffect(load, []);
+  const load = () => void presetsApi.list(project).then(setPresets, setError);
+  useEffect(load, [project]);
   useServerEvent('preset', load);
   if (!presets) return error ? <ErrorText error={error} /> : <Spinner />;
   return (
     <Stack gap={2}>
       <p className="pr-muted">
-        Drag a preset from the palette onto the canvas to create an agent, or up and down there to sort
-        them. Your own presets, and your versions of built-in ones, live in{' '}
-        <code>~/.config/agentDashboard/presets/</code>.
+        {project
+          ? 'These presets are available only in this project.'
+          : 'General presets are available in every project. Edit a built-in preset to save your own version.'}
       </p>
       <Row>
         <Button size="sm" onClick={() => setEditing(null)}>
@@ -73,7 +79,7 @@ function PresetList() {
           </li>
         ))}
       </ul>
-      {editing !== undefined && <PresetDialog preset={editing} onClose={() => setEditing(undefined)} />}
+      {editing !== undefined && <PresetDialog project={project} preset={editing} onClose={() => setEditing(undefined)} />}
     </Stack>
   );
 }

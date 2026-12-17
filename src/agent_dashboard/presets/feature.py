@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any
+import shutil
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 
 from agent_dashboard.domain.graph import AgentNode, Position
@@ -50,6 +51,13 @@ class BootstrapResult(BaseModel):
 def register(services: Services) -> None:
     services.provide("presets", PresetService(services, PresetLibrary(services.config.presets_dir)))
 
+    def on_project(event) -> None:
+        if event.type == "project.deleted":
+            root = services.config.project_dir(event.data["id"])
+            shutil.rmtree(root / "presets", ignore_errors=True)
+
+    services.bus.subscribe("project", on_project)
+
 
 def auto_orchestrator_enabled() -> bool:
     return os.environ.get("AGENT_DASHBOARD_AUTO_ORCHESTRATOR", "1") not in ("0", "false", "no")
@@ -71,52 +79,55 @@ async def startup(services: Services) -> None:
         log.exception("could not create the orchestrator")
 
 
-def _presets(services: Services) -> PresetService:
-    return services.get("presets")
+async def _presets(services: ServicesDep, project: str | None = None) -> PresetService:
+    return services.get("presets").for_project(project)
+
+
+PresetsDep = Annotated[PresetService, Depends(_presets)]
 
 
 @router.get("/api/presets", response_model=list[Preset])
-async def list_presets(services: ServicesDep) -> list[Preset]:
-    return _presets(services).all()
+async def list_presets(presets: PresetsDep) -> list[Preset]:
+    return presets.all()
 
 
 # Not below /api/presets: "order" could be the id of a preset.
 @router.get("/api/preset-order", response_model=PresetOrder)
-async def preset_order(services: ServicesDep) -> PresetOrder:
-    return PresetOrder(order=_presets(services).order())
+async def preset_order(presets: PresetsDep) -> PresetOrder:
+    return PresetOrder(order=presets.order())
 
 
 @router.put("/api/preset-order", response_model=PresetOrder)
-async def set_preset_order(body: PresetOrder, services: ServicesDep) -> PresetOrder:
-    return PresetOrder(order=_presets(services).set_order(body.order))
+async def set_preset_order(body: PresetOrder, presets: PresetsDep) -> PresetOrder:
+    return PresetOrder(order=presets.set_order(body.order))
 
 
 @router.get("/api/presets/{preset_id}", response_model=Preset)
-async def get_preset(preset_id: str, services: ServicesDep) -> Preset:
-    return _presets(services).get(preset_id)
+async def get_preset(preset_id: str, presets: PresetsDep) -> Preset:
+    return presets.get(preset_id)
 
 
 @router.post("/api/presets", response_model=Preset, status_code=201)
-async def create_preset(body: PresetWrite, services: ServicesDep) -> Preset:
+async def create_preset(body: PresetWrite, presets: PresetsDep) -> Preset:
     """Save a user preset; its id is made from its name."""
-    return _presets(services).create(body)
+    return presets.create(body)
 
 
 @router.put("/api/presets/{preset_id}", response_model=Preset)
-async def update_preset(preset_id: str, body: PresetWrite, services: ServicesDep) -> Preset:
+async def update_preset(preset_id: str, body: PresetWrite, presets: PresetsDep) -> Preset:
     """Replace a user preset, or save an own version of a built-in one. Agents made from it
     before stay as they are."""
-    return _presets(services).update(preset_id, body)
+    return presets.update(preset_id, body)
 
 
 @router.delete("/api/presets/{preset_id}", status_code=204)
-async def delete_preset(preset_id: str, services: ServicesDep) -> None:
-    _presets(services).delete(preset_id)
+async def delete_preset(preset_id: str, presets: PresetsDep) -> None:
+    presets.delete(preset_id)
 
 
 @router.get("/api/presets/{preset_id}/logo", response_class=Response)
-async def preset_logo(preset_id: str, services: ServicesDep) -> Response:
-    content, media_type = _presets(services).logo(preset_id)
+async def preset_logo(preset_id: str, presets: PresetsDep) -> Response:
+    content, media_type = presets.logo(preset_id)
     return Response(
         content,
         media_type=media_type,
@@ -129,7 +140,7 @@ async def preset_logo(preset_id: str, services: ServicesDep) -> Response:
 async def instantiate_preset(
     preset_id: str, body: InstantiateRequest, services: ServicesDep
 ) -> AgentNode:
-    return _presets(services).instantiate(
+    return services.get("presets").instantiate(
         preset_id,
         name=body.name,
         parent=body.parent,
@@ -143,4 +154,4 @@ async def instantiate_preset(
 @router.post("/api/presets/bootstrap", response_model=BootstrapResult)
 async def bootstrap(services: ServicesDep, project: str | None = None) -> BootstrapResult:
     """Create the orchestrator if the project (default: the first) is empty."""
-    return BootstrapResult(created=_presets(services).ensure_orchestrator(project))
+    return BootstrapResult(created=services.get("presets").ensure_orchestrator(project))

@@ -14,7 +14,7 @@ export type CapabilityInfo = Schemas['CapabilityInfo'];
 export type AuditEntry = Schemas['AuditEntry'];
 
 export const presetsApi = {
-  list: () => unwrap(api.GET('/api/presets')),
+  list: (project: string | null) => unwrap(api.GET('/api/presets', { params: { query: { project } } })),
   capabilities: () => unwrap(api.GET('/api/capabilities')),
   audit: (query: { agent?: string; outcome?: string; limit?: number } = {}) =>
     unwrap(api.GET('/api/control/audit', { params: { query } })),

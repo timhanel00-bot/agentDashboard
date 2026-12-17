@@ -135,20 +135,33 @@ def test_restore_brings_a_project_back(app, client):
     assert agent_text(run_turn(client, agent, "still working?"))
 
 
+def test_restore_an_empty_project_preset_list(client):
+    project = _project(client)
+    path = _export(client, project, graph=True)
+    presets = f"/api/presets?project={project}"
+    assert client.post(presets, json={"name": "Later"}).status_code == 201
+    _import(client, path, project, graph=True)
+    assert client.get(presets).json() == []
+
+
 def test_restore_a_deleted_project(app, client):
     project = client.post("/api/projects", json={"name": "gone"}).json()["id"]
+    presets = f"/api/presets?project={project}"
+    saved = client.post(presets, json={"name": "Local"}).json()
     agent = create_agent(client, "a", project=project)["id"]
     _start(client, agent)
     run_turn(client, agent, "remember this")
     (_workspace(app, agent) / "notes.txt").write_text("notes")
     path = _export(client, project, **ALL)
     assert client.delete(f"/api/projects/{project}").status_code == 200
+    assert not (app.state.services.config.project_dir(project) / "presets").exists()
     other = create_agent(client, "other")["id"]
     _start(client, other)
     run_turn(client, other, "elsewhere")  # takes numbers the restored rows had
 
     _import(client, path)
     assert [p["name"] for p in client.get("/api/projects").json()][-1] == "gone"
+    assert client.get(presets).json() == [saved]
     assert _node(client, agent)["runtime_ref"] is None  # its container is gone
     transcript = client.get(f"/api/agents/{agent}/transcript").json()
     assert "remember this" in [r["data"].get("text") for r in transcript]

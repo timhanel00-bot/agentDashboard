@@ -4,7 +4,7 @@ import type { Endpoint, GraphNode, NodePatch } from '../../api/types';
 import { confirmed } from '../../app/confirmed';
 import { useDashboard } from '../../app/store';
 import { confirmAction } from '../../ui';
-import { asksAtCreation, instantiatePreset, openCreateFromPreset, usePresets } from '../palette/presets';
+import { asksAtCreation, instantiatePreset, openCreateFromPreset, findPreset } from '../palette/presets';
 import { deletionRoots, describeDeletion } from './selection';
 import { withChannel, type ConnectionPlan, type PaletteDropAction, type PortMerge, type Scope, type XY } from './model';
 
@@ -171,7 +171,7 @@ export async function deleteNodesConfirmed(ids: string[]): Promise<boolean> {
  */
 export async function applyPaletteDrop(presetId: string | null, action: PaletteDropAction): Promise<void> {
   const parent = action.parent;
-  const preset = usePresets.getState().presets.find((p) => p.id === presetId);
+  const preset = findPreset(presetId);
   if (presetId === null || (preset && asksAtCreation(preset))) {
     // The create dialog fills in the rest. A drop on an agent stacks the new agent
     // once the dialog has created it (the dialog selects the new node, then closes).

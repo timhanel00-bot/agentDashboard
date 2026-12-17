@@ -73,15 +73,15 @@ def register(services: Services) -> None:
         task.add_done_callback(pending.discard)
         data = event.data if isinstance(event.data, dict) else {}
         if event.type == "node.created" and data.get("kind") == "agent" and data.get("preset"):
-            task = loop.create_task(preset_files(data["id"], data["preset"]))
+            task = loop.create_task(preset_files(data["id"], data["preset"], data["project"]))
             pending.add(task)
             task.add_done_callback(pending.discard)
 
-    async def preset_files(agent_id: str, preset_id: str) -> None:
+    async def preset_files(agent_id: str, preset_id: str, project: str) -> None:
         """A new agent of a preset gets the preset's files (copies of an agent included:
         theirs come from the preset, not from the original, ``EmbedService.copy_setup``)."""
         try:
-            preset = services.get("presets").find(preset_id)
+            preset = services.get("presets").find(preset_id, project)
         except LookupError:
             return
         if preset is not None and getattr(preset, "files", None):

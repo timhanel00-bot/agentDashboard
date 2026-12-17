@@ -47,6 +47,14 @@ class PresetService:
         self.services = services
         self.library = library
 
+    def for_project(self, project: str | None) -> PresetService:
+        """No project selects the shared library, including the built-ins."""
+        if project is None:
+            return self
+        self.services.projects.get(project)
+        root = self.services.config.project_dir(project) / "presets"
+        return PresetService(self.services, PresetLibrary(root, project=project))
+
     def all(self) -> list[Preset]:
         return self.library.all()
 
@@ -56,8 +64,15 @@ class PresetService:
             raise NotFound(f"unknown preset {preset_id!r}")
         return preset
 
-    def find(self, preset_id: str | None) -> Preset | None:
-        return self.library.get(preset_id) if preset_id else None
+    def find(self, preset_id: str | None, project: str | None = None) -> Preset | None:
+        """Resolve an agent's preset only within its own project or General."""
+        if not preset_id:
+            return None
+        if ":" in preset_id:
+            if not project or not preset_id.startswith(f"{project}:"):
+                return None
+            return self.for_project(project).library.get(preset_id)
+        return self.library.get(preset_id)
 
     # ------------------------------------------------------------------ user presets
 
@@ -65,10 +80,15 @@ class PresetService:
         logo = self._check(body)
         # An id that agents of a deleted preset still carry would give them the new look.
         nodes = self.services.graph.load().nodes.values()
-        used = {node.preset for node in nodes if isinstance(node, AgentNode) and node.preset}
+        prefix = self.library.prefix
+        used = {
+            node.preset.removeprefix(prefix)
+            for node in nodes
+            if isinstance(node, AgentNode) and node.preset and node.preset.startswith(prefix)
+        }
         preset_id = writer.free_id(body.name, self.library.ids() | used)
         writer.create(self.library.user_dir, preset_id, body, logo)
-        return self._changed(preset_id)
+        return self._changed(prefix + preset_id)
 
     def update(self, preset_id: str, body: PresetWrite) -> Preset:
         """Change a user preset, or save the user's own version of a built-in one, which takes
@@ -219,7 +239,7 @@ class PresetService:
         def apply(state: GraphState) -> list[str]:
             nodes = pending(state)
             for node in nodes:
-                preset = self.find(node.preset)
+                preset = self.find(node.preset, node.project)
                 if preset is not None:
                     node.skills = list(dict.fromkeys([*node.skills, *starting_skills(preset)]))
                     node.options.rank = preset.rank
@@ -240,13 +260,17 @@ class PresetService:
         runtime_options: dict[str, Any] | None = None,
         project: str | None = None,
     ) -> AgentNode:
-        preset = self.get(preset_id)
-
         def apply(state: GraphState) -> AgentNode:
+            target = project
             if parent is not None:
                 group = state.group(parent)
                 if project and group.project != project:
                     raise GraphError("that group belongs to another project")
+                target = group.project
+            target = self.services.projects.resolve(target)
+            preset = self.find(preset_id, target)
+            if preset is None:
+                raise NotFound(f"unknown preset {preset_id!r}")
             agent = self.build_agent(
                 preset,
                 state,
@@ -255,7 +279,7 @@ class PresetService:
                 position=position,
                 runtime=runtime,
                 runtime_options=runtime_options,
-                project=project or "",
+                project=target,
             )
             state.add_node(agent)
             return agent.model_copy(deep=True)

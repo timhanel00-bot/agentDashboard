@@ -103,7 +103,7 @@ def register(services: Services) -> None:
             service.on_node_deleted(node_id)
             return
         if event.type == "node.created" and data.get("kind") == "agent":
-            spawn(service.on_agent_created(node_id, data.get("preset")))
+            spawn(service.on_agent_created(node_id, data.get("preset"), data["project"]))
         if event.type in ("node.created", "node.updated"):
             key = (data.get("parent"), data.get("kind"))
             if service_keys.get(node_id) != key:

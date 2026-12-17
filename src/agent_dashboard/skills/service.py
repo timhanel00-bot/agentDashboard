@@ -208,14 +208,18 @@ class SkillService:
     def usage(self, name: str) -> list[SkillUser]:
         """Agents, groups and presets that use a skill, directly or through inheritance."""
         state = self.services.graph.load()
+        projects = self.services.projects.list()
         users: list[SkillUser] = []
         try:
-            presets = self.services.get("presets").all()
+            library = self.services.get("presets")
+            presets = library.all()
+            for project in projects:
+                presets.extend(library.for_project(project.id).all())
         except LookupError:
             presets = []
         if name in self.level_skills(SHARED_SCOPE):
             users.append(SkillUser(kind="shared", id="shared", name="every project", direct=True))
-        for project in self.services.projects.list():
+        for project in projects:
             if name in self.level_skills(project_scope(project.id)):
                 users.append(
                     SkillUser(kind="project", id=project.id, name=project.name, direct=True)

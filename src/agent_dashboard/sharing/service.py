@@ -978,7 +978,9 @@ class ShareService:
             if share.source_kind != "path":
                 continue  # uploads and repo shares stay with their node
             node = state.nodes.get(new)
-            preset = self.services.get("presets").find(getattr(node, "preset", None))
+            preset = self.services.get("presets").find(
+                getattr(node, "preset", None), getattr(node, "project", None)
+            )
             if share.bundle and preset is not None and share.bundle in preset.bundles:
                 continue
             try:
@@ -996,11 +998,11 @@ class ShareService:
             except (NotFound, GraphError, ValueError, OSError, HTTPException) as exc:
                 log.warning("share %s for copy %s: %s", share.name, new, exc)
 
-    async def on_agent_created(self, agent_id: str, preset_id: str | None) -> None:
+    async def on_agent_created(self, agent_id: str, preset_id: str | None, project: str) -> None:
         if not preset_id:
             return
         try:
-            preset = self.services.get("presets").find(preset_id)
+            preset = self.services.get("presets").find(preset_id, project)
         except LookupError:
             return
         if preset is not None and getattr(preset, "bundles", None):
