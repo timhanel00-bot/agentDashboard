@@ -243,3 +243,131 @@ def test_git_over_https_asks_the_helper_for_the_repo_token(tmp_path):
     )  # fmt: skip
     assert "username=x-access-token" in answer.stdout
     assert "password=ghp-repo-token" in answer.stdout
+
+
+def test_a_repo_is_given_its_token_and_ssh_key_when_added_or_in_its_settings(
+    client, monkeypatch, tmp_path
+):
+    import subprocess  # noqa: PLC0415
+
+    from agent_dashboard.repos import git  # noqa: PLC0415
+    from agent_dashboard.repos.service import RepoService  # noqa: PLC0415
+
+    clones = []
+
+    async def clone(self, repo_id, protect_default):
+        clones.append(repo_id)
+
+    monkeypatch.setattr(RepoService, "_clone", clone)
+    services = client.app.state.services
+    repos = services.get("repos")
+    project = services.projects.default_id()
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "bot@laptop",
+         "-f", str(tmp_path / "bot")],
+        check=True,
+    )  # fmt: skip
+    key = (tmp_path / "bot.pub").read_text().strip()
+    assert client.get("/api/forge-tokens", params={"host": "github.com"}).json() == []
+
+    # A new token entered with the repo: stored for the host, not its default, used by the repo.
+    answer = client.post("/api/repos", json={
+        "project_id": project, "url": "https://github.com/org/cfg.git",
+        "new_token": {"label": "bot", "token": "ghp-bot-token"},
+    })  # fmt: skip
+    assert answer.status_code == 201 and "ghp-bot-token" not in answer.text
+    cfg = answer.json()
+    (bot,) = client.get("/api/forge-tokens", params={"host": "github.com"}).json()
+    assert (bot["label"], bot["default"], cfg["forge_token"]) == ("bot", False, bot["id"])
+    assert "ghp-bot-token" not in str(bot)
+    url, auth = repos.remote(repos.get(cfg["id"]))
+    assert url == "https://github.com/org/cfg.git"
+    assert (auth.user, auth.token) == ("x-access-token", "ghp-bot-token")
+
+    # An SSH URL keeps SSH: the token serves the API only, git logs in with the chosen key.
+    two = client.post("/api/repos", json={
+        "project_id": project, "url": "ssh://git@github.com/org/two.git",
+        "forge_token": bot["id"], "ssh_key": key,
+    }).json()  # fmt: skip
+    assert (two["forge_token"], two["ssh_key"]) == (bot["id"], key)
+    url, auth = repos.remote(repos.get(two["id"]))
+    assert url == "ssh://git@github.com/org/two.git" and isinstance(auth, git.SshKey)
+    assert auth.public_file.read_text().strip() == key
+    assert oct(auth.public_file.stat().st_mode & 0o777) == "0o600"
+    plain = client.post("/api/repos", json={
+        "project_id": project, "url": "git@github.com:org/plain.git",
+    }).json()  # fmt: skip
+    assert repos.remote(repos.get(plain["id"])) == ("git@github.com:org/plain.git", None)
+
+    # Refused, and nothing stored: both at once, a bad secret, a repo not on a forge, a name in
+    # use, an SSH key for an https URL, a damaged key.
+    refused = [
+        {"url": "git@github.com:org/a.git", "forge_token": bot["id"],
+         "new_token": {"label": "b", "token": "ghp-b-token"}},
+        {"url": "git@github.com:org/b.git", "new_token": {"label": "short", "token": "x"}},
+        {"url": "/srv/git/local.git", "new_token": {"label": "c", "token": "ghp-c-token"}},
+        {"url": "git@github.com:org/cfg.git", "new_token": {"label": "d", "token": "ghp-d-token"}},
+        {"url": "https://github.com/org/e.git", "ssh_key": key},
+        {"url": "git@github.com:org/f.git", "ssh_key": "ssh-ed25519 not*base64"},
+    ]  # fmt: skip
+    for body in refused:
+        answer = client.post("/api/repos", json={"project_id": project, **body})
+        assert answer.status_code in (400, 409), body
+    assert [t["label"] for t in client.get("/api/forge-tokens").json()] == ["bot"]
+
+    # A failed SSH clone says that git logged in with this machine's keys, not the token.
+    hint = repos._login_hint(repos.get(plain["id"]), "ERROR: Repository not found.")
+    assert "never with a token" in hint and "first key the forge knows" in hint
+    assert repos._login_hint(repos.get(plain["id"]), "timed out") == ""
+
+    # In its settings: a failed repo that gets a key is cloned again with it.
+    repos._update(plain["id"], status="error", error="clone failed: Repository not found")
+    clones.clear()
+    fixed = client.patch(f"/api/repos/{plain['id']}", json={"ssh_key": key}).json()
+    assert fixed["status"] == "cloning" and fixed["error"] is None and fixed["ssh_key"] == key
+    assert clones == [plain["id"]]
+
+    # Another URL: a token of the same host stays, the SSH key goes when it is no longer SSH.
+    moved = client.patch(
+        f"/api/repos/{two['id']}", json={"url": "https://github.com/org/two.git"}
+    ).json()
+    assert (moved["url"], moved["forge_token"], moved["ssh_key"]) == (
+        "https://github.com/org/two.git", bot["id"], None,
+    )  # fmt: skip
+    moved = client.patch(f"/api/repos/{two['id']}", json={"url": "git@gitlab.com:org/two.git"})
+    assert moved.json()["forge_token"] is None
+    assert client.patch(f"/api/repos/{two['id']}", json={"url": "-x"}).status_code == 400
+    assert clones == [plain["id"]]  # a repo that is not failing is not cloned again
+
+
+def test_ssh_keys_are_read_checked_and_pinned(tmp_path):
+    import subprocess  # noqa: PLC0415
+
+    from agent_dashboard.repos import sshkeys  # noqa: PLC0415
+
+    subprocess.run(
+        ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "bot@x", "-f", str(tmp_path / "k")],
+        check=True,
+    )
+    line = (tmp_path / "k.pub").read_text()
+    assert sshkeys.check_key("  " + line) == line.strip()
+    printed = subprocess.run(
+        ["ssh-keygen", "-l", "-f", str(tmp_path / "k.pub")], capture_output=True, text=True
+    ).stdout.split()[1]
+    assert sshkeys.fingerprint(line) == printed
+    assert sshkeys.comment(line.strip()) == "bot@x"
+    for bad in ("", "ssh-ed25519", "rsa AAAA", "ssh-ed25519 AA*A"):
+        try:
+            sshkeys.check_key(bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    assert sshkeys.ssh_target("git@github.com:org/x.git") == ("git", "github.com", None)
+    assert sshkeys.ssh_target("ssh://git@host.org:2222/x") == ("git", "host.org", 2222)
+    for other in ("https://github.com/org/x", "/srv/x.git", "file:///srv/x.git"):
+        assert sshkeys.ssh_target(other) is None
+    path = sshkeys.key_file(tmp_path / "state", line)
+    assert path.read_text().strip() == line.strip()
+    command = sshkeys.ssh_command(path)
+    assert "IdentitiesOnly=yes" in command and f"-i '{path}'" in command
+    assert sshkeys.ssh_command(None) == "ssh -o BatchMode=yes"

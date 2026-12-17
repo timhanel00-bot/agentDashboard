@@ -34,6 +34,8 @@ from agent_dashboard.repos.models import (
     RepoPatch,
     RepoShare,
     RepoShareCreate,
+    SshKeyInfo,
+    SshKeys,
 )
 from agent_dashboard.repos.service import RepoConflict, RepoService
 from agent_dashboard.services import Services, ServicesDep
@@ -253,6 +255,46 @@ async def add_forge_token(host: str, body: ForgeTokenCreate, services: ServicesD
         await asyncio.to_thread(_store(services).remove, token.id)
         raise
     return await _one(services, host)
+
+
+@router.get("/api/forge-tokens", response_model=list[ForgeTokenInfo])
+async def list_forge_tokens(services: ServicesDep, host: str | None = None) -> list[ForgeTokenInfo]:
+    """The stored tokens (of ``host`` when given), without their logins: what a repo can be
+    given. ``/api/forges`` tells as whom each acts."""
+    wanted = forge_tokens.check_host(host) if host else None
+    stored = await asyncio.to_thread(_store(services).all)
+    return [
+        ForgeTokenInfo(id=t.id, label=t.label, host=t.host, default=t.default)
+        for t in sorted(stored, key=lambda t: (t.host, t.label.lower()))
+        if wanted is None or t.host == wanted
+    ]
+
+
+@router.get("/api/ssh-keys", response_model=SshKeys)
+async def list_ssh_keys(url: str, services: ServicesDep) -> SshKeys:
+    """The keys of the user's SSH agent and as whom the host of the SSH ``url`` logs each in,
+    plus the account plain ssh ends up as (no key chosen). Asks the host once per key."""
+    from agent_dashboard.repos import sshkeys  # noqa: PLC0415
+
+    target = sshkeys.ssh_target(url.strip())
+    if target is None:
+        raise HTTPException(400, "not an SSH URL: over https git logs in with a token")
+    state = services.config.state_dir
+    found, agent_problem = await sshkeys.agent_keys()
+
+    async def probe(line: str) -> SshKeyInfo:
+        login, problem = await sshkeys.login(url.strip(), sshkeys.key_file(state, line))
+        return SshKeyInfo(
+            public_key=line, fingerprint=sshkeys.fingerprint(line),
+            comment=sshkeys.comment(line), login=login, problem=problem,
+        )  # fmt: skip
+
+    keys = await asyncio.gather(*(probe(line) for line in found))
+    default_login, default_problem = await sshkeys.login(url.strip(), None)
+    return SshKeys(
+        host=target[1], keys=list(keys), default_login=default_login,
+        default_problem=default_problem, agent_problem=agent_problem,
+    )  # fmt: skip
 
 
 @router.patch("/api/forge-tokens/{token_id}", response_model=ForgeStatus)
