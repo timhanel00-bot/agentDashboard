@@ -285,7 +285,7 @@ real adapters and CLIs through the production session code, without containers o
 `AGENT_DASHBOARD_VENDOR_IMAGE=<task image> pytest tests/vendors/test_live_vendors.py` checks the
 adapters of an image live; `tests/vendors/fixtures/README.md` says how to re-record.
 
-Design and decisions: `docs/PLAN.md`. Working on the code: `docs/DEVELOPING.md`.
+Working on the code: `docs/DEVELOPING.md`.
 
 ## License
 
