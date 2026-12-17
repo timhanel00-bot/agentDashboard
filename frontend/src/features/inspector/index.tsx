@@ -4,6 +4,7 @@
  */
 import { api, unwrap } from '../../api/client';
 import { isAgent } from '../../api/types';
+import { usePresetFromNode } from '../presets/fromNode';
 import { registerCreateAgentSection, registerInspectorTab, registerNodeAction } from '../../app/registry';
 import { deleteNodeConfirmed } from '../canvas/actions';
 import { AgentSettings } from './AgentSettings';
@@ -25,6 +26,16 @@ registerNodeAction({
   when: (n) => isAgent(n) && LIVE.has(n.state),
   run: async (n) => {
     await unwrap(api.POST('/api/agents/{agent_id}/restart', { params: { path: { agent_id: n.id } } }));
+  },
+});
+
+registerNodeAction({
+  id: 'save-as-preset',
+  label: 'Save as preset…',
+  order: 40,
+  kinds: ['agent'],
+  run: (n) => {
+    usePresetFromNode.getState().open(n.id);
   },
 });
 

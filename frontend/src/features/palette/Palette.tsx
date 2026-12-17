@@ -11,7 +11,9 @@ import { ErrorText, Spinner } from '../../ui';
 import { useCanvas } from '../canvas/canvasStore';
 import { presetColour, PresetIcon } from '../canvas/icons';
 import { childrenOf, freeSlot } from '../canvas/model';
+import { usePresetFromNode } from '../presets/fromNode';
 import { PresetDialog } from '../presets/PresetDialog';
+import { PresetFromNode } from '../presets/PresetFromNode';
 import { asksAtCreation, BLANK, BLANK_MIME, instantiatePreset, openCreateFromPreset, PRESET_MIME, usePresets, type Preset } from './presets';
 import './palette.css';
 
@@ -73,6 +75,7 @@ export function PaletteItem({
 export function AgentPalette() {
   const { presets, order, available, loaded, load, move } = usePresets();
   const scope = useCanvas((s) => s.scope);
+  const nodeOver = usePresetFromNode((s) => s.hover);
   const openCreateAgent = useDashboard((s) => s.openCreateAgent);
   const select = useDashboard((s) => s.select);
   const [error, setError] = useState<unknown>(null);
@@ -206,8 +209,12 @@ export function AgentPalette() {
   });
 
   return (
-    <div className="ad-palette">
-      <div className="ad-palette__hint">Drag onto the canvas, or up and down to sort. Drop on an agent to group them.</div>
+    <div className={`ad-palette${nodeOver ? ' ad-palette--take' : ''}`} data-preset-drop="">
+      <div className="ad-palette__hint">
+        {nodeOver
+          ? 'Drop to save this agent as a preset.'
+          : 'Drag onto the canvas, or up and down to sort. Drop on an agent to group them. Drag an agent here to save it as a preset.'}
+      </div>
       <div
         className="ad-palette__list"
         role="list"
@@ -244,6 +251,7 @@ export function AgentPalette() {
       </div>
       <ErrorText error={error} />
       {editing !== undefined && <PresetDialog preset={editing} onClose={() => setEditing(undefined)} />}
+      <PresetFromNode />
     </div>
   );
 }

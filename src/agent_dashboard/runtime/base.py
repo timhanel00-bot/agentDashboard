@@ -229,10 +229,23 @@ class AgentRuntime(abc.ABC):
 
     @abc.abstractmethod
     async def embed(
-        self, agent: AgentNode, source: Path, mode: Literal["copy", "link"]
+        self,
+        agent: AgentNode,
+        source: Path,
+        mode: Literal["copy", "link"],
+        *,
+        destination: str | None = None,
+        run: str = "",
     ) -> EmbedResult:
         """Place a staged copy (``copy``) or expose a host path read-only (``link``; links
-        are always read-only, PLAN.md 7.1)."""
+        are always read-only, PLAN.md 7.1). A copy goes to ``destination`` (normalised by
+        ``files.destination``: ``~/...`` or ``/workspace/...``; a tree is merged into it),
+        else below ``/workspace/embedded/``; then ``run`` runs there in the agent's
+        environment."""
+
+    async def shared_paths(self, agent: AgentNode) -> list[str]:
+        """Paths (``~/...``) every agent of this runtime shares, where no copy may go."""
+        return []
 
     @abc.abstractmethod
     async def remove_embed(self, agent: AgentNode, target_path: str) -> None: ...

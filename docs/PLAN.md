@@ -2037,6 +2037,8 @@ Added by the user: Ctrl+C, Ctrl+X and Ctrl+V (Cmd on a Mac) act on agents and gr
   CLI, model, effort, unrestricted, options, capabilities, skills and bridge offers
   (`COPIED_AGENT_FIELDS` in `graph/core.py`), with no bridge open, and none of its session, transcript, runtime
   reference, state, error, messages or attention items: it starts as a fresh, not-started agent.
+  It also gets the original's setup (11.19): its setup files and its task and group shares; a
+  copied group keeps its provider, model and thinking level.
   A pasted root keeps its name when the name is free at the target level, else gets the first
   free number (`Worker` -> `Worker 2`); members inside a copied group keep their names.
 - **A copied group** brings its members and nested groups, and every edge inside them; between
@@ -2204,6 +2206,42 @@ Agents with `repos.manage` and the matching option ask the host to write on the 
 - Tokens need write access to pull requests (GitHub) or `api` (GitLab; fine-grained: Merge
   request write on the project changes are opened in). Agents hold none.
 - API: `GET /api/repos/changes?project=`, `POST /api/repos/changes/{id}/approve|reject`.
+
+### 11.19 A node's setup: personal environments in nodes and presets (2026-12-17)
+
+Asked for by the user (for Rene): configure your personal setup once on a node, drag the node
+into the presets, and every task dropped in from that preset has the same environment. A
+node is a template plus its running state; only the template travels.
+
+- **Setup files** are embeds of the Files tab (7.1) with more options (`files/models.py`):
+  `destination` (`~/...` or `/workspace/...`, `files/destination.py`; a folder is merged into
+  the folder there, a file replaces the file; null: `/workspace/embedded/<name>` as before),
+  `run` (a shell command run where it landed, as the agent's user), `fresh` (the host path is
+  copied or cloned anew for each agent it is placed into, so a clone the user updates with
+  `git pull` reaches the agents created afterwards) and `setup` (part of the node's template,
+  on by default). `PATCH /api/embeds/{id}` changes them for later placements.
+- **Refused destinations:** anything outside `~` and `/workspace`, `..`, the dashboard's
+  `~/.terok`, and what a runtime shares between agents (`Runtime.shared_paths`; terok: its CLI
+  config mounts from the roster, `~/.claude`, `~/.codex`, `~/.config/gh`, ...), also when a
+  folder merged into `~` would reach one of them. Removing a setup file with a destination
+  deletes nothing in the agent (what was there before cannot be told apart).
+- **terok:** `put-at` and `run` in the container script (`runtime/terok/container.py`), as the
+  agent's user through `podman exec`; the tar holds only directories and regular files.
+- **Copies** (11.12) take the original's setup files (not those its preset gives it again,
+  `from_preset`) and its task and group shares (mounts as mirrors; not the bundles its preset
+  gives again); uploads are copied from their stage.
+- **Presets** have `files` (`PresetFileEntry`: `path`, `mode` copy or clone, `destination`,
+  `fresh` (default on), `run`), placed into each new agent of the preset as setup embeds
+  (`EmbedService.apply_preset_files`, on `node.created` with a preset); a path the policy
+  refuses is reported (`embed.errors`) and the others placed. The preset dialog lists them
+  (`PresetFiles.tsx`, with the same options as the Files tab, `SetupOptions.tsx`).
+- **Node to preset:** dragging an agent from the canvas onto the preset palette (it lights up)
+  or "Save as preset…" in the node's actions opens the preset dialog filled from the node
+  (`presets/fromNode.ts`): its model and thinking level or that they inherit, role,
+  capabilities, own skills, options, setup files with host paths, and the bundles of its task
+  shares. The dialog names what stays behind: files not marked as setup, uploads, links and
+  shares made for this node alone.
+- Not part of the template, ever: the workspace, session, transcript and messages.
 
 ### 11.17 Tasks: the automatic mode (2026-12-11)
 

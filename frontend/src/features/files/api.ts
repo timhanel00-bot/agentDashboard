@@ -89,3 +89,7 @@ export function formatBytes(bytes: number): string {
   }
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
 }
+
+export function patchEmbed(id: string, body: Schemas['EmbedPatch']) {
+  return unwrap(api.PATCH('/api/embeds/{embed_id}', { params: { path: { embed_id: id } }, body }));
+}

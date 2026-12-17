@@ -20,6 +20,8 @@ export interface PresetDraft {
   spawns: string[] | null;
   /** A new logo as a data URL, null: none; undefined: as saved. */
   logo?: string | null;
+  /** Host files each new agent gets in its environment. */
+  files: Schemas['PresetFileEntry'][];
 }
 
 export const MAX_LOGO_BYTES = 512 * 1024;
@@ -36,6 +38,7 @@ export function presetDraft(preset: PresetInfo | null): PresetDraft {
     wake_for_bridges: preset?.wake_for_bridges ?? false,
     rank: preset?.rank ?? null,
     spawns: preset?.spawns ?? null,
+    files: preset?.files.map((f) => ({ ...f })) ?? [],
   };
 }
 
@@ -69,6 +72,7 @@ export function presetBody({ agent, ...draft }: PresetDraft, preset: PresetInfo 
     capabilities: agent.capabilities ?? [],
     skills: agent.skills ?? [],
     bundles: agent.bundles ?? [],
+    files: draft.files.map((f) => ({ ...f, destination: f.destination?.trim() || null, run: f.run?.trim() ?? '' })),
     coordinator: agent.options?.coordinator ?? false,
     manager: agent.options?.manager ?? false,
     ...(ownModel && { agent_cli: agent.agent_cli, model: agent.model }),

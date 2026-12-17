@@ -978,7 +978,13 @@ class GraphState:
                     fields.update(agent_fields(src))
                 node: AnyNode = AgentNode(**common, **fields)
             else:
-                node = GroupNode(**common, skills=list(src.skills))
+                node = GroupNode(
+                    **common,
+                    skills=list(src.skills),
+                    agent_cli=src.agent_cli,
+                    model=src.model,
+                    thinking=src.thinking,
+                )
             self.add_node(node)
 
         # Edges inside copied groups, and edges at a level between two copied roots.

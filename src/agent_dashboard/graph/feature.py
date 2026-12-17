@@ -313,6 +313,11 @@ async def paste_nodes(body: PasteRequest, services: ServicesDep) -> PasteResult:
     bridge = services.extras.get("bridge")
     if bridge is not None:
         bridge.copy_offers(copies)
+    # The node's setup (PLAN.md 11.19): its setup files and its shares come along.
+    if (embeds := services.extras.get("embeds")) is not None:
+        await embeds.copy_setup(copies)
+    if (sharing := services.extras.get("sharing")) is not None:
+        await sharing.copy_shares(copies)
     return PasteResult(nodes=created)
 
 

@@ -34,6 +34,22 @@ class Embed(DomainModel):
     # Links are always read-only (PLAN.md 7.1).
     mode: EmbedMode
     created_at: str
+    # Where a copy or clone lands in the agent's environment (``~/...``, ``/home/dev/...`` or
+    # ``/workspace/...``): a tree is merged into that folder, a file replaces that file. Null:
+    # ``/workspace/embedded/<name>``. Links ignore it.
+    destination: str | None = None
+    # Part of the node's setup (its template): copies of the node and presets made from it
+    # take it along. Off: it stays with this node.
+    setup: bool = True
+    # A host path copied or cloned anew for each agent it is placed into (a clone the user
+    # updates reaches the agents created afterwards); off: the snapshot taken when it was made.
+    fresh: bool = False
+    # Shell command run in the agent's environment after the copy, in the folder it landed in
+    # (or the file's folder), as the agent's user; e.g. ``./install.sh``.
+    run: str = ""
+    # Made from the agent's preset when the agent was created (a copy of the agent gets it from
+    # the preset again, not from this record).
+    from_preset: bool = False
     files: int = 0
     bytes: int = 0
     skipped: list[str] = Field(default_factory=list)
@@ -54,6 +70,20 @@ class EmbedCreate(BaseModel):
     mode: EmbedMode = "copy"
     # Ids of the consequences (``POST /api/embeds/preview``) the user has confirmed.
     confirm: list[str] = Field(default_factory=list)
+    destination: str | None = Field(None, max_length=1000)
+    setup: bool = True
+    fresh: bool = False
+    run: str = Field("", max_length=2000)
+
+
+class EmbedPatch(BaseModel):
+    """What can change on an existing embed: whether it belongs to the node's setup, and for
+    new placements where it lands, whether the source is read anew and what runs after it."""
+
+    setup: bool | None = None
+    destination: str | None = Field(None, max_length=1000)
+    fresh: bool | None = None
+    run: str | None = Field(None, max_length=2000)
 
 
 class EmbedPreviewRequest(BaseModel):
