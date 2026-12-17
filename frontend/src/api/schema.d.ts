@@ -1804,6 +1804,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/embeds/{embed_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Embed
+         * @description Whether it is part of the node's setup, and for later placements its destination,
+         *     fresh read and command.
+         */
+        patch: operations["patch_embed_api_embeds__embed_id__patch"];
+        trace?: never;
+    };
     "/api/forge-tokens/{token_id}": {
         parameters: {
             query?: never;
@@ -3529,11 +3550,23 @@ export interface components {
             bytes: number;
             /** Created At */
             created_at: string;
+            /** Destination */
+            destination: string | null;
             /**
              * Files
              * @default 0
              */
             files: number;
+            /**
+             * Fresh
+             * @default false
+             */
+            fresh: boolean;
+            /**
+             * From Preset
+             * @default false
+             */
+            from_preset: boolean;
             /** Id */
             id: string;
             /** Inherited From */
@@ -3547,6 +3580,16 @@ export interface components {
             name: string;
             /** Placements */
             placements: components["schemas"]["Placement"][];
+            /**
+             * Run
+             * @default
+             */
+            run: string;
+            /**
+             * Setup
+             * @default true
+             */
+            setup: boolean;
             /** Skipped */
             skipped: string[];
             /** Source */
@@ -5197,11 +5240,23 @@ export interface components {
             bytes: number;
             /** Created At */
             created_at: string;
+            /** Destination */
+            destination: string | null;
             /**
              * Files
              * @default 0
              */
             files: number;
+            /**
+             * Fresh
+             * @default false
+             */
+            fresh: boolean;
+            /**
+             * From Preset
+             * @default false
+             */
+            from_preset: boolean;
             /** Id */
             id: string;
             /**
@@ -5213,6 +5268,16 @@ export interface components {
             name: string;
             /** Placements */
             placements: components["schemas"]["Placement"][];
+            /**
+             * Run
+             * @default
+             */
+            run: string;
+            /**
+             * Setup
+             * @default true
+             */
+            setup: boolean;
             /** Skipped */
             skipped: string[];
             /** Source */
@@ -5234,12 +5299,29 @@ export interface components {
         EmbedCreate: {
             /** Confirm */
             confirm?: string[];
+            /** Destination */
+            destination?: string | null;
+            /**
+             * Fresh
+             * @default false
+             */
+            fresh?: boolean;
             /**
              * Mode
              * @default copy
              * @enum {string}
              */
             mode?: "copy" | "link" | "clone";
+            /**
+             * Run
+             * @default
+             */
+            run?: string;
+            /**
+             * Setup
+             * @default true
+             */
+            setup?: boolean;
             /** Source */
             source: string;
             /**
@@ -5247,6 +5329,21 @@ export interface components {
              * @enum {string}
              */
             source_kind: "upload" | "path" | "repo";
+        };
+        /**
+         * EmbedPatch
+         * @description What can change on an existing embed: whether it belongs to the node's setup, and for
+         *     new placements where it lands, whether the source is read anew and what runs after it.
+         */
+        EmbedPatch: {
+            /** Destination */
+            destination?: string | null;
+            /** Fresh */
+            fresh?: boolean | null;
+            /** Run */
+            run?: string | null;
+            /** Setup */
+            setup?: boolean | null;
         };
         /** EmbedPreview */
         EmbedPreview: {
@@ -6393,6 +6490,8 @@ export interface components {
             default_thinking: boolean;
             /** Description */
             description: string;
+            /** Files */
+            files: components["schemas"]["PresetFileEntry"][];
             /** Icon */
             icon: string;
             /** Id */
@@ -6444,6 +6543,33 @@ export interface components {
             /** Wake Prompt */
             wake_prompt: string;
         };
+        /**
+         * PresetFileEntry
+         * @description One host file or folder of a preset, placed into each new agent like an embed of the
+         *     Files tab (PLAN.md 7.1, 11.19).
+         */
+        PresetFileEntry: {
+            /** Destination */
+            destination?: string | null;
+            /**
+             * Fresh
+             * @default true
+             */
+            fresh?: boolean;
+            /**
+             * Mode
+             * @default copy
+             * @enum {string}
+             */
+            mode?: "copy" | "clone";
+            /** Path */
+            path: string;
+            /**
+             * Run
+             * @default
+             */
+            run?: string;
+        };
         /** PresetOrder */
         PresetOrder: {
             /** Order */
@@ -6479,6 +6605,8 @@ export interface components {
              * @default
              */
             description?: string;
+            /** Files */
+            files?: components["schemas"]["PresetFileEntry"][];
             /**
              * Icon
              * @default bot
@@ -11770,6 +11898,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmbedPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_embed_api_embeds__embed_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                embed_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmbedPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Embed"];
                 };
             };
             /** @description Validation Error */

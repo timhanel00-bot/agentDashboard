@@ -33,6 +33,8 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException
+
 from agent_dashboard import safefs
 from agent_dashboard.domain.graph import AgentNode, GroupNode
 from agent_dashboard.events import now_iso
@@ -963,6 +965,36 @@ class ShareService:
         if errors:
             self.services.bus.publish("share.errors", {"agent": agent_id, "errors": errors})
         return errors
+
+    async def copy_shares(self, copies: dict[str, str]) -> None:
+        """After a paste: each copied agent or group gets the task or group shares of its
+        original (PLAN.md 11.19), except those of a bundle its preset gives it again. A mount
+        comes as a mirror (a mount changes the terok project, which the user confirms)."""
+        state = self.services.graph.load()
+        for share in self.list():
+            new = copies.get(share.target)
+            if share.level not in ("task", "group") or new is None:
+                continue
+            if share.source_kind != "path":
+                continue  # uploads and repo shares stay with their node
+            node = state.nodes.get(new)
+            preset = self.services.get("presets").find(getattr(node, "preset", None))
+            if share.bundle and preset is not None and share.bundle in preset.bundles:
+                continue
+            try:
+                await self.create(
+                    ShareCreate(
+                        level=share.level,
+                        target=new,
+                        source=share.source,
+                        mode="mirror" if share.mode == "mount" else share.mode,
+                        name=share.name,
+                    ),
+                    bundle=share.bundle,
+                    check_confirm=False,
+                )
+            except (NotFound, GraphError, ValueError, OSError, HTTPException) as exc:
+                log.warning("share %s for copy %s: %s", share.name, new, exc)
 
     async def on_agent_created(self, agent_id: str, preset_id: str | None) -> None:
         if not preset_id:

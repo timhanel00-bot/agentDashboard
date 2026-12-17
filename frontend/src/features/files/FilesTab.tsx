@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard, useServerEvent } from '../../app/store';
-import { Badge, Button, confirmAction, EmptyState, ErrorText, Row, Section, Stack } from '../../ui';
-import { formatBytes, listEmbeds, removeEmbed, retryEmbeds, type AgentEmbed, type DroppedFile, type Embed } from './api';
+import { Badge, Button, Checkbox, confirmAction, EmptyState, ErrorText, Row, Section, Stack } from '../../ui';
+import { formatBytes, listEmbeds, patchEmbed, removeEmbed, retryEmbeds, type AgentEmbed, type DroppedFile, type Embed } from './api';
 import { collectEntries, entriesOf, plainFiles } from './drop';
 import { HostEmbedFlow, UploadEmbedFlow, type EmbedTarget, type HostSource } from './EmbedFlow';
 import { PathPicker } from './PathPicker';
@@ -152,7 +152,16 @@ function EmbedList({
                 {e.mode === 'link' && <Badge>read-only</Badge>}
                 <Badge tone={status.tone}>{status.text}</Badge>
                 {inherited && <Badge title={`Embedded in the group ${nameOf(inherited)}`}>from {nameOf(inherited)}</Badge>}
+                {e.from_preset && <Badge title="Given by the agent's preset">from preset</Badge>}
+                {e.fresh && <Badge title="The host path is read anew for each agent it is placed into">read anew</Badge>}
                 <span className="ad-spacer" />
+                {!inherited && !e.from_preset && (
+                  <Checkbox
+                    label="Setup"
+                    checked={e.setup}
+                    onChange={(on) => void patchEmbed(e.id, { setup: on }).then(onChange, setError)}
+                  />
+                )}
                 {inherited ? (
                   <Button
                     size="sm"
@@ -171,6 +180,8 @@ function EmbedList({
               <div className="ad-embed-flow__muted">
                 {e.source_kind === 'upload' ? 'uploaded' : e.source}
                 {e.bytes > 0 && ` · ${e.files} files, ${formatBytes(e.bytes)}`}
+                {e.destination && ` → ${e.destination}`}
+                {e.run && ` · then runs ${e.run}`}
               </div>
               {e.placements.length === 1 && e.placements[0].target_path && (
                 <div className="ad-embed-flow__muted">→ {e.placements[0].target_path}</div>

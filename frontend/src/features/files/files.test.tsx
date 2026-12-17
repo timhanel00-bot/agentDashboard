@@ -120,6 +120,35 @@ describe('HostEmbedFlow', () => {
       confirm: ['terok-project-mount:p', 'terok-foreign-project:p'],
     });
   });
+
+  it('sends where a copy lands, what runs after it and whether it belongs to the setup', async () => {
+    const requests: { url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (req: Request) => {
+        const body: unknown = req.method === 'POST' ? await req.json() : null;
+        requests.push({ url: req.url, body });
+        if (req.url.endsWith('/api/embeds/preview'))
+          return json({ target_kind: 'agent', agents: ['a1'], source: '/home/u/env', name: 'env', is_dir: true, is_repo: false, consequences: [] });
+        return json({ id: 'e1' }, 201);
+      }),
+    );
+    const onDone = vi.fn();
+    render(
+      <HostEmbedFlow target={{ id: 'a1', kind: 'agent', name: 'worker' }} source={{ kind: 'path', path: '/home/u/env', isDir: true }}
+        onDone={onDone} onCancel={() => {}} />,
+    );
+    const button = await screen.findByRole('button', { name: 'Embed' });
+    await waitFor(() => expect((button as HTMLInputElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText('Put it at'), { target: { value: ' ~/.local ' } });
+    fireEvent.change(screen.getByLabelText('Then run'), { target: { value: './install.sh' } });
+    fireEvent.click(screen.getByLabelText(/Part of this node's setup/));
+    fireEvent.click(button);
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(requests.find((r) => r.url.endsWith('/api/agents/a1/embeds'))?.body).toMatchObject({
+      mode: 'copy', destination: '~/.local', run: './install.sh', fresh: true, setup: false,
+    });
+  });
 });
 
 describe('EmbedView', () => {

@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Schemas } from '../../api/types';
+import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
+import { usePresetFromNode } from './fromNode';
 import '../inspector';
 import { AgentPalette } from '../palette/Palette';
 import { usePresets } from '../palette/presets';
@@ -13,9 +15,37 @@ const SAVED: Schemas['Preset'] = {
   runtime: null, runtime_options: {}, agent_cli: 'claude', model: null, thinking: null, default_cli: true, default_thinking: true,
   capabilities: ['network.read'], skills: ['old-skill'], bundles: [], wake_interval_s: 600, wake_prompt: 'look', wake_for_bridges: false, coordinator: false,
   manager: false, rank: 'mid', spawns: ['worker'], order: 100, source: 'user', overrides_builtin: false,
-  logo: '/api/presets/linter/logo?v=1', role_capabilities: [], role_skills: [],
+  logo: '/api/presets/linter/logo?v=1', role_capabilities: [], role_skills: [], files: [],
 };
 const BUILT_IN: Schemas['Preset'] = { ...SAVED, id: 'worker', name: 'Worker', source: 'builtin', logo: null };
+
+const embed = (name: string, extra: Record<string, unknown>) => ({
+  id: name, target: 'a1', target_kind: 'agent', source_kind: 'path', source: `/home/me/${name}`, name, mode: 'copy',
+  created_at: '', destination: null, setup: true, fresh: false, run: '', from_preset: false, files: 1, bytes: 1,
+  skipped: [], placements: [], inherited_from: null, ...extra,
+});
+const AGENT_EMBEDS = [
+  embed('agent-env', { destination: '~', fresh: true, run: './install.sh' }),
+  embed('notes', { setup: false }),
+  embed('drop.txt', { source_kind: 'upload', source: 'drop.txt' }),
+  embed('data', { mode: 'link' }),
+];
+const AGENT_SHARES = [
+  { id: 's1', level: 'task', target: 'a1', name: 'papers', bundle: 'paper-sources' },
+  { id: 's2', level: 'task', target: 'a1', name: 'scratch', bundle: null },
+  { id: 's3', level: 'task', target: 'other', name: 'theirs', bundle: 'x' },
+];
+const WORKER = {
+  id: 'a1', kind: 'agent', name: 'Planner', parent: null, position: { x: 0, y: 0 }, preset: null, project: 'p1',
+  preset_applied: true, role_instructions: 'Plan the work.', runtime: 'fake', runtime_options: {},
+  agent_cli: 'codex', model: 'gpt-x', model_inherited: false, thinking: 'xhigh', thinking_inherited: false,
+  effort: 'xhigh', unrestricted: false, capabilities: ['repos.pr'], skills: ['repo-workflow', 'network-messaging'],
+  options: {
+    wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 },
+    coordinator: false, manager: false, cross_project: false, rank: null, spawns: null,
+  },
+  state: 'idle',
+};
 
 describe('preset dialog', () => {
   let sent: { method: string; path: string; body: unknown }[];
@@ -34,6 +64,8 @@ describe('preset dialog', () => {
           return req.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json(SAVED);
         }
         if (path === '/api/presets') return Response.json([BUILT_IN, SAVED]);
+        if (path === '/api/agents/a1/embeds') return Response.json(AGENT_EMBEDS);
+        if (path === '/api/shares') return Response.json(AGENT_SHARES);
         if (path === '/api/skills') return Response.json([{ name: 'repo-workflow', description: 'Branches. Read it first.' }, { name: 'network-messaging', description: '' }]);
         return Response.json({}, { status: 404 });
       }),
@@ -142,5 +174,29 @@ describe('preset dialog', () => {
     expect(withDescription('Be brief.', ' Lints ')).toBe('Lints\n\nBe brief.');
     expect(withDescription('Lints\n\nBe brief.', 'Lints')).toBe('Lints\n\nBe brief.');
     expect(withDescription('Be brief.', ' ')).toBe('Be brief.');
+  });
+
+  it('saves an agent as a preset with its setup and says what stays behind', async () => {
+    useDashboard.setState({ nodes: { a1: WORKER as unknown as GraphNode } });
+    await act(async () => usePresetFromNode.getState().open('a1'));
+    expect(await screen.findByText('Add Planner as a preset')).toBeTruthy();
+    const note = screen.getByRole('note');
+    expect(note.textContent).toContain('notes: not part of the node');
+    expect(note.textContent).toContain('drop.txt: uploaded');
+    expect(note.textContent).toContain('data: a link');
+    expect(note.textContent).toContain('scratch: shared with this node alone');
+    expect(screen.getByLabelText<HTMLInputElement>('Put it at').value).toBe('~');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add preset' }));
+    await waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0]).toMatchObject({
+      method: 'POST',
+      path: '/api/presets',
+      body: {
+        name: 'Planner', instructions: 'Plan the work.', agent_cli: 'codex', model: 'gpt-x', thinking: 'xhigh',
+        capabilities: ['repos.pr'], skills: ['repo-workflow'], bundles: ['paper-sources'],
+        files: [{ path: '/home/me/agent-env', mode: 'copy', destination: '~', fresh: true, run: './install.sh' }],
+      },
+    });
   });
 });

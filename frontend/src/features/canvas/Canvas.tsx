@@ -30,6 +30,7 @@ import { useDashboard } from '../../app/store';
 import { ConfirmHost, ErrorText } from '../../ui';
 import { countsByAgent, useAttention } from '../attention/store';
 import { BLANK_MIME, PRESET_MIME, presetLooks, usePresets } from '../palette/presets';
+import { overPresetPalette, usePresetFromNode } from '../presets/fromNode';
 import {
   applyConnection,
   applyPaletteDrop,
@@ -401,6 +402,10 @@ function FlowCanvas() {
     (e, node, dragged) => {
       const graphNode = nodes[node.id];
       if (dragged.length > 1 || !graphNode) return;
+      // An agent over the preset palette becomes a preset when dropped (PLAN.md 11.19).
+      const overPalette = graphNode.kind === 'agent' && overPresetPalette(e);
+      usePresetFromNode.getState().setHover(overPalette);
+      if (overPalette) return setDrop(null);
       const point = pointerAt(e);
       const at = dropAt(layout, nodes, point, node.id);
       const parent = graphNode.parent ?? null;
@@ -413,6 +418,13 @@ function FlowCanvas() {
   const onNodeDragStop: OnNodeDrag<CanvasNode> = useCallback(
     (e, node, dragged) => {
       setDrop(null);
+      if (dragged.length === 1 && nodes[node.id]?.kind === 'agent' && overPresetPalette(e)) {
+        // Back to where it was (the store did not change), and the preset dialog opens.
+        useDashboard.setState({ nodes: { ...nodes } });
+        usePresetFromNode.getState().open(node.id);
+        return;
+      }
+      usePresetFromNode.getState().setHover(false);
       const absolute = (id: string): XY | null => {
         const internal = rf.getInternalNode(id);
         return internal ? internal.internals.positionAbsolute : null;

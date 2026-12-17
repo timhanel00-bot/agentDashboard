@@ -18,6 +18,7 @@ from agent_dashboard.files.models import (
     AgentEmbed,
     Embed,
     EmbedCreate,
+    EmbedPatch,
     EmbedPreview,
     EmbedPreviewRequest,
     FsLimits,
@@ -70,6 +71,21 @@ def register(services: Services) -> None:
         task = loop.create_task(service.on_node_event(event))
         pending.add(task)
         task.add_done_callback(pending.discard)
+        data = event.data if isinstance(event.data, dict) else {}
+        if event.type == "node.created" and data.get("kind") == "agent" and data.get("preset"):
+            task = loop.create_task(preset_files(data["id"], data["preset"]))
+            pending.add(task)
+            task.add_done_callback(pending.discard)
+
+    async def preset_files(agent_id: str, preset_id: str) -> None:
+        """A new agent of a preset gets the preset's files (copies of an agent included:
+        theirs come from the preset, not from the original, ``EmbedService.copy_setup``)."""
+        try:
+            preset = services.get("presets").find(preset_id)
+        except LookupError:
+            return
+        if preset is not None and getattr(preset, "files", None):
+            await service.apply_preset_files(agent_id, preset.files)
 
     pending: set[asyncio.Task] = set()
     services.bus.subscribe("node", on_node_event)
@@ -225,6 +241,13 @@ async def delete_agent_embed(
     if embed.target != agent_id:
         raise GraphError("this embed belongs to a group; remove it from the group")
     await service.remove(embed_id, force=force)
+
+
+@router.patch("/api/embeds/{embed_id}", response_model=Embed)
+async def patch_embed(embed_id: str, body: EmbedPatch, services: ServicesDep) -> Embed:
+    """Whether it is part of the node's setup, and for later placements its destination,
+    fresh read and command."""
+    return await embeds(services).update(embed_id, body)
 
 
 @router.get("/api/groups/{group_id}/embeds", response_model=list[Embed])

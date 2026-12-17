@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+import posixpath
 import re
 import time
 import uuid
@@ -16,6 +17,7 @@ from typing import Any, Literal
 from agent_dashboard.config import Config
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.domain.projects import Project, RuntimeBinding
+from agent_dashboard.files import destination as dest
 from agent_dashboard.messaging.mailbox import Mailbox
 from agent_dashboard.runtime.base import (
     AgentPaths,
@@ -161,6 +163,7 @@ class TerokRuntime(AgentRuntime):
         self.root = config.runtime_dir("terok")
         self.providers = Providers(config.config_dir / "providers.json")
         self.shared_folders = SharedFolders(config)
+        self._shared_mounts: list[str] | None = None
         self.on_progress = on_progress
         self.owned_projects = set(OWNED_PROJECTS if owned_projects is None else owned_projects)
         self.default_project = default_project or os.environ.get("AGENT_DASHBOARD_TEROK_PROJECT")
@@ -917,23 +920,59 @@ class TerokRuntime(AgentRuntime):
         mode: Literal["copy", "link"],
         *,
         confirm_project: str | None = None,
+        destination: str | None = None,
+        run: str = "",
     ) -> EmbedResult:
         source = Path(source)
         if not source.exists():
             raise RuntimeFailure(f"{source} does not exist")
         if mode == "copy":
-            return await self._embed_copy(agent, source)
+            return await self._embed_copy(agent, source, destination, run)
         return await self._embed_link(agent, source, confirm_project)
 
-    async def _embed_copy(self, agent: AgentNode, source: Path) -> EmbedResult:
-        """Stream the staged copy into ``/workspace/embedded/`` inside the container."""
+    async def shared_paths(self, agent: AgentNode) -> list[str]:
+        """terok's CLI config mounts: one host folder in every task (``~/.claude``...)."""
+        if self._shared_mounts is None:
+            found = await self._call(None, "shared-mounts")
+            self._shared_mounts = [
+                "~" + p[len(CONTAINER_HOME) :]
+                for p in found.get("paths", [])
+                if p.startswith(CONTAINER_HOME + "/")
+            ]
+        return self._shared_mounts
+
+    async def _embed_copy(
+        self, agent: AgentNode, source: Path, destination: str | None = None, run: str = ""
+    ) -> EmbedResult:
+        """Stream the staged copy into the container: to ``destination``, else into
+        ``/workspace/embedded/``; then run ``run`` there."""
         state = self._state(agent)
         files = self._files(state)
-        target = await files.put(EMBED_ROOT, candidates(source.name), source)
-        excluded = await files.exclude(CONTAINER_WORKSPACE, "/embedded/")
-        detail = f"agent sees it at {target}"
-        if excluded:
-            detail += "; kept out of git via .git/info/exclude"
+        if destination:
+            shared = await self.shared_paths(agent)
+            entries = None
+            if source.is_dir() and any(
+                dest.inside(root, destination) for root in [*dest.RESERVED, *shared]
+            ):
+                entries = [p.relative_to(source).as_posix() for p in source.rglob("*")]
+            dest.refuse_shared(destination, shared, entries)
+            target = await files.put_at(dest.container_path(destination), source)
+            detail = f"agent sees it at {target}"
+            if dest.inside(destination, dest.WORKSPACE) and destination != dest.WORKSPACE:
+                rel = destination[len(dest.WORKSPACE) :]
+                if await files.exclude(CONTAINER_WORKSPACE, rel + ("/" if source.is_dir() else "")):
+                    detail += "; kept out of git via .git/info/exclude"
+        else:
+            target = await files.put(EMBED_ROOT, candidates(source.name), source)
+            excluded = await files.exclude(CONTAINER_WORKSPACE, "/embedded/")
+            detail = f"agent sees it at {target}"
+            if excluded:
+                detail += "; kept out of git via .git/info/exclude"
+        if run:
+            where = target if source.is_dir() else posixpath.dirname(target)
+            output = await files.run(where, run)
+            last = next((line for line in reversed(output.splitlines()) if line.strip()), "")
+            detail += f"; ran {run!r}" + (f": {last[:200]}" if last else "")
         return EmbedResult(target_path=target, detail=detail)
 
     async def _embed_link(

@@ -85,6 +85,33 @@ put)
     echo "no free name in $d" >&2
     exit 3
     ;;
+put-at)
+    # put-at TARGET: unpack the tar on stdin (one top entry 'payload'); a tree is merged into
+    # the folder TARGET (its files replace files of the same name), a file replaces TARGET
+    d=$(dirname -- "$1")
+    mkdir -p -- "$d"
+    t=$(mktemp -d -- "$d/.agentdash.XXXXXX")
+    tar -x --no-same-owner --no-same-permissions -f - -C "$t"
+    if [ -d "$t/payload" ]; then
+        mkdir -p -- "$1"
+        cp -R --remove-destination -T -- "$t/payload" "$1" || { rm -rf -- "$t"; exit 4; }
+        rm -rf -- "$t"
+    else
+        mv -fT -- "$t/payload" "$1"
+        rmdir -- "$t"
+    fi
+    printf '%s\n' "$1"
+    ;;
+run)
+    # run DIR COMMAND: run COMMAND with sh in DIR; its output on stdout, on failure its last
+    # lines on stderr
+    out=$(cd -- "$1" && sh -c "$2" 2>&1) && rc=0 || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        printf '%s\n' "$out" | tail -n 20 >&2
+        exit "$rc"
+    fi
+    printf '%s\n' "$out"
+    ;;
 remove)
     # remove PATH: delete a file or tree (rm does not follow symlinks)
     rm -rf -- "$1"
@@ -158,6 +185,22 @@ class ContainerFiles:
             timeout=max(self.timeout, 1800),
         )
         return out.decode(errors="replace").strip().splitlines()[-1]
+
+    async def put_at(self, target: str, source: Path) -> str:
+        """Unpack the staged ``source`` at ``target``: a tree merged into that folder, a file
+        in its place."""
+        out = await self._run(
+            "put-at",
+            target,
+            feed=lambda handle: write_archive(source, handle),
+            timeout=max(self.timeout, 1800),
+        )
+        return out.decode(errors="replace").strip().splitlines()[-1]
+
+    async def run(self, directory: str, command: str, timeout: float = 600) -> str:
+        """Run ``command`` in ``directory``; its output (the last 4000 characters)."""
+        out = await self._run("run", directory, command, timeout=timeout)
+        return out.decode(errors="replace")[-4000:]
 
     async def remove(self, path: str) -> None:
         await self._run("remove", path)
