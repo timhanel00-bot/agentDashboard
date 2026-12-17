@@ -480,7 +480,15 @@ def cmd_claude_api_key(operation: str, project: str = "") -> dict:
     return {"key_set": None if entries is None else "anthropicapi" in entries}
 
 
+def cmd_shared_mounts() -> dict:
+    """Container paths terok mounts from one host folder into every task (CLI configs)."""
+    from terok_executor.roster.loader import load_roster
+
+    return {"paths": sorted(m.container_path for m in load_roster().mounts)}
+
+
 COMMANDS = {
+    "shared-mounts": cmd_shared_mounts,
     "projects": cmd_projects,
     "project": cmd_project,
     "new": cmd_new,

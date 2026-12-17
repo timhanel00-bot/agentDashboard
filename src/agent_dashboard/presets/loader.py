@@ -40,6 +40,39 @@ BLANK = ":blank"
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
+class PresetFileEntry(BaseModel):
+    """One host file or folder of a preset, placed into each new agent like an embed of the
+    Files tab (PLAN.md 7.1, 11.19)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Absolute host path (``~/...`` allowed); checked by the path policy when it is placed.
+    path: str = Field(min_length=1, max_length=1000)
+    # copy: a copy of the file or folder; clone: a git clone of a repository.
+    mode: Literal["copy", "clone"] = "copy"
+    # Where it lands (``~/...`` or ``/workspace/...``); null: ``/workspace/embedded/<name>``.
+    destination: str | None = Field(None, max_length=1000)
+    # Read the host path anew for each agent (a clone you update reaches new agents).
+    fresh: bool = True
+    # Command run where it landed, e.g. ``./install.sh``.
+    run: str = Field("", max_length=2000)
+
+    @field_validator("path")
+    @classmethod
+    def absolute(cls, value: str) -> str:
+        value = value.strip()
+        if not (value.startswith("/") or value.startswith("~/")):
+            raise ValueError("give an absolute host path or ~/...")
+        return value
+
+    @field_validator("destination")
+    @classmethod
+    def known_destination(cls, value: str | None) -> str | None:
+        from agent_dashboard.files.destination import normalise  # noqa: PLC0415
+
+        return normalise(value) if value and value.strip() else None
+
+
 class PresetFile(BaseModel):
     """The schema of ``preset.yml``."""
 
@@ -60,6 +93,9 @@ class PresetFile(BaseModel):
     skills: list[str] = Field(default_factory=list)
     # File bundles (PLAN.md 11.7) each agent made from the preset gets at task level.
     bundles: list[str] = Field(default_factory=list)
+    # Host files and folders each agent made from the preset gets in its own environment
+    # (``EmbedService.apply_preset_files``): its personal setup.
+    files: list[PresetFileEntry] = Field(default_factory=list, max_length=100)
     wake_interval_s: int = Field(0, ge=0)
     wake_prompt: str = ""
     wake_for_bridges: bool = False
@@ -95,6 +131,7 @@ class PresetFile(BaseModel):
 
 class Preset(DomainModel):
     id: str
+    files: list[PresetFileEntry] = Field(default_factory=list)
     name: str
     description: str
     # A lucide icon name.

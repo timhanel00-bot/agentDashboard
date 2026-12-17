@@ -13,6 +13,7 @@ import { usePresets } from '../palette/presets';
 import { useSkills, wireSkillEvents } from '../skills/api';
 import type { PresetInfo } from './api';
 import { presetBody, presetDraft, readLogo, splitSentence, withDescription, type PresetDraft } from './draft';
+import { PresetFiles } from './PresetFiles';
 
 const ROLES = [
   { value: 'plain', label: 'Plain agent: messages over the channels drawn to it' },
@@ -23,9 +24,24 @@ const ROLES = [
 const at = (id: string) => ({ params: { path: { preset_id: id } } });
 
 /** `preset` null: a new one. */
-export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; onClose: () => void }) {
+export function PresetDialog({
+  preset,
+  onClose,
+  initial,
+  from,
+  left = [],
+}: {
+  preset: PresetInfo | null;
+  onClose: () => void;
+  /** A draft to start from (a node saved as a preset). */
+  initial?: PresetDraft;
+  /** The node it is made from, for the title. */
+  from?: string;
+  /** What that node has that the preset does not take. */
+  left?: string[];
+}) {
   const sections = useRegistry(createAgentSections).filter((s) => s.presets);
-  const [draft, setDraft] = useState<PresetDraft>(() => presetDraft(preset));
+  const [draft, setDraft] = useState<PresetDraft>(() => initial ?? presetDraft(preset));
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const { agent, description } = draft;
@@ -67,7 +83,7 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
 
   return (
     <Dialog
-      title={preset ? `Edit preset ${preset.name}` : 'Add preset'}
+      title={preset ? `Edit preset ${preset.name}` : from ? `Add ${from} as a preset` : 'Add preset'}
       onClose={onClose}
       footer={
         <>
@@ -89,6 +105,8 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
         <p className="pr-muted">
           Starting values for new agents, in the palette of every project.
           {preset && ' Agents made from it before do not change.'}
+          {from &&
+            ` It takes ${from}'s setup: model and thinking level, role, capabilities, skills, options, setup files and bundles. Its workspace and session stay with it.`}
           {preset?.source === 'builtin' &&
             ' This is a built-in preset: saving keeps your own version of it, which later updates do not change. You can reset it at any time.'}
         </p>
@@ -125,6 +143,19 @@ export function PresetDialog({ preset, onClose }: { preset: PresetInfo | null; o
           <SectionBody draft={agent} update={update} />
         </Section>
       ))}
+      <Section title="Files">
+        <PresetFiles value={draft.files} onChange={(files) => change({ files })} />
+        {left.length > 0 && (
+          <div className="pr-muted" role="note">
+            Not taken along:
+            <ul>
+              {left.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </Section>
       <Section title="Skills">
         <SkillPicker value={agent.skills ?? []} onChange={(skills) => update({ skills })} />
       </Section>

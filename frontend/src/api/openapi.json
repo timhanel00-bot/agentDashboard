@@ -320,10 +320,31 @@
             "title": "Created At",
             "type": "string"
           },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
           "files": {
             "default": 0,
             "title": "Files",
             "type": "integer"
+          },
+          "fresh": {
+            "default": false,
+            "title": "Fresh",
+            "type": "boolean"
+          },
+          "from_preset": {
+            "default": false,
+            "title": "From Preset",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -359,6 +380,16 @@
             },
             "title": "Placements",
             "type": "array"
+          },
+          "run": {
+            "default": "",
+            "title": "Run",
+            "type": "string"
+          },
+          "setup": {
+            "default": true,
+            "title": "Setup",
+            "type": "boolean"
           },
           "skipped": {
             "items": {
@@ -402,6 +433,11 @@
           "name",
           "mode",
           "created_at",
+          "destination",
+          "setup",
+          "fresh",
+          "run",
+          "from_preset",
           "files",
           "bytes",
           "skipped",
@@ -4271,10 +4307,31 @@
             "title": "Created At",
             "type": "string"
           },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
           "files": {
             "default": 0,
             "title": "Files",
             "type": "integer"
+          },
+          "fresh": {
+            "default": false,
+            "title": "Fresh",
+            "type": "boolean"
+          },
+          "from_preset": {
+            "default": false,
+            "title": "From Preset",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -4299,6 +4356,16 @@
             },
             "title": "Placements",
             "type": "array"
+          },
+          "run": {
+            "default": "",
+            "title": "Run",
+            "type": "string"
+          },
+          "setup": {
+            "default": true,
+            "title": "Setup",
+            "type": "boolean"
           },
           "skipped": {
             "items": {
@@ -4342,6 +4409,11 @@
           "name",
           "mode",
           "created_at",
+          "destination",
+          "setup",
+          "fresh",
+          "run",
+          "from_preset",
           "files",
           "bytes",
           "skipped",
@@ -4359,6 +4431,23 @@
             "title": "Confirm",
             "type": "array"
           },
+          "destination": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "fresh": {
+            "default": false,
+            "title": "Fresh",
+            "type": "boolean"
+          },
           "mode": {
             "default": "copy",
             "enum": [
@@ -4368,6 +4457,17 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "run": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Run",
+            "type": "string"
+          },
+          "setup": {
+            "default": true,
+            "title": "Setup",
+            "type": "boolean"
           },
           "source": {
             "title": "Source",
@@ -4388,6 +4488,59 @@
           "source"
         ],
         "title": "EmbedCreate",
+        "type": "object"
+      },
+      "EmbedPatch": {
+        "description": "What can change on an existing embed: whether it belongs to the node's setup, and for\nnew placements where it lands, whether the source is read anew and what runs after it.",
+        "properties": {
+          "destination": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "fresh": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fresh"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup"
+          }
+        },
+        "title": "EmbedPatch",
         "type": "object"
       },
       "EmbedPreview": {
@@ -7581,6 +7734,13 @@
             "title": "Description",
             "type": "string"
           },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PresetFileEntry"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "icon": {
             "title": "Icon",
             "type": "string"
@@ -7740,6 +7900,7 @@
         },
         "required": [
           "id",
+          "files",
           "name",
           "description",
           "icon",
@@ -7770,6 +7931,55 @@
           "role_skills"
         ],
         "title": "Preset",
+        "type": "object"
+      },
+      "PresetFileEntry": {
+        "additionalProperties": false,
+        "description": "One host file or folder of a preset, placed into each new agent like an embed of the\nFiles tab (PLAN.md 7.1, 11.19).",
+        "properties": {
+          "destination": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination"
+          },
+          "fresh": {
+            "default": true,
+            "title": "Fresh",
+            "type": "boolean"
+          },
+          "mode": {
+            "default": "copy",
+            "enum": [
+              "copy",
+              "clone"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          },
+          "run": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Run",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "PresetFileEntry",
         "type": "object"
       },
       "PresetOrder": {
@@ -7826,6 +8036,14 @@
             "default": "",
             "title": "Description",
             "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PresetFileEntry"
+            },
+            "maxItems": 100,
+            "title": "Files",
+            "type": "array"
           },
           "icon": {
             "default": "bot",
@@ -17802,6 +18020,59 @@
           }
         },
         "summary": "Preview Embed",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/api/embeds/{embed_id}": {
+      "patch": {
+        "description": "Whether it is part of the node's setup, and for later placements its destination,\nfresh read and command.",
+        "operationId": "patch_embed_api_embeds__embed_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "embed_id",
+            "required": true,
+            "schema": {
+              "title": "Embed Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmbedPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Embed"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Embed",
         "tags": [
           "files"
         ]

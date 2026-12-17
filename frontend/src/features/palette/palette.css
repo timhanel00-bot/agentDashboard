@@ -177,3 +177,10 @@
   background: var(--color-surface-2);
   color: var(--color-text);
 }
+
+/* An agent dragged from the canvas over the palette: dropping saves it as a preset. */
+.ad-palette--take {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: -4px;
+  background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+}

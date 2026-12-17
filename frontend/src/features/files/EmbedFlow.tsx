@@ -16,6 +16,7 @@ import {
   type EmbedPreview,
 } from './api';
 import { summarize } from './drop';
+import { NO_SETUP_OPTIONS, SetupOptions, type SetupValue } from './SetupOptions';
 
 export interface EmbedTarget {
   id: string;
@@ -50,6 +51,7 @@ export function HostEmbedFlow({
 }) {
   const modes: EmbedMode[] = source.kind === 'repo' ? ['clone', 'link', 'copy'] : ['copy', 'link'];
   const [mode, setMode] = useState<EmbedMode>(modes[0]);
+  const [options, setOptions] = useState<SetupValue>(NO_SETUP_OPTIONS);
   const [preview, setPreview] = useState<EmbedPreview | null>(null);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<unknown>(null);
@@ -79,6 +81,9 @@ export function HostEmbedFlow({
         source: source.path,
         mode,
         confirm: required.map((c) => c.id),
+        ...(mode === 'link'
+          ? { setup: options.setup }
+          : { destination: options.destination.trim() || null, run: options.run, fresh: options.fresh, setup: options.setup }),
       });
       onDone();
     } catch (e) {
@@ -110,9 +115,13 @@ export function HostEmbedFlow({
         )}
         {mode !== 'link' && (
           <div className="ad-embed-flow__muted">
-            The agent gets its own copy under <code>embedded/</code> in its workspace, kept out of git. Later changes
-            on the host do not reach it.
+            The agent gets its own copy, by default under <code>embedded/</code> in its workspace, kept out of git.
           </div>
+        )}
+        {mode === 'link' ? (
+          <SetupOptions value={options} onChange={setOptions} fresh={false} setup />
+        ) : (
+          <SetupOptions value={options} onChange={setOptions} />
         )}
         {preview === null && !error && <Spinner />}
         <ConsequenceList items={preview?.consequences ?? []} ticked={ticked} onTick={setTicked} />
@@ -172,6 +181,7 @@ export function UploadEmbedFlow({
 }) {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState<SetupValue>(NO_SETUP_OPTIONS);
   const items = summarize(files);
   const total = files.reduce((n, f) => n + f.file.size, 0);
 
@@ -181,7 +191,10 @@ export function UploadEmbedFlow({
     try {
       const uploads = await uploadFiles(files);
       for (const upload of uploads) {
-        await createEmbed(target.id, target.kind, { source_kind: 'upload', source: upload.id, mode: 'copy' });
+        await createEmbed(target.id, target.kind, {
+          source_kind: 'upload', source: upload.id, mode: 'copy',
+          destination: options.destination.trim() || null, run: options.run, setup: options.setup,
+        });
       }
       onDone();
     } catch (e) {
@@ -212,6 +225,7 @@ export function UploadEmbedFlow({
           {files.length} file(s), {formatBytes(total)} in total. Limits: 1 GiB per drop, 512 MiB per file, 5000
           files. Uploaded files are stored without execute permission and never run by the dashboard.
         </div>
+        <SetupOptions value={options} onChange={setOptions} fresh={false} />
         <ErrorText error={error} />
         <Row>
           <Button variant="primary" disabled={busy || !files.length} onClick={submit}>

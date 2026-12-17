@@ -495,6 +495,8 @@ class FakeRuntime(AgentRuntime):
         self.running: set[str] = set()
         self.created: set[str] = set()
         self.instructions: dict[str, str] = {}
+        # (agent id, target path, command) of every embed run (never executed here).
+        self.runs: list[tuple[str, str, str]] = []
         self.sessions: dict[str, FakeSession] = {}
 
     def describe(self) -> RuntimeInfo:
@@ -566,17 +568,44 @@ class FakeRuntime(AgentRuntime):
         safefs.write_file(self.root, [agent.id, "instructions.md"], text.encode())
 
     async def embed(
-        self, agent: AgentNode, source: Path, mode: Literal["copy", "link"]
+        self,
+        agent: AgentNode,
+        source: Path,
+        mode: Literal["copy", "link"],
+        *,
+        destination: str | None = None,
+        run: str = "",
     ) -> EmbedResult:
         """Copies go into ``workspace/embedded/`` without following anything there; links are
         symlinks in the shared folder's ``links/`` (read-only for an isolated agent; a local
-        runtime has no isolation, PLAN.md 7.1)."""
+        runtime has no isolation, PLAN.md 7.1). A ``destination`` maps ``~`` to ``home/`` and
+        ``/workspace`` to ``workspace/`` of the agent's folder; ``run`` is recorded in
+        ``runs``, not executed."""
         if mode == "link":
             slot = link_slot(source)
             path = self.shared_for(agent).make_symlink(slot, source)
             self._link_users(slot, add=agent.id)
             return EmbedResult(target_path=str(path), detail=f"agent sees it at {path}")
-        return await asyncio.to_thread(self._copy, agent, source)
+        if destination:
+            result = await asyncio.to_thread(self._copy_to, agent, source, destination)
+        else:
+            result = await asyncio.to_thread(self._copy, agent, source)
+        if run:
+            self.runs.append((agent.id, result.target_path, run))
+            result.detail += f"; ran {run!r}"
+        return result
+
+    def _copy_to(self, agent: AgentNode, source: Path, destination: str) -> EmbedResult:
+        if destination.startswith("~"):
+            target = self._dir(agent) / "home" / destination[1:].lstrip("/")
+        else:
+            target = self.workspace_dir(agent) / destination[len("/workspace") :].lstrip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, target, symlinks=False, dirs_exist_ok=True)
+        else:
+            shutil.copyfile(source, target)
+        return EmbedResult(target_path=str(target), detail=f"agent sees it at {target}")
 
     def _copy(self, agent: AgentNode, source: Path) -> EmbedResult:
         with safefs.dir_fd(self.root, [agent.id, "workspace", "embedded"], create=True) as fd:

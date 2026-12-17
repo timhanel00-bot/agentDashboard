@@ -13,13 +13,14 @@ joiner gets the same content as the first member. Links point at the resolved ho
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 import logging
 import os
 import shutil
 import time
-from collections.abc import Iterable
+from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -27,12 +28,14 @@ from fastapi import HTTPException, UploadFile
 
 from agent_dashboard.domain.graph import AgentNode, GroupNode
 from agent_dashboard.events import now_iso
+from agent_dashboard.files import destination as destination_rules
 from agent_dashboard.files import policy
 from agent_dashboard.files.models import (
     AgentEmbed,
     Consequence,
     Embed,
     EmbedCreate,
+    EmbedPatch,
     EmbedPreview,
     EmbedPreviewRequest,
     FsEntry,
@@ -395,9 +398,12 @@ class EmbedService:
             consequences=await self.consequences(agents, body.mode, source),
         )
 
-    async def create(self, target: str, body: EmbedCreate) -> Embed:
+    async def create(self, target: str, body: EmbedCreate, from_preset: bool = False) -> Embed:
         source, name = self._resolve_source(body)
         kind, agents = self._target_agents(target)
+        destination = self._destination(body.mode, body.destination)
+        # A fresh read needs the host path at every placement: path and repo sources only.
+        fresh = body.fresh and body.source_kind != "upload" and body.mode != "link"
         needed = [c for c in await self.consequences(agents, body.mode, source) if c.confirm]
         missing = [c for c in needed if c.id not in body.confirm]
         if missing:
@@ -408,7 +414,8 @@ class EmbedService:
                     "consequences": [c.model_dump() for c in missing],
                 },
             )
-        self._check_name_free(name, agents)
+        if destination is None:
+            self._check_name_free(name, agents)
         embed_id = new_id()
         stage: str | None = None
         files = size = 0
@@ -442,6 +449,11 @@ class EmbedService:
             files=files,
             bytes=size,
             skipped=skipped[:50],
+            destination=destination,
+            setup=body.setup,
+            fresh=fresh,
+            run=body.run.strip() if body.mode != "link" else "",
+            from_preset=from_preset,
         )
         with self.services.store.tx():
             self._save(embed, stage, list(body.confirm))
@@ -451,6 +463,102 @@ class EmbedService:
             await self._place(embed_id, agent_id)
         self._publish(embed_id)
         return self.get(embed_id)
+
+    @staticmethod
+    def _destination(mode: str, value: str | None) -> str | None:
+        """The normalised destination of a copy or clone; links have none."""
+        if not value or not value.strip() or mode == "link":
+            return None
+        try:
+            return destination_rules.normalise(value)
+        except destination_rules.DestinationRefused as exc:
+            raise GraphError(str(exc)) from None
+
+    async def update(self, embed_id: str, body: EmbedPatch) -> Embed:
+        """Change the options of an embed; placements made already stay as they are."""
+        embed = self.get(embed_id)
+        given = body.model_fields_set
+        if body.setup is not None:
+            embed.setup = body.setup
+        if "destination" in given:
+            embed.destination = self._destination(embed.mode, body.destination)
+        if body.fresh is not None:
+            embed.fresh = body.fresh and embed.source_kind != "upload" and embed.mode != "link"
+        if body.run is not None and embed.mode != "link":
+            embed.run = body.run.strip()
+        self._save(embed, self._embed_stage_id(embed), self._confirmed(embed.id))
+        self._publish(embed.id)
+        return self.get(embed.id)
+
+    def _confirmed(self, embed_id: str) -> list[str]:
+        row = self.services.store.query_one("SELECT data FROM embeds WHERE id=?", [embed_id])
+        return list(json.loads(row["data"]).get("_confirm") or []) if row else []
+
+    async def copy_setup(self, copies: dict[str, str]) -> None:
+        """After a paste: each copied node gets the setup embeds of its original (not those
+        its preset gives it again), placed at its first start."""
+        for old, new in copies.items():
+            for embed in self.of_target(old):
+                if not embed.setup or embed.from_preset:
+                    continue
+                try:
+                    await self._duplicate(embed, new)
+                except (NotFound, GraphError, OSError) as exc:
+                    log.warning("setup file %s for copy %s: %s", embed.name, new, exc)
+
+    async def _duplicate(self, embed: Embed, target: str) -> Embed:
+        kind, agents = self._target_agents(target)
+        copy = embed.model_copy(
+            update={"id": new_id(), "target": target, "target_kind": kind, "placements": []},
+            deep=True,
+        )
+        copy.created_at = now_iso()
+        stage = self._embed_stage_id(embed)
+        new_stage: str | None = None
+        if stage and (self._stage(stage) / "payload").exists():
+            new_stage = copy.id
+            await asyncio.to_thread(
+                shutil.copytree, self._stage(stage), self._stage(new_stage), symlinks=True
+            )
+        with self.services.store.tx():
+            self._save(copy, new_stage, self._confirmed(embed.id))
+            for agent_id in agents:
+                self._save_placement(copy.id, Placement(agent=agent_id))
+        for agent_id in agents:
+            await self._place(copy.id, agent_id)
+        self._publish(copy.id)
+        return copy
+
+    async def apply_preset_files(self, agent_id: str, entries: list[Any]) -> list[str]:
+        """The files of an agent's preset (``PresetFileEntry``), as setup embeds of the new
+        agent; returns the errors (a missing host path is reported, the rest still placed)."""
+        errors: list[str] = []
+        for entry in entries:
+            try:
+                path = self.policy.check(str(Path(entry.path).expanduser()))
+                kind = "repo" if entry.mode == "clone" else "path"
+                await self.create(
+                    agent_id,
+                    EmbedCreate(
+                        source_kind=kind,
+                        source=str(path),
+                        mode=entry.mode,
+                        destination=entry.destination,
+                        setup=True,
+                        fresh=entry.fresh,
+                        run=entry.run,
+                    ),
+                    from_preset=True,
+                )
+            except HTTPException as exc:
+                errors.append(f"{entry.path}: {exc.detail}")
+            except (PathRefused, GraphError, RuntimeFailure, OSError, NotFound) as exc:
+                errors.append(f"{entry.path}: {exc}")
+        for error in errors:
+            log.warning("preset file for agent %s: %s", agent_id, error)
+        if errors:
+            self.services.bus.publish("embed.errors", {"agent": agent_id, "errors": errors})
+        return errors
 
     def _check_name_free(self, name: str, agents: list[str]) -> None:
         for agent_id in agents:
@@ -512,6 +620,25 @@ class EmbedService:
         # Links re-check the policy: the host path may have changed since it was chosen.
         return self.policy.check(embed.source)
 
+    @contextlib.asynccontextmanager
+    async def _fresh_source(self, embed: Embed) -> AsyncIterator[Path | None]:
+        """For a ``fresh`` embed: a new snapshot (or clone) of the host path for this one
+        placement, removed afterwards; else None (the stage made when it was created)."""
+        if not embed.fresh or embed.source_kind == "upload" or embed.mode == "link":
+            yield None
+            return
+        tmp = self._stage(f"fresh-{new_id()}")
+        try:
+            source = self.policy.check(embed.source)
+            dest = tmp / "payload" / embed.name
+            if embed.mode == "clone":
+                await self._clone(source, dest)
+            else:
+                await asyncio.to_thread(policy.snapshot_tree, source, dest)
+            yield dest
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     async def _place(self, embed_id: str, agent_id: str) -> Placement:
         async with self._lock(agent_id):
             return await self._place_locked(embed_id, agent_id)
@@ -528,14 +655,21 @@ class EmbedService:
             return placement
         try:
             runtime = self.services.runtimes.get(agent.runtime)
-            source = self._source_for(embed)
             mode = "link" if embed.mode == "link" else "copy"
-            kwargs = self._embed_kwargs(runtime, agent, embed, source) if mode == "link" else {}
-            # The runtime places the copy without the host following anything in the agent's
-            # workspace, and keeps it out of git (PLAN.md 7.1).
-            result = await runtime.embed(agent, source, mode, **kwargs)
+            async with self._fresh_source(embed) as fresh:
+                source = fresh or self._source_for(embed)
+                kwargs = self._embed_kwargs(runtime, agent, embed, source) if mode == "link" else {}
+                if embed.destination:
+                    kwargs["destination"] = embed.destination
+                if embed.run:
+                    kwargs["run"] = embed.run
+                # The runtime places the copy without the host following anything in the
+                # agent's workspace, and keeps it out of git (PLAN.md 7.1).
+                result = await runtime.embed(agent, source, mode, **kwargs)
             placement.status, placement.target_path = "placed", result.target_path
             placement.detail = result.detail
+            if fresh is not None:
+                placement.detail += "; read anew from the host path"
         except (RuntimeFailure, PathRefused, OSError, KeyError, NotImplementedError) as exc:
             log.warning("embed %s into %s failed: %s", embed_id, agent_id, exc)
             placement.status, placement.detail = "failed", str(exc) or type(exc).__name__
@@ -562,6 +696,12 @@ class EmbedService:
     async def _unplace(self, embed_id: str, placement: Placement) -> str | None:
         """Remove one placement from its workspace; returns an error text or None."""
         if placement.status != "placed" or not placement.target_path:
+            return None
+        row = self.services.store.query_one("SELECT data FROM embeds WHERE id=?", [embed_id])
+        if row and json.loads(row["data"]).get("destination"):
+            # Merged into a folder of the agent (``~``, ``~/.config``...): what was there
+            # before cannot be told apart, so nothing is deleted; the copy stays until the
+            # agent's environment is made anew.
             return None
         try:
             agent = self.services.graph.get_agent(placement.agent)
