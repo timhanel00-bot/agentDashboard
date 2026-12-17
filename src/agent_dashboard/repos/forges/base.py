@@ -29,7 +29,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from agent_dashboard.repos.forges.tokens import stored
+from agent_dashboard.repos.forges.tokens import store
 from agent_dashboard.repos.models import ChangeState
 
 MAX_JOBS = 30  # failed jobs listed and downloaded per change or branch
@@ -139,24 +139,36 @@ def job_record(job_id: Any, name: str, run: dict[str, Any], **fields: Any) -> di
             "log": None, **fields}  # fmt: skip
 
 
+# ``token_id`` for a forge that skips the dashboard's tokens (to tell what would be used
+# without them).
+FALLBACK_ONLY = "-"
+
+
 class Forge(ABC):
     kind: str
     # How the forge numbers its changes in text: "!" (GitLab) or "#" (GitHub).
     change_mark: str
 
-    def __init__(self, host: str, account: str | None = None) -> None:
+    def __init__(self, host: str, account: str | None = None, token_id: str | None = None) -> None:
         self.host = host
         # The login to act as; null: the one the token belongs to.
         self.account = account
+        # The dashboard token to use (``Repo.forge_token``); null: the host's default.
+        self.token_id = token_id
 
     def token(self) -> str:
         return self.token_and_source()[0]
 
     def token_and_source(self) -> tuple[str, str]:
-        """The token and where it came from: the one entered in the dashboard for this host,
-        else the forge's own places (``fallback_token``)."""
-        if token := stored(self.host):
-            return token, "dashboard"
+        """The token and where it came from: the repo's own dashboard token, else the host's
+        default one, else the forge's own places (``fallback_token``)."""
+        found = None if self.token_id == FALLBACK_ONLY else store()
+        if self.token_id and found is not None:
+            own = found.by_id(self.token_id)
+            if own is not None and own.host == self.host.lower():
+                return own.token, f"dashboard token {own.label}"
+        if found is not None and (default := found.default(self.host)) is not None:
+            return default.token, f"dashboard token {default.label} (host default)"
         return self.fallback_token()
 
     @abstractmethod

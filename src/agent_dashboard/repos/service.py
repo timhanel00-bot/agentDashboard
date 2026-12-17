@@ -24,6 +24,7 @@ import shutil
 from collections.abc import Coroutine
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from agent_dashboard import safefs
 from agent_dashboard.domain.graph import AgentNode, GroupNode
@@ -289,11 +290,32 @@ class RepoService:
             if account and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", account):
                 raise GraphError(f"invalid account {account!r}")
             fields["forge_account"] = account or None
+        if "forge_token" in given:
+            fields["forge_token"] = self._check_token(repo, patch.forge_token)
         async with self.lock(repo_id):
             repo = self._update(repo_id, **fields)
             if "default_branch" in fields and repo.status == "ready":
                 await self._set_head(repo)
         return repo
+
+    @staticmethod
+    def _check_token(repo: Repo, token_id: str | None) -> str | None:
+        """A dashboard token for the repo's host, or None (the host's default)."""
+        if not token_id:
+            return None
+        from agent_dashboard.repos.ci import forge_project  # noqa: PLC0415
+        from agent_dashboard.repos.forges import tokens  # noqa: PLC0415
+
+        found = tokens.store().by_id(token_id) if tokens.store() is not None else None
+        if found is None:
+            raise GraphError(f"no forge token {token_id!r}")
+        try:
+            host, _ = forge_project(repo.url)
+        except Exception:
+            raise GraphError("this repo is not on a forge; it takes no token") from None
+        if found.host != host.lower():
+            raise GraphError(f"token {found.label} is for {found.host}, the repo is on {host}")
+        return found.id
 
     async def remove(self, repo_id: str) -> None:
         repo = self.get(repo_id)
@@ -370,7 +392,9 @@ class RepoService:
             tmp = parent / f".{repo.name}.{secrets.token_hex(4)}.tmp"
             try:
                 await git.run(["init", "--quiet", "--bare", "--shared=0644", str(tmp)])
-                default = repo.default_branch or await self._remote_head(repo.url)
+                default = repo.default_branch or await self._remote_head(
+                    repo.url, self.git_auth(repo)
+                )
                 await self._fetch_into(repo, tmp)
                 if final.exists():
                     shutil.rmtree(final)
@@ -395,9 +419,25 @@ class RepoService:
                 shutil.rmtree(tmp, ignore_errors=True)
                 raise
 
-    async def _remote_head(self, url: str) -> str:
+    @staticmethod
+    def git_auth(repo: Repo) -> git.HttpsToken | None:
+        """The repo's own dashboard token for git over https; None: the host's credentials
+        (the host's default token serves the forge's API only, not git)."""
+        if not repo.forge_token or not repo.url.startswith("https://"):
+            return None
+        from agent_dashboard.repos.forges import kind_of, tokens  # noqa: PLC0415
+
+        host = urlsplit(repo.url).hostname or ""
+        token = tokens.stored(host, repo.forge_token)
+        if token is None:
+            return None
+        return git.HttpsToken("x-access-token" if kind_of(host) == "github" else "oauth2", token)
+
+    async def _remote_head(self, url: str, auth: git.HttpsToken | None = None) -> str:
         result = await git.run(
-            ["ls-remote", "--symref", "--", url, "HEAD"], timeout=git.NETWORK_TIMEOUT_S
+            ["ls-remote", "--symref", "--", url, "HEAD"],
+            timeout=git.NETWORK_TIMEOUT_S,
+            auth=auth,
         )
         for line in result.stdout.splitlines():
             if line.startswith("ref: refs/heads/") and line.endswith("\tHEAD"):
@@ -448,6 +488,7 @@ class RepoService:
             ],
             git_dir=git_dir,
             timeout=git.NETWORK_TIMEOUT_S,
+            auth=self.git_auth(repo),
         )
         refs = await self.refs(git_dir, "refs/upstream/", "refs/heads/", "refs/tags/")
         wanted: dict[str, str] = {}
@@ -625,7 +666,11 @@ class RepoService:
             args += ["--", repo.url, f"{req.sha}:refs/heads/{req.target}"]
             try:
                 result = await git.run(
-                    args, git_dir=path, timeout=git.NETWORK_TIMEOUT_S, check=False
+                    args,
+                    git_dir=path,
+                    timeout=git.NETWORK_TIMEOUT_S,
+                    check=False,
+                    auth=self.git_auth(repo),
                 )
             except GitError as exc:
                 result = None

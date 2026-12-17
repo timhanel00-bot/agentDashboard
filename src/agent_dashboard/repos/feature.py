@@ -15,6 +15,7 @@ from agent_dashboard.repos import operations  # noqa: F401 - registers the contr
 from agent_dashboard.repos.ci import forge_project
 from agent_dashboard.repos.forges import CiError, forge_for
 from agent_dashboard.repos.forges import tokens as forge_tokens
+from agent_dashboard.repos.forges.base import FALLBACK_ONLY
 from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
     Branches,
@@ -22,9 +23,13 @@ from agent_dashboard.repos.models import (
     ForgeRepoRequest,
     ForgeStatus,
     ForgeToken,
+    ForgeTokenCreate,
+    ForgeTokenInfo,
+    ForgeTokenPatch,
     PublishBody,
     PublishRequest,
     Repo,
+    RepoAccess,
     RepoCreate,
     RepoPatch,
     RepoShare,
@@ -99,65 +104,185 @@ async def shutdown(services: Services) -> None:
         task.cancel()
 
 
-def _forge_hosts(services: Services) -> dict[str, list[str]]:
-    hosts: dict[str, list[str]] = {}
-    for repo in repos(services).list():
+def _forge_repos(services: Services, project: str | None) -> dict[str, list[Repo]]:
+    """The repos on each forge host, of one project or of all; with ``project`` unset, the
+    hosts that only have tokens too."""
+    hosts: dict[str, list[Repo]] = {}
+    for repo in repos(services).list(project):
         try:
             host, _ = forge_project(repo.url)
         except CiError:
             continue  # a local or file URL: no forge
-        hosts.setdefault(host.lower(), []).append(repo.name)
-    for host in forge_tokens.TokenStore(services.config.state_dir).hosts():
-        hosts.setdefault(host, [])
+        hosts.setdefault(host.lower(), []).append(repo)
+    if project is None:
+        for host in _store(services).hosts():
+            hosts.setdefault(host, [])
     return hosts
 
 
-def _forge_status(host: str, names: list[str]) -> ForgeStatus:
-    """Blocking: which token the host would use and whether it may read its own user."""
-    forge = forge_for(host)
-    status = ForgeStatus(
-        host=host,
-        kind=forge.kind,
-        repos=sorted(names),
-        token_set=forge_tokens.stored(host) is not None,
-    )
+def _store(services: Services) -> forge_tokens.TokenStore:
+    return forge_tokens.store() or forge_tokens.TokenStore(services.config.state_dir)
+
+
+def _who(host: str, token_id: str) -> tuple[str | None, str | None, str | None]:
+    """Blocking: ``(source, login, problem)`` of the token a forge would use."""
+    forge = forge_for(host, token_id=token_id)
     try:
-        _, status.source = forge.token_and_source()
+        _, source = forge.token_and_source()
     except CiError as exc:
-        status.problem = str(exc)
-        return status
+        return None, None, str(exc)
     try:
-        status.login = forge.login()
+        return source, forge.login(), None
     except CiError as exc:
         if exc.status == 403:
-            status.problem = (
-                "the token may not read its own user; merge and pull requests are made as the "
-                "repo's account or the owner of its project"
+            return (
+                source,
+                None,
+                (
+                    "the token may not read its own user; merge and pull requests are made as the "
+                    "repo's account or the owner of its project"
+                ),
             )
+        return source, None, str(exc)
+
+
+def _forge_status(
+    host: str, found: list[Repo], stored: list[forge_tokens.StoredToken]
+) -> ForgeStatus:
+    """Blocking: the host's tokens with their logins, and what each repo uses."""
+    mine = [t for t in stored if t.host == host]
+    status = ForgeStatus(
+        host=host,
+        kind=forge_for(host).kind,
+        repos=sorted(r.name for r in found),
+        token_set=any(t.default for t in mine),
+    )
+    logins: dict[str, str | None] = {}
+    for token in mine:
+        _, login, problem = _who(host, token.id)
+        logins[token.id] = login
+        status.tokens.append(
+            ForgeTokenInfo(
+                id=token.id, label=token.label, host=host, default=token.default,
+                login=login, problem=problem,
+            )
+        )  # fmt: skip
+    status.fallback_source, status.fallback_login, fallback_problem = _who(host, FALLBACK_ONLY)
+    default = next((t for t in mine if t.default), None)
+    for repo in sorted(found, key=lambda r: r.name):
+        own = next((t for t in mine if t.id == repo.forge_token), None)
+        access = RepoAccess(
+            repo_id=repo.id, name=repo.name, project_id=repo.project_id,
+            token=own.id if own else None,
+        )  # fmt: skip
+        if own is not None:
+            access.source, access.login = f"dashboard token {own.label}", logins[own.id]
+        elif default is not None:
+            access.source = f"dashboard token {default.label} (host default)"
+            access.login = logins[default.id]
         else:
-            status.problem = str(exc)
+            access.source, access.login = status.fallback_source, status.fallback_login
+        status.access.append(access)
+    # The problem of what the host's repos without a token of their own use.
+    if default is not None:
+        status.source = f"dashboard token {default.label} (host default)"
+        status.login = logins[default.id]
+        status.problem = next(t.problem for t in status.tokens if t.id == default.id)
+    else:
+        status.source, status.login, status.problem = (
+            status.fallback_source, status.fallback_login, fallback_problem,
+        )  # fmt: skip
     return status
 
 
-@router.get("/api/forges", response_model=list[ForgeStatus])
-async def list_forges(services: ServicesDep) -> list[ForgeStatus]:
-    hosts = _forge_hosts(services)
+async def _statuses(services: Services, project: str | None) -> list[ForgeStatus]:
+    hosts = _forge_repos(services, project)
+    stored = await asyncio.to_thread(_store(services).all)
     return list(
         await asyncio.gather(
-            *(asyncio.to_thread(_forge_status, h, names) for h, names in sorted(hosts.items()))
+            *(
+                asyncio.to_thread(_forge_status, h, found, stored)
+                for h, found in sorted(hosts.items())
+            )
         )
     )
 
 
+@router.get("/api/forges", response_model=list[ForgeStatus])
+async def list_forges(services: ServicesDep, project: str | None = None) -> list[ForgeStatus]:
+    """The forge hosts of one project's repos (all repos when unset), their tokens and which
+    token each repo uses."""
+    if project is not None:
+        project = services.projects.resolve(project)
+    return await _statuses(services, project)
+
+
+async def _one(services: Services, host: str) -> ForgeStatus:
+    hosts = _forge_repos(services, None)
+    stored = await asyncio.to_thread(_store(services).all)
+    return await asyncio.to_thread(_forge_status, host, hosts.get(host, []), stored)
+
+
 @router.put("/api/forges/{host}/token", response_model=ForgeStatus)
 async def put_forge_token(host: str, body: ForgeToken, services: ServicesDep) -> ForgeStatus:
+    """The host's default token (the older one-token-per-host form)."""
     host = forge_tokens.check_host(host)
-    hosts = _forge_hosts(services)
-    if host not in hosts:
+    if host not in _forge_repos(services, None):
         raise HTTPException(404, f"no repo is on {host}")
-    store = forge_tokens.TokenStore(services.config.state_dir)
-    await asyncio.to_thread(store.set, host, body.token)
-    return await asyncio.to_thread(_forge_status, host, hosts.get(host, []))
+    await asyncio.to_thread(_store(services).set, host, body.token)
+    return await _one(services, host)
+
+
+@router.post("/api/forges/{host}/tokens", response_model=ForgeStatus, status_code=201)
+async def add_forge_token(host: str, body: ForgeTokenCreate, services: ServicesDep) -> ForgeStatus:
+    """A new named token for ``host``, for the repos listed (and the host's other repos when
+    it becomes the default)."""
+    host = forge_tokens.check_host(host)
+    if host not in _forge_repos(services, None):
+        raise HTTPException(404, f"no repo is on {host}")
+    service = repos(services)
+    for repo_id in body.repos:
+        service.get(repo_id)  # 404 before anything is stored
+    token = await asyncio.to_thread(
+        _store(services).add, host, body.label, body.token, body.default
+    )
+    try:
+        for repo_id in body.repos:
+            await service.update(repo_id, RepoPatch(forge_token=token.id))
+    except Exception:
+        await asyncio.to_thread(_store(services).remove, token.id)
+        raise
+    return await _one(services, host)
+
+
+@router.patch("/api/forge-tokens/{token_id}", response_model=ForgeStatus)
+async def patch_forge_token(
+    token_id: str, body: ForgeTokenPatch, services: ServicesDep
+) -> ForgeStatus:
+    try:
+        token = await asyncio.to_thread(
+            _store(services).update,
+            token_id,
+            label=body.label,
+            token=body.token,
+            default=body.default,
+        )
+    except KeyError:
+        raise HTTPException(404, f"no forge token {token_id!r}") from None
+    return await _one(services, token.host)
+
+
+@router.delete("/api/forge-tokens/{token_id}", response_model=ForgeStatus)
+async def delete_forge_token(token_id: str, services: ServicesDep) -> ForgeStatus:
+    """Forget a token; the repos that used it take the host's default again."""
+    token = await asyncio.to_thread(_store(services).remove, token_id)
+    if token is None:
+        raise HTTPException(404, f"no forge token {token_id!r}")
+    service = repos(services)
+    for repo in service.list():
+        if repo.forge_token == token_id:
+            await service.update(repo.id, RepoPatch(forge_token=None))
+    return await _one(services, token.host)
 
 
 @router.get("/api/repos", response_model=list[Repo])

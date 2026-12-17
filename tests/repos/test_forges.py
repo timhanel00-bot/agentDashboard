@@ -47,7 +47,10 @@ def test_a_token_entered_in_the_dashboard_comes_first_and_stays_private(tmp_path
     monkeypatch.setenv("GITLAB_TOKEN", "from-the-env")
     assert gl.token_and_source() == ("from-the-env", "environment (GITLAB_TOKEN)")
     store.set("Code.Example.org", "glpat-entered")
-    assert gl.token_and_source() == ("glpat-entered", "dashboard")
+    assert gl.token_and_source() == (
+        "glpat-entered",
+        "dashboard token code.example.org (host default)",
+    )
     assert (tmp_path / tokens.FILE).stat().st_mode & 0o777 == 0o600
     with pytest.raises(ValueError):
         store.set("code.example.org", "has a space")
@@ -77,7 +80,7 @@ def test_ci_reads_changes_in_the_change_project_and_branches_in_the_ci_project(
             seen.append(("branch", project, branch))
             return {}, []
 
-    monkeypatch.setattr(ci, "forge_for", lambda host: Fake())
+    monkeypatch.setattr(ci, "forge_for", lambda host, **_: Fake())
     url = "git@code.example.org:me/lib.git"
     ci.failed_jobs(url, tmp_path, None, None, "up/lib", "master", "me/lib")
     assert seen == [
@@ -91,49 +94,152 @@ def test_ci_reads_changes_in_the_change_project_and_branches_in_the_ci_project(
 
 
 def test_forge_settings_show_the_source_and_never_the_token(client, monkeypatch):
-    from agent_dashboard.repos import feature  # noqa: PLC0415
     from agent_dashboard.repos.forges.base import CiError  # noqa: PLC0415
-    from agent_dashboard.repos.models import Repo  # noqa: PLC0415
-    from agent_dashboard.store import new_id  # noqa: PLC0415
+    from agent_dashboard.repos.forges.gitlab import GitLab  # noqa: PLC0415
 
     for name in ("AGENT_DASHBOARD_GITLAB_TOKEN", "GITLAB_TOKEN", "GITLAB_PRIVATE_TOKEN"):
         monkeypatch.delenv(name, raising=False)
-    services = client.app.state.services
-    services.get("repos")._save(
-        Repo(
-            id=new_id(), project_id=services.projects.default_id(), name="lib",
-            url="git@code.example.org:me/lib.git", default_branch="dev", status="ready",
-        ),
-        insert=True,
-    )  # fmt: skip
+    _repo(client, "lib", "git@code.example.org:me/lib.git")
 
-    class Forge:
-        kind = "gitlab"
+    def login(self):
+        raise CiError("GitLab HTTP 403 for user", 403)
 
-        def __init__(self, host):
-            self.host = host
-
-        def token_and_source(self):
-            from agent_dashboard.repos.forges import tokens  # noqa: PLC0415
-
-            if tokens.stored(self.host):
-                return "x", "dashboard"
-            raise CiError("no GitLab token for code.example.org")
-
-        def login(self):
-            raise CiError("GitLab HTTP 403 for user", 403)
-
-    monkeypatch.setattr(feature, "forge_for", Forge)
+    monkeypatch.setattr(GitLab, "login", login)
     (status,) = client.get("/api/forges").json()
     assert status["host"] == "code.example.org" and status["repos"] == ["lib"]
     assert status["source"] is None and "no GitLab token" in status["problem"]
     answer = client.put("/api/forges/code.example.org/token", json={"token": "glpat-secret"})
     assert answer.status_code == 200 and "glpat-secret" not in answer.text
     status = answer.json()
-    assert status["token_set"] and status["source"] == "dashboard" and status["login"] is None
+    assert status["token_set"] and status["login"] is None
+    assert status["source"] == "dashboard token code.example.org (host default)"
     assert "may not read its own user" in status["problem"]
     assert client.put("/api/forges/other.org/token", json={"token": "glpat-x"}).status_code == 404
     assert (
         client.put("/api/forges/code.example.org/token", json={"token": ""}).json()["token_set"]
         is False
     )
+
+
+def _repo(client, name, url, project=None):
+    from agent_dashboard.repos.models import Repo  # noqa: PLC0415
+    from agent_dashboard.store import new_id  # noqa: PLC0415
+
+    services = client.app.state.services
+    repo = Repo(
+        id=new_id(), project_id=project or services.projects.default_id(), name=name,
+        url=url, default_branch="main", status="ready",
+    )  # fmt: skip
+    services.get("repos")._save(repo, insert=True)
+    return repo
+
+
+def test_named_tokens_serve_the_repos_they_are_given_and_the_rest_take_the_default(
+    client, monkeypatch
+):
+    from agent_dashboard.repos.forges.github import GitHub  # noqa: PLC0415
+
+    for name in ("AGENT_DASHBOARD_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(GitHub, "fallback_token", lambda self: ("ghp-from-cli", "GitHub CLI"))
+    logins = {
+        "ghp-bot-token": "the-bot",
+        "ghp-mine-token": "me",
+        "ghp-x-token": "x",
+        "ghp-from-cli": "cli-user",
+    }
+    monkeypatch.setattr(GitHub, "login", lambda self: logins[self.token()])
+    services = client.app.state.services
+    other = client.post("/api/projects", json={"name": "Other"}).json()["id"]
+    app = _repo(client, "app", "https://github.com/me/app.git")
+    lib = _repo(client, "lib", "https://github.com/me/lib.git")
+    _repo(client, "elsewhere", "https://github.com/me/elsewhere.git", other)
+    _repo(client, "local", "/srv/git/local.git")
+
+    # Nothing entered: every repo uses what the machine has.
+    (status,) = client.get("/api/forges", params={"project": services.projects.default_id()}).json()
+    assert status["repos"] == ["app", "lib"]  # the other project's repo and the local one: not here
+    assert [(a["name"], a["source"], a["login"]) for a in status["access"]] == [
+        ("app", "GitHub CLI", "cli-user"),
+        ("lib", "GitHub CLI", "cli-user"),
+    ]
+
+    # The first token of a host becomes its default; a second one serves the repo given to it.
+    status = client.post(
+        "/api/forges/github.com/tokens", json={"label": "bot", "token": "ghp-bot-token"}
+    ).json()
+    (bot,) = status["tokens"]
+    assert bot["default"] and bot["login"] == "the-bot" and "ghp-bot-token" not in str(status)
+    status = client.post(
+        "/api/forges/github.com/tokens",
+        json={"label": "mine", "token": "ghp-mine-token", "repos": [lib.id]},
+    ).json()
+    mine = next(t for t in status["tokens"] if t["label"] == "mine")
+    assert not mine["default"]
+    access = {a["name"]: (a["token"], a["source"], a["login"]) for a in status["access"]}
+    assert access["app"] == (None, "dashboard token bot (host default)", "the-bot")
+    assert access["lib"] == (mine["id"], "dashboard token mine", "me")
+    assert access["elsewhere"][2] == "the-bot"
+    assert services.get("repos").get(lib.id).forge_token == mine["id"]
+
+    # The forge clients a repo gets use the same token.
+    from agent_dashboard.repos.forges import forge_for  # noqa: PLC0415
+
+    assert forge_for("github.com", token_id=mine["id"]).token() == "ghp-mine-token"
+    assert forge_for("github.com").token() == "ghp-bot-token"
+
+    # A token of another host is refused for a repo; an unknown one too.
+    gl = client.post(
+        "/api/forges/github.com/tokens",
+        json={"label": "x", "token": "ghp-x-token", "default": False},
+    ).json()
+    assert len(gl["tokens"]) == 3
+    _repo(client, "gl", "https://gitlab.com/me/gl.git")
+    gl_token = client.post(
+        "/api/forges/gitlab.com/tokens", json={"label": "lab", "token": "glpat-lab-token"}
+    ).json()["tokens"][0]["id"]
+    assert client.patch(f"/api/repos/{app.id}", json={"forge_token": gl_token}).status_code == 400
+    assert client.patch(f"/api/repos/{app.id}", json={"forge_token": "nope00"}).status_code == 400
+    assert (
+        client.patch(f"/api/repos/{app.id}", json={"forge_token": bot["id"]}).json()["forge_token"]
+        == bot["id"]
+    )
+
+    # Another default, then the repo's own token goes away: its repos fall back to the default.
+    status = client.patch(f"/api/forge-tokens/{mine['id']}", json={"default": True}).json()
+    assert [t["label"] for t in status["tokens"] if t["default"]] == ["mine"]
+    status = client.delete(f"/api/forge-tokens/{mine['id']}").json()
+    assert services.get("repos").get(lib.id).forge_token is None
+    assert {a["name"]: a["source"] for a in status["access"]}["lib"] == "GitHub CLI"
+    assert client.delete(f"/api/forge-tokens/{mine['id']}").status_code == 404
+
+
+def test_an_older_token_file_reads_as_host_defaults(tmp_path):
+    from agent_dashboard.repos.forges import tokens  # noqa: PLC0415
+
+    (tmp_path / tokens.FILE).write_text('{"github.com": "ghp-old-token"}')
+    store = tokens.TokenStore(tmp_path)
+    (old,) = store.all()
+    assert (old.host, old.default, old.token) == ("github.com", True, "ghp-old-token")
+    assert store.by_id(old.id) is not None  # a stable id until the file is written again
+    store.add("github.com", "second", "ghp-second-token")
+    assert [t.label for t in store.all()] == ["github.com", "second"]
+    assert store.get("github.com") == "ghp-old-token"
+
+
+def test_git_over_https_asks_the_helper_for_the_repo_token(tmp_path):
+    import subprocess  # noqa: PLC0415
+
+    from agent_dashboard.repos import git  # noqa: PLC0415
+
+    auth = git.HttpsToken("x-access-token", "ghp-repo-token")
+    assert "ghp-repo-token" not in repr(auth)
+    answer = subprocess.run(
+        ["git", "-c", "credential.helper=", "-c", f"credential.helper={git.TOKEN_HELPER}",
+         "credential", "fill"],
+        input="protocol=https\nhost=github.com\n\n",
+        capture_output=True, text=True, check=True,
+        env={**git.git_env(), "AGENTDASH_GIT_USER": auth.user, "AGENTDASH_GIT_TOKEN": auth.token},
+    )  # fmt: skip
+    assert "username=x-access-token" in answer.stdout
+    assert "password=ghp-repo-token" in answer.stdout

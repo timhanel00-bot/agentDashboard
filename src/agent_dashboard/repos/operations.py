@@ -344,6 +344,7 @@ async def repos_ci(call: Call, args: CiArgs) -> dict[str, Any]:
             args.project or repo.ci_project,
             repo.default_branch,
             args.project or repo.change_project,
+            repo.forge_token,
         )
     except ci.CiError as exc:
         raise ControlError(f"repos.ci: {exc}") from None

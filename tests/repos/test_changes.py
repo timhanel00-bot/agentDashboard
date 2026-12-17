@@ -64,7 +64,7 @@ class FakeForge:
 @pytest.fixture
 def forge(monkeypatch):
     fake = FakeForge()
-    monkeypatch.setattr(changes, "forge_for", lambda host, account: fake)
+    monkeypatch.setattr(changes, "forge_for", lambda host, account, token_id=None: fake)
     return fake
 
 
@@ -385,7 +385,9 @@ async def test_repos_manage_reaches_the_forge_of_every_repo_in_the_project(
     )  # fmt: skip
     read = []
 
-    def failed_jobs(url, out, number, branch, project, default_branch, change_project):
+    def failed_jobs(
+        url, out, number, branch, project, default_branch, change_project, token_id=None
+    ):
         read.append(number)
         return {"forge": "github", "project": project, "contexts": [], "errors": []}
 

@@ -102,7 +102,7 @@ class RepoChanges:
         fork's upstream (``Repo.ci_project``), else the repo's own project."""
         host, own = forge_project(repo.url)
         project = repo.change_project or repo.ci_project or own
-        return forge_for(host, repo.forge_account), project, own
+        return forge_for(host, repo.forge_account, repo.forge_token), project, own
 
     async def show(self, repo: Repo, number: int | None) -> dict[str, Any]:
         """Read only: one change, or the numbers of the open ones."""

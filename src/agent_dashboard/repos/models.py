@@ -81,6 +81,9 @@ class Repo(DomainModel):
     # Login the host uses for pull and merge requests; null: whichever the token on this
     # machine belongs to. A different login is refused.
     forge_account: str | None = None
+    # The dashboard token this repo uses (``forges.tokens``), for the forge's API and for git
+    # over https; null: the host's default token for the API, the host's git credentials.
+    forge_token: str | None = None
     # Where else it is shared (PLAN.md 11.10).
     shares: list[RepoShare] = Field(default_factory=list)
 
@@ -114,6 +117,8 @@ class RepoPatch(BaseModel):
     change_project: str | None = None
     # Absent: unchanged; null or "": the token's own account.
     forge_account: str | None = None
+    # Absent: unchanged; null or "": the host's default token.
+    forge_token: str | None = None
 
 
 ChangeAction = Literal["open", "edit", "close", "comment", "approve", "automerge", "merge"]
@@ -269,15 +274,47 @@ class PublishRequest(DomainModel):
     forge_project: str = ""
 
 
+class ForgeTokenInfo(DomainModel):
+    """A token entered in the dashboard, without the token itself."""
+
+    id: str
+    label: str
+    host: str
+    # Used by the host's repos that name no token of their own.
+    default: bool = False
+    # Login it belongs to; null when it may not read it (see ``problem``).
+    login: str | None = None
+    problem: str | None = None
+
+
+class RepoAccess(DomainModel):
+    """Which token one repo uses on its forge, and as whom."""
+
+    repo_id: str
+    name: str
+    project_id: str
+    # Its own token (``Repo.forge_token``); null: it takes the host's.
+    token: str | None = None
+    # "dashboard token NAME", "dashboard token NAME (host default)", "environment (VAR)",
+    # "GitHub CLI"; null: none found.
+    source: str | None = None
+    login: str | None = None
+
+
 class ForgeStatus(DomainModel):
-    """A forge host the repos are on, and the token the dashboard would use there."""
+    """A forge host the repos are on, its tokens and what each repo uses there."""
 
     host: str
     kind: Literal["github", "gitlab"]
     # Names of the repos on this host.
     repos: list[str] = Field(default_factory=list)
-    # A token was entered in the dashboard for this host.
+    # A default token was entered in the dashboard for this host.
     token_set: bool = False
+    tokens: list[ForgeTokenInfo] = Field(default_factory=list)
+    access: list[RepoAccess] = Field(default_factory=list)
+    # Without dashboard tokens: where the token would come from, and its login.
+    fallback_source: str | None = None
+    fallback_login: str | None = None
     # Where the token in use comes from ("dashboard", "environment (NAME)", "GitHub CLI");
     # null: none found.
     source: str | None = None
@@ -292,3 +329,23 @@ class ForgeToken(BaseModel):
 
     # Empty: remove the token entered for this host.
     token: str = Field(max_length=400)
+
+
+class ForgeTokenCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=80)
+    token: str = Field(max_length=400)
+    # Null: the host's first token becomes its default.
+    default: bool | None = None
+    # Repos (ids) that use it from now on; each must be on the token's host.
+    repos: list[str] = Field(default_factory=list, max_length=500)
+
+
+class ForgeTokenPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(default=None, min_length=1, max_length=80)
+    # A new secret for the same token entry.
+    token: str | None = Field(default=None, max_length=400)
+    default: bool | None = None

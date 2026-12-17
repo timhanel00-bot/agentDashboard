@@ -5047,8 +5047,37 @@
         "type": "object"
       },
       "ForgeStatus": {
-        "description": "A forge host the repos are on, and the token the dashboard would use there.",
+        "description": "A forge host the repos are on, its tokens and what each repo uses there.",
         "properties": {
+          "access": {
+            "items": {
+              "$ref": "#/components/schemas/RepoAccess"
+            },
+            "title": "Access",
+            "type": "array"
+          },
+          "fallback_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Login"
+          },
+          "fallback_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback Source"
+          },
           "host": {
             "title": "Host",
             "type": "string"
@@ -5105,6 +5134,13 @@
             "default": false,
             "title": "Token Set",
             "type": "boolean"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/ForgeTokenInfo"
+            },
+            "title": "Tokens",
+            "type": "array"
           }
         },
         "required": [
@@ -5112,6 +5148,10 @@
           "kind",
           "repos",
           "token_set",
+          "tokens",
+          "access",
+          "fallback_source",
+          "fallback_login",
           "source",
           "login",
           "problem"
@@ -5132,6 +5172,144 @@
           "token"
         ],
         "title": "ForgeToken",
+        "type": "object"
+      },
+      "ForgeTokenCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "repos": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Repos",
+            "type": "array"
+          },
+          "token": {
+            "maxLength": 400,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "token"
+        ],
+        "title": "ForgeTokenCreate",
+        "type": "object"
+      },
+      "ForgeTokenInfo": {
+        "description": "A token entered in the dashboard, without the token itself.",
+        "properties": {
+          "default": {
+            "default": false,
+            "title": "Default",
+            "type": "boolean"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "host",
+          "default",
+          "login",
+          "problem"
+        ],
+        "title": "ForgeTokenInfo",
+        "type": "object"
+      },
+      "ForgeTokenPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "title": "ForgeTokenPatch",
         "type": "object"
       },
       "FsEntry": {
@@ -8470,6 +8648,17 @@
             ],
             "title": "Forge Account"
           },
+          "forge_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Token"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -8559,9 +8748,70 @@
           "ci_project",
           "change_project",
           "forge_account",
+          "forge_token",
           "shares"
         ],
         "title": "Repo",
+        "type": "object"
+      },
+      "RepoAccess": {
+        "description": "Which token one repo uses on its forge, and as whom.",
+        "properties": {
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "repo_id": {
+            "title": "Repo Id",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "required": [
+          "repo_id",
+          "name",
+          "project_id",
+          "token",
+          "source",
+          "login"
+        ],
+        "title": "RepoAccess",
         "type": "object"
       },
       "RepoCreate": {
@@ -8676,6 +8926,17 @@
               }
             ],
             "title": "Forge Account"
+          },
+          "forge_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Token"
           },
           "level": {
             "anyOf": [
@@ -17546,9 +17807,121 @@
         ]
       }
     },
+    "/api/forge-tokens/{token_id}": {
+      "delete": {
+        "description": "Forget a token; the repos that used it take the host's default again.",
+        "operationId": "delete_forge_token_api_forge_tokens__token_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Forge Token",
+        "tags": [
+          "repos"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_forge_token_api_forge_tokens__token_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgeTokenPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Forge Token",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
     "/api/forges": {
       "get": {
+        "description": "The forge hosts of one project's repos (all repos when unset), their tokens and which\ntoken each repo uses.",
         "operationId": "list_forges_api_forges_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -17563,6 +17936,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Forges",
@@ -17573,6 +17956,7 @@
     },
     "/api/forges/{host}/token": {
       "put": {
+        "description": "The host's default token (the older one-token-per-host form).",
         "operationId": "put_forge_token_api_forges__host__token_put",
         "parameters": [
           {
@@ -17618,6 +18002,59 @@
           }
         },
         "summary": "Put Forge Token",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/forges/{host}/tokens": {
+      "post": {
+        "description": "A new named token for ``host``, for the repos listed (and the host's other repos when\nit becomes the default).",
+        "operationId": "add_forge_token_api_forges__host__tokens_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "title": "Host",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgeTokenCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Forge Token",
         "tags": [
           "repos"
         ]

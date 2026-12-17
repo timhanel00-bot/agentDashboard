@@ -15,6 +15,7 @@ const repo: Repo = {
   local_path: null,
   ci_project: null, change_project: null,
   forge_account: null,
+  forge_token: null,
   shares: [
     {
       id: 's1', repo_id: 'r1', level: { kind: 'project', id: 'p1' }, form: 'checkout', ref: 'main', name: 'webapp',
