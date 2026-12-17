@@ -13,7 +13,8 @@ export function PresetFiles({ value, onChange }: { value: Entry[]; onChange: (ne
   return (
     <Stack gap={2}>
       <span className="pr-muted">
-        Host files and folders each new agent of this preset gets in its own environment.
+        Host files and folders copied into each new agent of this preset. Each agent gets its own copy and may change it. To
+        give agents read-only access instead, use read-only bundles.
       </span>
       {value.map((entry, i) => (
         <div key={`${entry.path}-${i}`} className="pr-file" aria-label={`File ${entry.path}`}>

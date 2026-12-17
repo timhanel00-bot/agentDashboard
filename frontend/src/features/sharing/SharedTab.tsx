@@ -28,16 +28,17 @@ export function SharedTab({ node }: { node: GraphNode }) {
   return (
     <Stack gap={3}>
       <Section
-        title={node.kind === 'group' ? 'Shared with every member' : 'Shared with this agent'}
+        title={node.kind === 'group' ? 'Shared read-only with every member' : 'Shared read-only with this agent'}
         actions={
           <Button size="sm" variant="ghost" onClick={() => openView('share', { level, target: node.id })}>
-            Share a path…
+            Share a host path read-only…
           </Button>
         }
       >
+        <div className="sh-muted">The agents read these host files and folders but cannot change them.</div>
         <ErrorText error={error} />
         {items === null && !error && <Spinner />}
-        {items?.length === 0 && <EmptyState>Nothing is shared here. Drop a path, a bundle or files on the card.</EmptyState>}
+        {items?.length === 0 && <EmptyState>Nothing is shared read-only here. Drop a host path or a bundle on the card.</EmptyState>}
         <ul className="sh-list" data-testid="effective-shares">
           {items?.map((s) => (
             <li key={s.id} className="sh-row">

@@ -1,5 +1,5 @@
 /**
- * Files view (PLAN.md 11.7): what is shared where in this project (every project, the project,
+ * Read-only shares view (PLAN.md 11.7): what is shared where in this project (every project, the project,
  * each group, each agent), with refresh, mirror/mount switch and removal; and the bundles,
  * which are files in ~/.config/agentDashboard/bundles/ that can also be edited here.
  */
@@ -306,7 +306,7 @@ export function FilesView(_props: { params: ViewParams; close: () => void }) {
       <Stack gap={4}>
         <div>
           <Button size="sm" variant="primary" onClick={() => openView('share', { level: 'project', target: projectId ?? '' })}>
-            Share a path…
+            Share a host path read-only…
           </Button>
         </div>
         <div className="sh-muted">
@@ -342,7 +342,7 @@ export function FilesView(_props: { params: ViewParams; close: () => void }) {
         >
           {editing !== null && <BundleEditor bundle={editing === 'new' ? null : editing} onDone={() => setEditing(null)} />}
           {bundles.length === 0 && editing === null && (
-            <EmptyState>No bundles yet. A bundle is a named list of paths you share together.</EmptyState>
+            <EmptyState>No bundles yet. A bundle is a named list of host files and folders you share read-only together.</EmptyState>
           )}
           <ul className="sh-list">
             {bundles.map((b) => (
