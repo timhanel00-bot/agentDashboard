@@ -45,6 +45,17 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
     ],
   },
   {
+    label: 'Presets',
+    capabilities: [
+      {
+        id: 'presets.configure',
+        label:
+          'Create, change and delete presets: name, instructions, skills, capabilities and options, never more than it could hand out itself. Presets that make managers, host files, runtime, CLI and model stay yours. Existing agents keep their settings',
+        userGranted: true,
+      },
+    ],
+  },
+  {
     label: 'Skills',
     capabilities: [
       { id: 'skills.read', label: 'Read skills' },
