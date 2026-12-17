@@ -68,6 +68,47 @@ bin/agentDashboard
 `make setup` as to `--setup`. `make check` runs linters and tests, `make e2e` the browser
 walk-through (see `docs/DEVELOPING.md`).
 
+## Screenshots
+
+The following fictional workflow showcases how agentDashboard can coordinate multiple
+teams of AI agents across distributed computing resources.
+
+In this example, Whale FM processes underwater audio recordings for a morning radio
+broadcast. An orchestrator delegates tasks to specialised agent groups responsible for
+noise reduction, whale call detection and broadcast preparation. Each group has access
+to the computing environments it needs, from CPU-based audio processing to
+GPU-accelerated classification.
+
+The three views below illustrate how agents communicate, how terok tasks progress and
+how compute resources are allocated through computeMCP.
+
+### Canvas
+
+Follow the message channels between agents and chat with the station director.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/canvas-dark.png">
+  <img src="docs/screenshots/canvas-light.png" alt="Whale FM canvas with the Call Detection task expanded and the station director’s chat open">
+</picture>
+
+### Tasks
+
+See who leads each task, how far it has progressed and what’s ready for review.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/tasks-dark.png">
+  <img src="docs/screenshots/tasks-light.png" alt="Whale FM and Drift Atlas task board with priorities, milestones and two tasks in review">
+</picture>
+
+### Compute
+
+Trace which machines each team can use and which agents have an open connection.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compute-dark.png">
+  <img src="docs/screenshots/compute-light.png" alt="Simulated computeMCP gateway linking Harbor, Pelagic GPU and Reef Studio to agents and teams">
+</picture>
+
 ## First use
 
 Open the page: you are in a project called `empty_project` with its orchestrator in the
