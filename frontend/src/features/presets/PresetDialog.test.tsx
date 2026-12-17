@@ -14,7 +14,7 @@ const SAVED: Schemas['Preset'] = {
   id: 'linter', name: 'Linter', description: 'Checks style', instructions: 'Check the style.', icon: 'bug', colour: 'teal',
   runtime: null, runtime_options: {}, agent_cli: 'claude', model: null, thinking: null, default_cli: true, default_thinking: true,
   capabilities: ['network.read'], skills: ['old-skill'], bundles: [], wake_interval_s: 600, wake_prompt: 'look', wake_for_bridges: false, coordinator: false,
-  manager: false, rank: 'mid', spawns: ['worker'], order: 100, source: 'user', overrides_builtin: false,
+  manager: false, rank: 'mid', spawns: ['worker'], plan_mode: false, order: 100, source: 'user', overrides_builtin: false,
   logo: '/api/presets/linter/logo?v=1', role_capabilities: [], role_skills: [], files: [],
 };
 const BUILT_IN: Schemas['Preset'] = { ...SAVED, id: 'worker', name: 'Worker', source: 'builtin', logo: null };

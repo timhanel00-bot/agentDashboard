@@ -165,6 +165,11 @@ class AgentSession(abc.ABC):
         False when that is not possible live; the values then apply at the next start."""
         return False
 
+    async def set_plan(self, on: bool) -> bool:
+        """Enter (``on``) or leave the CLI's plan mode in the running session. False when the
+        session cannot; ``AgentOptions.plan_mode`` then applies at the next start."""
+        return False
+
     @abc.abstractmethod
     async def prompt(self, text: str) -> str: ...
 

@@ -128,7 +128,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
 - **Agents.** A fresh project has an orchestrator in the middle. Drag a preset (Worker,
   Reviewer, ...) from the left onto the canvas, or use "New agent..." for a blank one. Select a
   card to see its settings, skills, files and messages in the inspector on the right; Start
-  and Stop are there and on the card.
+  and Stop are there and on the card. "Start in plan mode" (in the inspector or a preset) makes
+  Claude Code, Codex or OpenCode plan first and change nothing until you approve the plan.
 - **Channels.** Drag from a card's handle to another card to draw a channel. Double-click its
   label to rename it; select it to rename or delete. Agents use the `anet` command inside
   their container to send on channels; a new message nudges an idle recipient.

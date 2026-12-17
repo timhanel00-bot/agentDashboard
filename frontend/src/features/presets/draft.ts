@@ -75,6 +75,7 @@ export function presetBody({ agent, ...draft }: PresetDraft, preset: PresetInfo 
     files: draft.files.map((f) => ({ ...f, destination: f.destination?.trim() || null, run: f.run?.trim() ?? '' })),
     coordinator: agent.options?.coordinator ?? false,
     manager: agent.options?.manager ?? false,
+    plan_mode: agent.options?.plan_mode ?? false,
     ...(ownModel && { agent_cli: agent.agent_cli, model: agent.model }),
     ...(ownThinking && { thinking: agent.thinking ?? null }),
     ...(draft.logo !== undefined && { logo: draft.logo && draft.logo.slice(draft.logo.indexOf(',') + 1) }),

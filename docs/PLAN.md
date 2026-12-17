@@ -1985,6 +1985,19 @@ found by category (`model`, `thought_level`), else by id (`model`; `effort`,
 `default` value, i.e. Claude). `applied: false` means "applies at the next start" (no live
 session, another vendor, or the adapter refused). A vendor change always waits for a restart.
 
+**Plan mode** (`AgentOptions.plan_mode`, `planmode/`): every start of the agent, new or
+resumed session, begins in its CLI's own plan mode. It is the agent's or its preset's
+(`plan_mode` in `preset.yml`); groups, project and dashboard have no default for it. The session
+selects the `select` option that offers `plan` (`model_config.plan_option`): Codex
+`collaboration_mode` (codex-acp 2.13 source read; not its approval `mode`), Claude and OpenCode
+`mode`; else a session mode `plan`. A CLI that offers none fails the start: an agent meant to
+plan never runs without it. An unrestricted Claude agent goes to `bypassPermissions` first, so
+leaving plan mode returns there. `POST /api/agents/{id}/plan/apply` enters or leaves it in the
+running session (the inspector calls it after a save). Claude API: each turn is its own
+`claude --print` process, so `--permission-mode plan` is passed until the user approves
+`ExitPlanMode`. Slash commands the CLI offers (`/plan` of Codex) work besides and change only
+the running session.
+
 **Catalogue** (`modelcatalog/`, `GET /api/models`): per vendor its models `{id, label, efforts,
 source}` and `default_efforts` (the stages while the model is the CLI default). Merged in order,
 later wins per model id: `modelcatalog/builtin.yml`, `<config>/models.yml` (same schema), and

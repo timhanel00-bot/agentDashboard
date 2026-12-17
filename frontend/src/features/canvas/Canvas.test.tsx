@@ -37,7 +37,7 @@ const base = {
     autocompact: { enabled: false, threshold: 0.8 },
     coordinator: false,
     manager: false,
-    cross_project: false, rank: null, spawns: null,
+    cross_project: false, rank: null, spawns: null, plan_mode: false,
   },
   capabilities: [],
   skills: [],

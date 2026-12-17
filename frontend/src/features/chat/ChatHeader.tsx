@@ -125,6 +125,7 @@ export function ChatHeader({
           <span className="ad-chat-faint">Switch to {agent.agent_cli} pending</span>
         )}
         {agent.unrestricted && <span className="ad-chat-faint">unrestricted</span>}
+        {agent.options.plan_mode && <span className="ad-chat-faint">plan mode</span>}
         <ContextMeter context={context} />
         <div className="ad-chat-header__actions">
           <div className="ad-chat-header__popover">

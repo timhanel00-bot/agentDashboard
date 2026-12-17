@@ -22,7 +22,7 @@ const node = {
   model_inherited: false,
   thinking_inherited: false,
   unrestricted: false,
-  options: { wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null },
+  options: { wake_interval_s: 0, wake_prompt: '', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 }, coordinator: false, manager: false, cross_project: false, rank: null, spawns: null, plan_mode: false },
   capabilities: ['skills.read', 'network.read'],
   skills: [],
   bridge_targets: [],
@@ -42,7 +42,7 @@ describe('agent settings', () => {
     expect(patchOf(node, d)).toEqual({
       name: 'coder',
       model: 'opus',
-      options: { wake_interval_s: 60, wake_prompt: 'check', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 }, coordinator: true, manager: false, cross_project: false, rank: null, spawns: null },
+      options: { wake_interval_s: 60, wake_prompt: 'check', wake_for_bridges: false, autocompact: { enabled: false, threshold: 0.8 }, coordinator: true, manager: false, cross_project: false, rank: null, spawns: null, plan_mode: false },
     });
   });
 
@@ -74,6 +74,12 @@ describe('agent settings', () => {
       skills: ['repo-control'],
       options: { ...node.options, rank: 'worker', spawns: ['worker'] },
     });
+  });
+
+  it('sends plan mode with the options and takes it from a preset', () => {
+    expect(patchOf(node, { ...draftOf(node), plan_mode: true })).toEqual({ options: { ...node.options, plan_mode: true } });
+    const planner = { id: 'planner', instructions: '', capabilities: [], skills: [], plan_mode: true } as unknown as Parameters<typeof fillFromPreset>[1];
+    expect(fillFromPreset(draftOf(node), planner).plan_mode).toBe(true);
   });
 
   it('validates', () => {

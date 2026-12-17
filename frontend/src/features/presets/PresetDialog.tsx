@@ -9,6 +9,7 @@ import { createAgentSections, useRegistry, type AgentDraft } from '../../app/reg
 import { Button, Checkbox, confirmAction, Dialog, ErrorText, Field, Row, Section, Select, Spacer, Stack, TextArea, TextInput } from '../../ui';
 import { COLOUR_NAMES, ICON_NAMES, presetColour, PresetIcon } from '../canvas/icons';
 import { BASE_SKILLS, RANKS, roleOf } from '../inspector/settings';
+import { PlanModeField } from '../inspector/planMode';
 import { usePresets } from '../palette/presets';
 import { useSkills, wireSkillEvents } from '../skills/api';
 import type { PresetInfo } from './api';
@@ -136,6 +137,10 @@ export function PresetDialog({
         </Field>
         <RoleField agent={agent} update={update} />
         <ModelFields draft={agent} update={update} inheritFrom="where the agent is created" />
+        <PlanModeField
+          checked={agent.options?.plan_mode ?? false}
+          onChange={(plan_mode) => update({ options: { ...agent.options, plan_mode } as AgentDraft['options'] })}
+        />
         <RuntimeFields draft={agent} update={update} />
       </Stack>
       {sections.map(({ id, title, component: SectionBody }) => (

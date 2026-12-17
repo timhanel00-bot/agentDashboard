@@ -107,6 +107,26 @@ def test_tool_permission_round_trip(client, fake_claude, api_key, terok, choice,
     assert client.get(f"{url}/status").json()["pending_permissions"] == []
 
 
+def test_plan_mode_lasts_until_the_plan_is_approved(client, fake_claude, api_key, terok):
+    """Each turn is a new ``claude`` process: plan mode is passed to every turn until the user
+    approves the plan (``ExitPlanMode``); then the agent's usual mode follows."""
+    agent = start(client, api_key, options={"plan_mode": True})
+    url = f"/api/agents/{agent['id']}"
+    assert agent_text(run_turn(client, agent["id"], "hello")) == "echo: hello"
+    result: dict = {}
+    thread = threading.Thread(
+        target=lambda: result.update(rows=run_turn(client, agent["id"], "plan", timeout=15))
+    )
+    thread.start()
+    wait_until(lambda: client.get(f"{url}/status").json()["state"] == "waiting", timeout=5)
+    client.post(f"{url}/permission", json={"request_id": "permission-1", "choice": "allow"})
+    thread.join(15)
+    run_turn(client, agent["id"], "go")
+
+    modes = [run["argv"][run["argv"].index("--permission-mode") + 1] for run in fake_claude.runs()]
+    assert modes == ["plan", "plan", "acceptEdits"]
+
+
 def test_crash_fails_the_turn_with_the_log(client, fake_claude, api_key, terok):
     agent = start(client, api_key)
     rows = run_turn(client, agent["id"], "crash")

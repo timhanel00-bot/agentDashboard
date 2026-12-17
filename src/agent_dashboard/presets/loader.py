@@ -105,6 +105,8 @@ class PresetFile(BaseModel):
     # Starting values of ``AgentOptions.rank`` and ``AgentOptions.spawns``.
     rank: RankName | None = None
     spawns: list[str] | None = None
+    # Starting value of ``AgentOptions.plan_mode``.
+    plan_mode: bool = False
     order: int = 100
 
     @model_validator(mode="before")
@@ -157,6 +159,7 @@ class Preset(DomainModel):
     manager: bool
     rank: RankName | None = None
     spawns: list[str] | None = None
+    plan_mode: bool = False
     order: int
     source: Literal["builtin", "user"]
     # True when a user preset replaces a built-in one with the same id.
