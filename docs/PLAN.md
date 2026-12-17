@@ -2209,8 +2209,8 @@ Agents with `repos.manage` and the matching option ask the host to write on the 
 
 ### 11.19 A node's setup: personal environments in nodes and presets (2026-12-17)
 
-Asked for by the user (for Rene): configure your personal setup once on a node, drag the node
-into the presets, and every task dropped in from that preset has the same environment. A
+An environment configured once on a node goes into a preset by dragging the node onto the
+presets, and every task dropped in from that preset has the same environment. A
 node is a template plus its running state; only the template travels.
 
 - **Setup files** are embeds of the Files tab (7.1) with more options (`files/models.py`):
