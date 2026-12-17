@@ -244,6 +244,18 @@ async def test_resume_unknown_session_starts_new(fake_terok):
         await session.close()
 
 
+async def test_announced_commands_keep_description_and_hint(fake_terok):
+    session = await open_session(fake_terok)
+    try:
+        await asyncio.sleep(0.1)  # available_commands_update arrives after session/new
+        assert [(c.name, c.description, c.hint) for c in session.slash_commands()] == [
+            ("compact", "Compact the conversation", None),
+            ("review", "Review changes", "branch or commit"),
+        ]
+    finally:
+        await session.close()
+
+
 async def test_native_compact(fake_terok):
     session = await open_session(fake_terok)
     try:

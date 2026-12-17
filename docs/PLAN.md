@@ -274,6 +274,14 @@ Every feature must work end to end against `FakeRuntime`; tests never need terok
 
 - a FIFO prompt queue per agent with a `source` on each entry (`user`, `message`, `wake`,
   `system`); user prompts go ahead of queued nudges
+- slash commands of the agent's CLI: what the session announced (ACP
+  `available_commands_update` with description and argument hint; Claude API: names from the
+  `init` line of a turn) at `GET /api/agents/{id}/commands`, suggested in the chat while the
+  prompt is `/` and a name. A `user` or `wake` prompt reaches the CLI unchanged, so the CLI runs
+  `/<name> [args]` itself (Codex `/plan`, `/review`, Claude skills, OpenCode commands); a
+  `message` or `system` prompt that starts with `/` gets `[<source>] ` in front
+  (`sessions.service.cli_text`) and never runs one. Commands that only the CLI's terminal UI has
+  (Claude Code `/model`, `/permissions`) are not announced over ACP and do not exist here
 - persistence of every event to the transcript table, and fan-out as WebSocket events
 - derived agent state (`idle`, `working`, `waiting`), combined with `anet status` reports
 - auto-compaction (WP-F): when reported context usage passes the agent's threshold, compact at

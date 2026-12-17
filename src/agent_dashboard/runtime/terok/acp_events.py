@@ -12,6 +12,7 @@ from typing import Any
 from acp import schema
 
 from agent_dashboard.domain.sessions import SessionEvent
+from agent_dashboard.runtime.base import SlashCommand
 
 
 def _event(event_kind: str, /, **data: Any) -> SessionEvent:
@@ -144,11 +145,16 @@ def translate_update(update: Any) -> list[SessionEvent]:
     return []
 
 
-def available_commands(update: Any) -> list[str] | None:
-    """Command names from an ``available_commands_update``, else None."""
-    if isinstance(update, schema.AvailableCommandsUpdate):
-        return [c.name for c in update.available_commands]
-    return None
+def available_commands(update: Any) -> list[SlashCommand] | None:
+    """The commands of an ``available_commands_update``, else None."""
+    if not isinstance(update, schema.AvailableCommandsUpdate):
+        return None
+    found = []
+    for command in update.available_commands:
+        given = getattr(command.input, "root", command.input)
+        hint = getattr(given, "hint", None) or None
+        found.append(SlashCommand(name=command.name, description=command.description, hint=hint))
+    return found
 
 
 def permission_event(request_id: str, tool_call: Any, options: list[Any]) -> SessionEvent:

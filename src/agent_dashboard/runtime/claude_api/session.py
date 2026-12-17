@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from agent_dashboard.domain.sessions import SessionEvent
-from agent_dashboard.runtime.base import AgentSession, RuntimeFailure
+from agent_dashboard.runtime.base import AgentSession, RuntimeFailure, SlashCommand
 from agent_dashboard.runtime.claude_api.stream import StreamMapper, tool_title
 
 # stream-json lines carry whole tool results; the asyncio default (64 KiB) is too small.
@@ -66,6 +66,8 @@ class ClaudeApiSession(AgentSession):
         self._cancelled = False
         self._closed = False
         self._permissions: dict[str, tuple[str, dict[str, Any]]] = {}
+        # The commands Claude names in the ``init`` line of a turn (names only).
+        self._slash: list[SlashCommand] = []
 
     async def set_model(self, model: str | None, effort: str | None) -> bool:
         # Every turn starts a new process, so a new model applies from the next turn on.
@@ -76,6 +78,9 @@ class ClaudeApiSession(AgentSession):
     async def set_plan(self, on: bool) -> bool:
         self.plan = on  # from the next turn on
         return True
+
+    def slash_commands(self) -> list[SlashCommand]:
+        return list(self._slash)
 
     async def prompt(self, text: str) -> str:
         if self._closed:
@@ -145,6 +150,9 @@ class ClaudeApiSession(AgentSession):
                         self.emit(event)
                 if line.get("type") == "system" and line.get("subtype") == "init":
                     self._resumable = True  # Claude has the session now
+                    names = line.get("slash_commands")
+                    if isinstance(names, list):
+                        self._slash = [SlashCommand(name=n) for n in names if isinstance(n, str)]
                 if line.get("type") == "result":
                     proc.stdin.close()
             code = await proc.wait()

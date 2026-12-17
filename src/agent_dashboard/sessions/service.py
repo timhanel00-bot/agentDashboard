@@ -68,6 +68,19 @@ DiedHook = Callable[[str, str], Awaitable[None]]
 PermissionHook = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
+# Prompts that may run a slash command of the agent's CLI: the user's own (chat, task briefs)
+# and the wake prompt the user wrote.
+COMMAND_SOURCES = {"user", "wake"}
+
+
+def cli_text(entry: QueueEntry) -> str:
+    """What the CLI is sent for ``entry``. A message or system note that starts with ``/``
+    gets its source in front, so it never runs a command of the CLI."""
+    if entry.source in COMMAND_SOURCES or not entry.text.lstrip().startswith("/"):
+        return entry.text
+    return f"[{entry.source}] {entry.text}"
+
+
 class Compaction(Protocol):
     """Compaction policy (WP-F, ``sessions/chat``)."""
 
@@ -745,7 +758,7 @@ class SessionService:
                 )
             )
             try:
-                stop_reason = await run.session.prompt(entry.text)
+                stop_reason = await run.session.prompt(cli_text(entry))
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

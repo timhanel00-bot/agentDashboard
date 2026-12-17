@@ -24,6 +24,9 @@ with a directive are executed instead of echoed, in order:
                            background agents in ACP subagent mode
 =========================  ==================================================================
 
+Slash commands: the session announces ``FAKE_COMMANDS``; a prompt ``/<one of them> [args]``
+answers ``ran /<name> [args]`` instead of an echo, as a CLI that ran it.
+
 Subagents: ``cancel_subagent`` stops one; there is no direct message (``message_subagent`` says
 False, as for Claude), so the host relays through the parent: ``steer`` during a turn, or a
 prompt starting with the subagent service's relay text, which the fake parent "forwards" by
@@ -58,6 +61,7 @@ from agent_dashboard.runtime.base import (
     RuntimeFailure,
     RuntimeInfo,
     RuntimeStatus,
+    SlashCommand,
 )
 from agent_dashboard.shared.folder import SharedFolder, SharedFolders, link_slot
 from agent_dashboard.store import new_id
@@ -123,6 +127,14 @@ class _FakeSub:
         self.task: asyncio.Task[None] | None = None
         self.inbox: list[str] = []
         self.done = False
+
+
+# What the fake CLI announces as its slash commands.
+FAKE_COMMANDS = [
+    SlashCommand(name="compact", description="Summarise the conversation to free context"),
+    SlashCommand(name="plan", description="Plan before making changes"),
+    SlashCommand(name="review", description="Review the current changes", hint="what to review"),
+]
 
 
 class FakeSession(AgentSession):
@@ -212,6 +224,9 @@ class FakeSession(AgentSession):
             if sub.task and not sub.task.done():
                 sub.task.cancel()
 
+    def slash_commands(self) -> list[SlashCommand]:
+        return list(FAKE_COMMANDS)
+
     async def prompt(self, text: str) -> str:
         if self._closed:
             raise RuntimeFailure("session closed")
@@ -221,6 +236,10 @@ class FakeSession(AgentSession):
         self.prompts.append(text)
         self._turn = True
         try:
+            name = text[1:].split(maxsplit=1)[0] if text.startswith("/") and len(text) > 1 else ""
+            if name in {c.name for c in FAKE_COMMANDS}:
+                self._emit("agent_text", text=f"ran {text.strip()}")
+                return "end_turn"
             if text.startswith(RELAY_MARK):
                 # Stands in for the parent passing the message on with SendMessage.
                 forwarded = self._relay(text)
