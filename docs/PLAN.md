@@ -2185,13 +2185,22 @@ Agents with `repos.manage` and the matching option ask the host to write on the 
   that may not read its own user (GitLab answers 403, as for a fine-grained token without
   User: Read) acts as `forge_account`, else as the owner of the repo's own project; the forge
   still refuses what the token may not write.
-- **Tokens**: entered per forge host in Dashboard settings → Forge tokens
-  (`GET /api/forges`, `PUT /api/forges/{host}/token`; `repos/forges/tokens.py`). They are kept
-  in `<state>/forge-tokens.json` (600), never in the database, a backup or an agent's folder,
-  and never sent back: the API says whether one is set, where the token in use comes from and
-  which login it has. A token entered there comes first, then the dashboard's environment
-  (`AGENT_DASHBOARD_GITLAB_TOKEN`, `GITLAB_TOKEN`, `GITLAB_PRIVATE_TOKEN`; GitHub: the account's
-  CLI token, `GH_TOKEN`..., the CLI). No file outside the dashboard's state is read.
+- **Tokens** (`repos/forges/tokens.py`): named, any number per forge host, entered in the
+  project's Repos view → Forge tokens (its repos' hosts only) or in Dashboard settings (every
+  host). One token per host may be its default; a repo may be given its own
+  (`Repo.forge_token`, a token of its host). What a repo uses, for CI, pull and merge requests
+  and forge repo requests: its own token, else the host's default, else the dashboard's
+  environment (`AGENT_DASHBOARD_GITLAB_TOKEN`, `GITLAB_TOKEN`, `GITLAB_PRIVATE_TOKEN`; GitHub:
+  the account's CLI token, `GH_TOKEN`..., the CLI). A repo's own token also serves git over
+  https (fetch and push): a credential helper reads it from the git command's environment, the
+  user's helpers are left out for that command; without one git uses the machine's credentials.
+  Tokens are kept in `<state>/forge-tokens.json` (600; an older `{host: token}` file reads as
+  host defaults), never in the database, a backup or an agent's folder, and never sent back.
+  `GET /api/forges?project=` lists per host the tokens with their logins, what each repo uses
+  and as whom, and what is used without a dashboard token; `POST /api/forges/{host}/tokens`
+  (`label`, `token`, `default`, `repos`), `PATCH|DELETE /api/forge-tokens/{id}` (a removed
+  token's repos take the default again), `PATCH /api/repos/{id}` `forge_token`;
+  `PUT /api/forges/{host}/token` still sets the host default. Agents cannot choose a token.
 - Tokens need write access to pull requests (GitHub) or `api` (GitLab; fine-grained: Merge
   request write on the project changes are opened in). Agents hold none.
 - API: `GET /api/repos/changes?project=`, `POST /api/repos/changes/{id}/approve|reject`.

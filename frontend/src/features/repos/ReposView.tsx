@@ -1,6 +1,6 @@
 /**
  * Repos view (PLAN.md 11.10): the repos of the project by level and the form to add one by URL
- * on top, then publish requests and the pull and merge requests. A line on top names waiting
+ * on top, then publish requests, the pull and merge requests and the forge tokens the repos use. A line on top names waiting
  * publish requests and jumps to them.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -9,6 +9,7 @@ import { useDashboard } from '../../app/store';
 import { Badge, Button, ErrorText, Field, Row, Section, Select, Spinner, Stack, TextInput } from '../../ui';
 import { andReload, reposApi, useRepos, wireReposEvents } from './api';
 import { ChangesSection } from './Changes';
+import { ForgeAccess } from './ForgeTokens';
 import { RepoList, useGroups } from './RepoList';
 import { RequestsSection } from './Requests';
 import type { RepoCreate } from './types';
@@ -79,6 +80,7 @@ export function ReposView(_props: { params: ViewParams; close: () => void }) {
   const error = useRepos((s) => s.error);
   const waiting = useRepos((s) => s.requests.filter((r) => r.status === 'pending').length);
   const [adding, setAdding] = useState(false);
+  const projectId = useDashboard((s) => s.projectId);
   const requestsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -122,6 +124,9 @@ export function ReposView(_props: { params: ViewParams; close: () => void }) {
         </div>
         <Section title="Pull and merge requests">
           <ChangesSection />
+        </Section>
+        <Section title="Forge tokens">
+          <ForgeAccess project={projectId ?? undefined} />
         </Section>
       </Stack>
     </div>

@@ -1804,6 +1804,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forge-tokens/{token_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Forge Token
+         * @description Forget a token; the repos that used it take the host's default again.
+         */
+        delete: operations["delete_forge_token_api_forge_tokens__token_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Forge Token */
+        patch: operations["patch_forge_token_api_forge_tokens__token_id__patch"];
+        trace?: never;
+    };
     "/api/forges": {
         parameters: {
             query?: never;
@@ -1811,7 +1832,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Forges */
+        /**
+         * List Forges
+         * @description The forge hosts of one project's repos (all repos when unset), their tokens and which
+         *     token each repo uses.
+         */
         get: operations["list_forges_api_forges_get"];
         put?: never;
         post?: never;
@@ -1829,9 +1854,33 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Put Forge Token */
+        /**
+         * Put Forge Token
+         * @description The host's default token (the older one-token-per-host form).
+         */
         put: operations["put_forge_token_api_forges__host__token_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forges/{host}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Forge Token
+         * @description A new named token for ``host``, for the repos listed (and the host's other repos when
+         *     it becomes the default).
+         */
+        post: operations["add_forge_token_api_forges__host__tokens_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5430,9 +5479,15 @@ export interface components {
         };
         /**
          * ForgeStatus
-         * @description A forge host the repos are on, and the token the dashboard would use there.
+         * @description A forge host the repos are on, its tokens and what each repo uses there.
          */
         ForgeStatus: {
+            /** Access */
+            access: components["schemas"]["RepoAccess"][];
+            /** Fallback Login */
+            fallback_login: string | null;
+            /** Fallback Source */
+            fallback_source: string | null;
             /** Host */
             host: string;
             /**
@@ -5453,11 +5508,54 @@ export interface components {
              * @default false
              */
             token_set: boolean;
+            /** Tokens */
+            tokens: components["schemas"]["ForgeTokenInfo"][];
         };
         /** ForgeToken */
         ForgeToken: {
             /** Token */
             token: string;
+        };
+        /** ForgeTokenCreate */
+        ForgeTokenCreate: {
+            /** Default */
+            default?: boolean | null;
+            /** Label */
+            label: string;
+            /** Repos */
+            repos?: string[];
+            /** Token */
+            token: string;
+        };
+        /**
+         * ForgeTokenInfo
+         * @description A token entered in the dashboard, without the token itself.
+         */
+        ForgeTokenInfo: {
+            /**
+             * Default
+             * @default false
+             */
+            default: boolean;
+            /** Host */
+            host: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Login */
+            login: string | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /** ForgeTokenPatch */
+        ForgeTokenPatch: {
+            /** Default */
+            default?: boolean | null;
+            /** Label */
+            label?: string | null;
+            /** Token */
+            token?: string | null;
         };
         /** FsEntry */
         FsEntry: {
@@ -6690,6 +6788,8 @@ export interface components {
             error: string | null;
             /** Forge Account */
             forge_account: string | null;
+            /** Forge Token */
+            forge_token: string | null;
             /** Id */
             id: string;
             /** Last Fetch At */
@@ -6714,6 +6814,24 @@ export interface components {
             status: "cloning" | "ready" | "error";
             /** Url */
             url: string;
+        };
+        /**
+         * RepoAccess
+         * @description Which token one repo uses on its forge, and as whom.
+         */
+        RepoAccess: {
+            /** Login */
+            login: string | null;
+            /** Name */
+            name: string;
+            /** Project Id */
+            project_id: string;
+            /** Repo Id */
+            repo_id: string;
+            /** Source */
+            source: string | null;
+            /** Token */
+            token: string | null;
         };
         /** RepoCreate */
         RepoCreate: {
@@ -6740,6 +6858,8 @@ export interface components {
             default_branch?: string | null;
             /** Forge Account */
             forge_account?: string | null;
+            /** Forge Token */
+            forge_token?: string | null;
             /** Level */
             level?: string | null;
             /** Local Path */
@@ -11663,9 +11783,77 @@ export interface operations {
             };
         };
     };
-    list_forges_api_forges_get: {
+    delete_forge_token_api_forge_tokens__token_id__delete: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_forge_token_api_forge_tokens__token_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgeTokenPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_forges_api_forges_get: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11679,6 +11867,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForgeStatus"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -11700,6 +11897,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_forge_token_api_forges__host__tokens_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgeTokenCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

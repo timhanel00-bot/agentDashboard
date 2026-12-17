@@ -30,9 +30,26 @@ FIXED_CONFIG = (
     "core.askPass=",
     "credential.interactive=false",
 )
+# Answers git's credential question with the token of the command's environment.
+TOKEN_HELPER = (
+    '!f() { test "$1" = get || exit 0; echo "username=$AGENTDASH_GIT_USER"; '
+    'echo "password=$AGENTDASH_GIT_TOKEN"; }; f'
+)
 LOCAL_TIMEOUT_S = 60.0
 NETWORK_TIMEOUT_S = 600.0
 MAX_OUTPUT = 4 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class HttpsToken:
+    """A token for git over https: GitHub takes it as the password of ``x-access-token``,
+    GitLab of ``oauth2``."""
+
+    user: str
+    token: str
+
+    def __repr__(self) -> str:  # never in a log
+        return f"HttpsToken(user={self.user!r}, token=<hidden>)"
 
 
 class GitError(Exception):
@@ -69,11 +86,20 @@ async def run(
     stdin: bytes | None = None,
     check: bool = True,
     stdout_file: Path | None = None,
+    auth: HttpsToken | None = None,
 ) -> GitResult:
-    """Run ``git <fixed config> [--git-dir D] <args>``. Raises ``GitError`` when ``check``."""
+    """Run ``git <fixed config> [--git-dir D] <args>``. Raises ``GitError`` when ``check``.
+
+    ``auth``: a dashboard token for https remotes. Git asks a credential helper that reads it
+    from this command's environment (never from the command line); the user's own helpers are
+    left out for that command."""
     cmd = ["git"]
     for item in FIXED_CONFIG:
         cmd += ["-c", item]
+    env = git_env()
+    if auth is not None:
+        cmd += ["-c", "credential.helper=", "-c", f"credential.helper={TOKEN_HELPER}"]
+        env |= {"AGENTDASH_GIT_USER": auth.user, "AGENTDASH_GIT_TOKEN": auth.token}
     if git_dir is not None:
         cmd.append(f"--git-dir={git_dir}")
     cmd += args
@@ -84,7 +110,7 @@ async def run(
             stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
             stdout=sink if sink is not None else asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-            env=git_env(),
+            env=env,
             cwd=str(git_dir) if git_dir is not None and git_dir.is_dir() else "/",
         )
         try:
