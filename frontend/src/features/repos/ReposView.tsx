@@ -12,6 +12,8 @@ import { ChangesSection } from './Changes';
 import { ForgeAccess } from './ForgeTokens';
 import { RepoList, useGroups } from './RepoList';
 import { RequestsSection } from './Requests';
+import { isSshUrl, SSH_HELP, SshKeyPicker } from './SshKeyPicker';
+import { chooseToken, forgeHost, TokenPicker, tokenHelp, useHostTokens } from './TokenPicker';
 import type { RepoCreate } from './types';
 
 function AddRepo({ onDone }: { onDone: () => void }) {
@@ -21,6 +23,12 @@ function AddRepo({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('');
   const [level, setLevel] = useState('');
+  const [token, setToken] = useState({ name: '', secret: '' });
+  const [sshKey, setSshKey] = useState<string | null>(null);
+  const ssh = isSshUrl(url);
+  const host = forgeHost(url);
+  const tokens = useHostTokens(host);
+  const choice = chooseToken(tokens, token);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -29,6 +37,8 @@ function AddRepo({ onDone }: { onDone: () => void }) {
     const body: RepoCreate = { project_id: projectId, url: url.trim(), level: level || null };
     if (name.trim()) body.name = name.trim();
     if (branch.trim()) body.default_branch = branch.trim();
+    if (host) Object.assign(body, choice.body);
+    if (ssh && sshKey) body.ssh_key = sshKey;
     setBusy(true);
     setError(null);
     try {
@@ -43,7 +53,7 @@ function AddRepo({ onDone }: { onDone: () => void }) {
 
   return (
     <Stack gap={2}>
-      <Field label="URL" hint="https://, ssh://, git@host:path, file:// or an absolute path. git on this machine does the fetching and pushing.">
+      <Field label="URL" hint="https://, ssh://, git@host:path, file:// or an absolute path. git on this machine does the fetching and pushing: an ssh:// or git@ URL logs in with an SSH key of this machine, an https:// URL with the repo's token.">
         {(id) => <TextInput id={id} placeholder="git@github.com:you/project.git" value={url} onChange={(e) => setUrl(e.target.value)} />}
       </Field>
       <Field label="Name (optional)" hint="Taken from the URL when empty.">
@@ -52,6 +62,16 @@ function AddRepo({ onDone }: { onDone: () => void }) {
       <Field label="Default branch (optional)" hint="Taken from the remote when empty.">
         {(id) => <TextInput id={id} value={branch} onChange={(e) => setBranch(e.target.value)} />}
       </Field>
+      {ssh && (
+        <Field label="SSH key (optional)" hint={SSH_HELP}>
+          {() => <SshKeyPicker url={url} value={sshKey} onChange={setSshKey} label="SSH key" />}
+        </Field>
+      )}
+      {host && (
+        <Field label="Token (optional)" hint={tokenHelp(host, ssh, choice, token.name)}>
+          {() => <TokenPicker host={host} tokens={tokens} draft={token} onChange={setToken} label="Token" />}
+        </Field>
+      )}
       <Field label="Level" hint="Agents at this level and below see the repository.">
         {(id) => (
           <Select
@@ -64,7 +84,7 @@ function AddRepo({ onDone }: { onDone: () => void }) {
       </Field>
       <ErrorText error={error} />
       <Row>
-        <Button variant="primary" disabled={busy || !url.trim() || !projectId} onClick={() => void add()}>
+        <Button variant="primary" disabled={busy || !url.trim() || !projectId || (!!host && choice.incomplete)} onClick={() => void add()}>
           Add repository
         </Button>
         <Button variant="ghost" onClick={onDone}>

@@ -83,9 +83,23 @@ class Repo(DomainModel):
     forge_account: str | None = None
     # The dashboard token this repo uses (``forges.tokens``), for the forge's API and for git
     # over https; null: the host's default token for the API, the host's git credentials.
+    # Never for git over SSH.
     forge_token: str | None = None
+    # Over SSH: the public half of the one key of the user's SSH agent git logs in with
+    # (``sshkeys``); null: what plain ssh offers, the agent's keys in order.
+    ssh_key: str | None = None
     # Where else it is shared (PLAN.md 11.10).
     shares: list[RepoShare] = Field(default_factory=list)
+
+
+class RepoNewToken(BaseModel):
+    """A token entered with a repo: stored under the forge tokens of the URL's host (not as its
+    default) and used by that repo."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str = Field(min_length=1, max_length=80)
+    token: str = Field(max_length=400)
 
 
 class RepoCreate(BaseModel):
@@ -100,10 +114,20 @@ class RepoCreate(BaseModel):
     level: str | None = None
     # Default: the default branch.
     protected: list[str] | None = None
+    # A stored forge token of the URL's host for this repo; null: the host's default.
+    forge_token: str | None = None
+    # Or a new one, stored with the forge tokens; not with ``forge_token``.
+    new_token: RepoNewToken | None = None
+    # For an SSH URL: the public half of the key to log in with; null: the agent's keys in order.
+    ssh_key: str | None = Field(default=None, max_length=2000)
 
 
 class RepoPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    # Another URL for the same repo (e.g. ssh instead of https). A token of another host and an
+    # SSH key for a URL that is no longer SSH are dropped.
+    url: str | None = Field(default=None, max_length=2000)
 
     default_branch: str | None = None
     # Absent: unchanged; null: the top level.
@@ -119,6 +143,10 @@ class RepoPatch(BaseModel):
     forge_account: str | None = None
     # Absent: unchanged; null or "": the host's default token.
     forge_token: str | None = None
+    # A new token for this repo, stored with the forge tokens; not with ``forge_token``.
+    new_token: RepoNewToken | None = None
+    # Absent: unchanged; null or "": the agent's keys in order. Only for an SSH URL.
+    ssh_key: str | None = Field(default=None, max_length=2000)
 
 
 ChangeAction = Literal["open", "edit", "close", "comment", "approve", "automerge", "merge"]
@@ -322,6 +350,29 @@ class ForgeStatus(DomainModel):
     login: str | None = None
     # What does not work, in one line; null: nothing found.
     problem: str | None = None
+
+
+class SshKeyInfo(DomainModel):
+    """A key of the user's SSH agent and the account a forge logs it in as."""
+
+    public_key: str
+    fingerprint: str
+    comment: str = ""
+    # Login on the URL's host; null when the host knows no account with it (see ``problem``).
+    login: str | None = None
+    problem: str | None = None
+
+
+class SshKeys(DomainModel):
+    """What an SSH URL can log in with on this machine."""
+
+    host: str
+    keys: list[SshKeyInfo] = Field(default_factory=list)
+    # Without a chosen key: the account plain ssh ends up as (the agent's keys in order).
+    default_login: str | None = None
+    default_problem: str | None = None
+    # No agent, an empty one, or one that cannot be asked.
+    agent_problem: str | None = None
 
 
 class ForgeToken(BaseModel):

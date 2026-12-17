@@ -1825,6 +1825,27 @@ export interface paths {
         patch: operations["patch_embed_api_embeds__embed_id__patch"];
         trace?: never;
     };
+    "/api/forge-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Forge Tokens
+         * @description The stored tokens (of ``host`` when given), without their logins: what a repo can be
+         *     given. ``/api/forges`` tells as whom each acts.
+         */
+        get: operations["list_forge_tokens_api_forge_tokens_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/forge-tokens/{token_id}": {
         parameters: {
             query?: never;
@@ -3284,6 +3305,27 @@ export interface paths {
         };
         /** Skill Usage */
         get: operations["skill_usage_api_skills__name__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ssh-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ssh Keys
+         * @description The keys of the user's SSH agent and as whom the host of the SSH ``url`` logs each in,
+         *     plus the account plain ssh ends up as (no key chosen). Asks the host once per key.
+         */
+        get: operations["list_ssh_keys_api_ssh_keys_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6934,6 +6976,8 @@ export interface components {
             protected: string[];
             /** Shares */
             shares: components["schemas"]["RepoShare"][];
+            /** Ssh Key */
+            ssh_key: string | null;
             /**
              * Status
              * @default cloning
@@ -6965,16 +7009,32 @@ export interface components {
         RepoCreate: {
             /** Default Branch */
             default_branch?: string | null;
+            /** Forge Token */
+            forge_token?: string | null;
             /** Level */
             level?: string | null;
             /** Name */
             name?: string | null;
+            new_token?: components["schemas"]["RepoNewToken"] | null;
             /** Project Id */
             project_id: string;
             /** Protected */
             protected?: string[] | null;
+            /** Ssh Key */
+            ssh_key?: string | null;
             /** Url */
             url: string;
+        };
+        /**
+         * RepoNewToken
+         * @description A token entered with a repo: stored under the forge tokens of the URL's host (not as its
+         *     default) and used by that repo.
+         */
+        RepoNewToken: {
+            /** Label */
+            label: string;
+            /** Token */
+            token: string;
         };
         /** RepoPatch */
         RepoPatch: {
@@ -6992,8 +7052,13 @@ export interface components {
             level?: string | null;
             /** Local Path */
             local_path?: string | null;
+            new_token?: components["schemas"]["RepoNewToken"] | null;
             /** Protected */
             protected?: string[] | null;
+            /** Ssh Key */
+            ssh_key?: string | null;
+            /** Url */
+            url?: string | null;
         };
         /**
          * RepoShare
@@ -8129,6 +8194,41 @@ export interface components {
             hosts: string[];
             /** Path */
             path: string;
+        };
+        /**
+         * SshKeyInfo
+         * @description A key of the user's SSH agent and the account a forge logs it in as.
+         */
+        SshKeyInfo: {
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Fingerprint */
+            fingerprint: string;
+            /** Login */
+            login: string | null;
+            /** Problem */
+            problem: string | null;
+            /** Public Key */
+            public_key: string;
+        };
+        /**
+         * SshKeys
+         * @description What an SSH URL can log in with on this machine.
+         */
+        SshKeys: {
+            /** Agent Problem */
+            agent_problem: string | null;
+            /** Default Login */
+            default_login: string | null;
+            /** Default Problem */
+            default_problem: string | null;
+            /** Host */
+            host: string;
+            /** Keys */
+            keys: components["schemas"]["SshKeyInfo"][];
         };
         /** StackRequest */
         StackRequest: {
@@ -11946,6 +12046,37 @@ export interface operations {
             };
         };
     };
+    list_forge_tokens_api_forge_tokens_get: {
+        parameters: {
+            query?: {
+                host?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeTokenInfo"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_forge_token_api_forge_tokens__token_id__delete: {
         parameters: {
             query?: never;
@@ -15096,6 +15227,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkillUser"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ssh_keys_api_ssh_keys_get: {
+        parameters: {
+            query: {
+                url: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SshKeys"];
                 };
             };
             /** @description Validation Error */

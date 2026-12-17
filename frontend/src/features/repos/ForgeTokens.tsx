@@ -96,21 +96,19 @@ function AddToken({ status, onChange, refresh }: { status: Status; onChange: (s:
   const [label, setLabel] = useState('');
   const [secret, setSecret] = useState('');
   const [isDefault, setDefault] = useState(status.tokens.length === 0);
-  const [repos, setRepos] = useState<string[]>([]);
   return (
     <form className="ad-settings" aria-label={`New token for ${status.host}`} onSubmit={(event) => {
       event.preventDefault();
       if (busy || !label.trim() || !secret.trim()) return;
       void run(() => unwrap(api.POST('/api/forges/{host}/tokens', {
         params: { path: { host: status.host } },
-        body: { label: label.trim(), token: secret.trim(), default: isDefault, repos },
+        body: { label: label.trim(), token: secret.trim(), default: isDefault },
       }))).then((ok) => {
         if (!ok) return;
         setLabel('');
         setSecret('');
-        setRepos([]);
         setDefault(false);
-        if (repos.length) refresh();
+        refresh();
       });
     }}>
       <Field label="Name">
@@ -123,15 +121,7 @@ function AddToken({ status, onChange, refresh }: { status: Status; onChange: (s:
         )}
       </Field>
       <Checkbox label="Default for this host (repos without a token of their own)" checked={isDefault} onChange={setDefault} />
-      {status.access.length > 0 && (
-        <div role="group" aria-label="Use it for">
-          <span className="ad-muted">Use it for these repos:</span>
-          {status.access.map((a) => (
-            <Checkbox key={a.repo_id} label={a.name} checked={repos.includes(a.repo_id)}
-              onChange={(on) => setRepos((all) => (on ? [...all, a.repo_id] : all.filter((r) => r !== a.repo_id)))} />
-          ))}
-        </div>
-      )}
+      <span className="ad-muted">A repo is given its token in its own settings (Repos view), or in the list above.</span>
       <Row>
         <Button type="submit" variant="primary" disabled={busy || !label.trim() || !secret.trim()}>Add token</Button>
       </Row>
@@ -225,8 +215,10 @@ export function ForgeAccess({ project }: { project?: string }) {
   return (
     <Stack gap={2}>
       <span className="ad-muted">
-        The host reads CI, opens merge or pull requests and pushes with these tokens. A repo uses its own token, else
-        its host&apos;s default, else what this machine has. Tokens stay in the dashboard&apos;s own state, never in a
+        The host reads CI and opens merge or pull requests with these tokens, and fetches and pushes with them for
+        repos with an https URL. A repo with an ssh:// or git@ URL fetches and pushes with an SSH key of this machine,
+        never with a token (choose the key in the repo&apos;s settings). A repo uses its own token, else its
+        host&apos;s default, else what this machine has; give a repo its token in its settings or in the list below. Tokens stay in the dashboard&apos;s own state, never in a
         backup or an agent&apos;s folder, and are never shown again. GitLab merge requests need Merge request write on
         the project they are opened in.
       </span>

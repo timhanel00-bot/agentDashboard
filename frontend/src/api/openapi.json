@@ -8936,6 +8936,17 @@
             "title": "Shares",
             "type": "array"
           },
+          "ssh_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Key"
+          },
           "status": {
             "default": "cloning",
             "enum": [
@@ -8967,6 +8978,7 @@
           "change_project",
           "forge_account",
           "forge_token",
+          "ssh_key",
           "shares"
         ],
         "title": "Repo",
@@ -9046,6 +9058,17 @@
             ],
             "title": "Default Branch"
           },
+          "forge_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Token"
+          },
           "level": {
             "anyOf": [
               {
@@ -9068,6 +9091,16 @@
             ],
             "title": "Name"
           },
+          "new_token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoNewToken"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "project_id": {
             "title": "Project Id",
             "type": "string"
@@ -9086,6 +9119,18 @@
             ],
             "title": "Protected"
           },
+          "ssh_key": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Key"
+          },
           "url": {
             "title": "Url",
             "type": "string"
@@ -9096,6 +9141,29 @@
           "url"
         ],
         "title": "RepoCreate",
+        "type": "object"
+      },
+      "RepoNewToken": {
+        "additionalProperties": false,
+        "description": "A token entered with a repo: stored under the forge tokens of the URL's host (not as its\ndefault) and used by that repo.",
+        "properties": {
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 400,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "token"
+        ],
+        "title": "RepoNewToken",
         "type": "object"
       },
       "RepoPatch": {
@@ -9178,6 +9246,16 @@
             ],
             "title": "Local Path"
           },
+          "new_token": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RepoNewToken"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "protected": {
             "anyOf": [
               {
@@ -9191,6 +9269,30 @@
               }
             ],
             "title": "Protected"
+          },
+          "ssh_key": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ssh Key"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
           }
         },
         "title": "RepoPatch",
@@ -11882,6 +11984,113 @@
           "hosts"
         ],
         "title": "SshHosts",
+        "type": "object"
+      },
+      "SshKeyInfo": {
+        "description": "A key of the user's SSH agent and the account a forge logs it in as.",
+        "properties": {
+          "comment": {
+            "default": "",
+            "title": "Comment",
+            "type": "string"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "public_key": {
+            "title": "Public Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_key",
+          "fingerprint",
+          "comment",
+          "login",
+          "problem"
+        ],
+        "title": "SshKeyInfo",
+        "type": "object"
+      },
+      "SshKeys": {
+        "description": "What an SSH URL can log in with on this machine.",
+        "properties": {
+          "agent_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Problem"
+          },
+          "default_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Login"
+          },
+          "default_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Problem"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/SshKeyInfo"
+            },
+            "title": "Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "keys",
+          "default_login",
+          "default_problem",
+          "agent_problem"
+        ],
+        "title": "SshKeys",
         "type": "object"
       },
       "StackRequest": {
@@ -18078,6 +18287,60 @@
         ]
       }
     },
+    "/api/forge-tokens": {
+      "get": {
+        "description": "The stored tokens (of ``host`` when given), without their logins: what a repo can be\ngiven. ``/api/forges`` tells as whom each acts.",
+        "operationId": "list_forge_tokens_api_forge_tokens_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "host",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ForgeTokenInfo"
+                  },
+                  "title": "Response List Forge Tokens Api Forge Tokens Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Forge Tokens",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
     "/api/forge-tokens/{token_id}": {
       "delete": {
         "description": "Forget a token; the repos that used it take the host's default again.",
@@ -22646,6 +22909,49 @@
         "summary": "Skill Usage",
         "tags": [
           "skills"
+        ]
+      }
+    },
+    "/api/ssh-keys": {
+      "get": {
+        "description": "The keys of the user's SSH agent and as whom the host of the SSH ``url`` logs each in,\nplus the account plain ssh ends up as (no key chosen). Asks the host once per key.",
+        "operationId": "list_ssh_keys_api_ssh_keys_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "url",
+            "required": true,
+            "schema": {
+              "title": "Url",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SshKeys"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Ssh Keys",
+        "tags": [
+          "repos"
         ]
       }
     },

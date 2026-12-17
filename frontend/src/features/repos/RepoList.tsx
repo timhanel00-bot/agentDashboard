@@ -7,6 +7,9 @@ import { andReload, defaultTarget, reposApi, useRepos } from './api';
 import { localApi } from '../localdev/api';
 import { LinkedText } from './Requests';
 import { RepoShares } from './Shares';
+import { isSshUrl, SSH_HELP, SshKeyPicker } from './SshKeyPicker';
+import { chooseToken, forgeHost, TokenPicker, useHostTokens } from './TokenPicker';
+import type { TokenBody } from './TokenPicker';
 import type { Branch, Branches, PublishRequest, Repo } from './types';
 
 function when(iso: string | null): string {
@@ -264,6 +267,81 @@ function AccountEditor({ repo, save, busy }: { repo: Repo; save: (account: strin
   );
 }
 
+function TokenEditor({ repo, save, busy }: { repo: Repo; save: (body: TokenBody) => Promise<boolean>; busy: boolean }) {
+  const host = forgeHost(repo.url);
+  const tokens = useHostTokens(host, repo.forge_token);
+  const current = tokens.find((t) => t.id === repo.forge_token)?.label ?? '';
+  const [draft, setDraft] = useState({ name: current, secret: '' });
+  useEffect(() => setDraft({ name: current, secret: '' }), [current]);
+  if (!host) return null;
+  const choice = chooseToken(tokens, draft);
+  const same = (choice.body.forge_token ?? null) === (repo.forge_token ?? null) && !choice.body.new_token;
+  const submit = () => {
+    if (busy || same || choice.incomplete) return;
+    void save(choice.body);
+  };
+  return (
+    <Stack gap={1}>
+      <Row>
+        <span className="sh-muted">Token:</span>
+        <form className="rp-token" onSubmit={(e) => (e.preventDefault(), submit())}>
+          <TokenPicker host={host} tokens={tokens} draft={draft} onChange={setDraft} label={`Token of ${repo.name}`} />
+          <Button size="sm" variant="ghost" type="submit" disabled={busy || same || choice.incomplete}>
+            Save
+          </Button>
+        </form>
+        {repo.forge_token && !current && tokens.length > 0 && <span className="sh-muted">its token was removed</span>}
+      </Row>
+      <span className="sh-muted">
+        {isSshUrl(repo.url)
+          ? 'For CI and pull requests. This URL is SSH: git fetches and pushes with an SSH key (below), NOT with this token.'
+          : 'For git over https, CI and pull requests. Empty: the host’s default token for CI and pull requests, this machine’s credentials for git.'}{' '}
+        Stored tokens are offered as you type; a new name asks for its secret and lands under Forge tokens.
+      </span>
+    </Stack>
+  );
+}
+
+function UrlEditor({ repo, save, busy }: { repo: Repo; save: (url: string) => Promise<boolean>; busy: boolean }) {
+  const [draft, setDraft] = useState(repo.url);
+  useEffect(() => setDraft(repo.url), [repo.url]);
+  const changed = draft.trim() !== repo.url && draft.trim() !== '';
+  return (
+    <Row>
+      <span className="sh-muted">URL:</span>
+      <TextInput
+        aria-label={`URL of ${repo.name}`}
+        className="sh-path"
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && changed && void save(draft.trim())}
+        title="The same repo by another URL, e.g. https:// instead of ssh://. A token of another host and an SSH key for a URL that is no longer SSH are dropped."
+      />
+      <Button size="sm" variant="ghost" disabled={busy || !changed} onClick={() => void save(draft.trim())}>
+        Save
+      </Button>
+    </Row>
+  );
+}
+
+function SshKeyEditor({ repo, save, busy }: { repo: Repo; save: (key: string | null) => Promise<boolean>; busy: boolean }) {
+  if (!isSshUrl(repo.url)) return null;
+  return (
+    <Stack gap={1}>
+      <Row>
+        <span className="sh-muted">SSH key:</span>
+        {busy ? (
+          <span className="sh-muted">saving…</span>
+        ) : (
+          <SshKeyPicker url={repo.url} value={repo.ssh_key ?? null} label={`SSH key of ${repo.name}`}
+            onChange={(key) => void save(key)} />
+        )}
+      </Row>
+      <span className="sh-muted">{SSH_HELP}</span>
+    </Stack>
+  );
+}
+
 function LocalPathEditor({ repo, save, busy }: { repo: Repo; save: (path: string | null) => void; busy: boolean }) {
   const [draft, setDraft] = useState(repo.local_path ?? '');
   const [found, setFound] = useState<string[] | null>(null);
@@ -338,8 +416,10 @@ function RepoRow({ repo }: { repo: Repo }) {
     setError(null);
     try {
       await andReload(fn);
+      return true;
     } catch (e) {
       setError(e);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -385,13 +465,14 @@ function RepoRow({ repo }: { repo: Repo }) {
           Remove
         </Button>
       </Row>
-      <div className="sh-muted sh-path">{repo.url}</div>
       {repo.error && (
         <div className="ad-error">
-          {repo.status === 'error' ? 'Clone failed' : 'Last fetch failed'}: {repo.error}
+          {repo.status === 'error' ? 'Clone failed' : 'Last fetch failed'}: {repo.error.replace(/^(clone|fetch) failed: /, '')}
         </div>
       )}
       <div className="sh-muted">Last fetch: {when(repo.last_fetch_at)}</div>
+      <UrlEditor repo={repo} busy={busy} save={(url) => run(() => reposApi.update(repo.id, { url }))} />
+      <SshKeyEditor repo={repo} busy={busy} save={(key) => run(() => reposApi.update(repo.id, { ssh_key: key }))} />
       <ProtectedEditor repo={repo} save={(p) => void run(() => reposApi.update(repo.id, { protected: p }))} />
       <LocalPathEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { local_path: p }))} />
       <ProjectEditor repo={repo} busy={busy} field="ci_project" label="CI project"
@@ -400,6 +481,7 @@ function RepoRow({ repo }: { repo: Repo }) {
       <ProjectEditor repo={repo} busy={busy} field="change_project" label="Merge requests in"
         placeholder="owner/name where merge or pull requests are opened (empty: the CI project)"
         save={(p) => void run(() => reposApi.update(repo.id, { change_project: p }))} />
+      <TokenEditor repo={repo} busy={busy} save={(body) => run(() => reposApi.update(repo.id, body))} />
       <AccountEditor repo={repo} busy={busy} save={(a) => void run(() => reposApi.update(repo.id, { forge_account: a }))} />
       <RepoShares repo={repo} />
       <ErrorText error={error} />
