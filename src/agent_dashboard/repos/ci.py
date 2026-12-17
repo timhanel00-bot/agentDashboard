@@ -93,6 +93,7 @@ def failed_jobs(
     project: str | None = None,
     default_branch: str = "main",
     change_project: str | None = None,
+    token_id: str | None = None,
 ) -> dict[str, Any]:
     """Blocking: write ``summary.json`` and the failed job logs to ``out``; return the summary.
 
@@ -106,7 +107,7 @@ def failed_jobs(
     host, own = forge_project(url)
     path = check_project(project) if project else own
     changes = check_project(change_project) if change_project else path
-    forge = forge_for(host)
+    forge = forge_for(host, token_id=token_id)
     errors: list[str] = []
     report: dict[str, Any] = {
         "forge": forge.kind,

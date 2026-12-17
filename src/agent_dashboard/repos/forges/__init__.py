@@ -26,9 +26,10 @@ def kind_of(host: str) -> str:
     return "github" if host.lower() in github else "gitlab"
 
 
-def forge_for(host: str, account: str | None = None) -> Forge:
-    """``account``: the login to act as; another one is refused (``Forge.account_in_use``)."""
-    return _KINDS[kind_of(host)](host, account)
+def forge_for(host: str, account: str | None = None, token_id: str | None = None) -> Forge:
+    """``account``: the login to act as; another one is refused (``Forge.account_in_use``).
+    ``token_id``: the dashboard token to use, else the host's default (``tokens``)."""
+    return _KINDS[kind_of(host)](host, account, token_id)
 
 
 __all__ = ["CiError", "Forge", "forge_for", "kind_of"]

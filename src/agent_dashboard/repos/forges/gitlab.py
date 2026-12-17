@@ -34,8 +34,8 @@ class GitLab(Forge):
     kind = "gitlab"
     change_mark = "!"
 
-    def __init__(self, host: str, account: str | None = None) -> None:
-        super().__init__(host, account)
+    def __init__(self, host: str, account: str | None = None, token_id: str | None = None) -> None:
+        super().__init__(host, account, token_id)
         self._http: Http | None = None
 
     def fallback_token(self) -> tuple[str, str]:

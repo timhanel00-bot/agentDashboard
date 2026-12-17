@@ -1,21 +1,29 @@
-"""Forge tokens the user entered in the dashboard, one per host.
+"""Forge tokens the user entered in the dashboard.
+
+A token has an id, a label and the host it is for. Any number per host: one may be the host's
+default, and a repo may be given one of its own (``Repo.forge_token``), so one token can serve
+many repos and a repo another token than its neighbours. What a repo uses: its own token, else
+its host's default, else the forge's own places (environment, GitHub CLI).
 
 They live in the dashboard's own state (``forge-tokens.json``, permissions 600), never in the
-database, a backup or an agent's folder, and the API never sends one back: it only says whether
-one is set. A token entered here comes before the environment and before the GitHub CLI.
+database, a backup or an agent's folder, and the API never sends one back. A file of the
+older form (``{host: token}``) is read as one default token per host.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import secrets
 import threading
+from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from agent_dashboard import safefs
 
 FILE = "forge-tokens.json"
-MAX_BYTES = 64 * 1024
+MAX_BYTES = 256 * 1024
 LABEL = r"[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
 HOST_RE = re.compile(rf"{LABEL}(\.{LABEL})*")
 TOKEN_RE = re.compile(r"[\x21-\x7e]{8,400}")
@@ -28,45 +36,165 @@ def check_host(host: str) -> str:
     return host
 
 
+def check_token(token: str) -> str:
+    token = token.strip()
+    if not TOKEN_RE.fullmatch(token):
+        raise ValueError("a token is 8 to 400 printable characters without spaces")
+    return token
+
+
+def check_label(label: str) -> str:
+    label = " ".join(label.split())
+    if not label or len(label) > 80:
+        raise ValueError("give the token a name of 1 to 80 characters")
+    return label
+
+
+@dataclass
+class StoredToken:
+    id: str
+    label: str
+    host: str
+    token: str
+    default: bool = False
+
+
+_FIELDS = {f.name for f in fields(StoredToken)}
+
+
+def _legacy_id(host: str) -> str:
+    """A stable id for a token read from the older file form."""
+    return hashlib.sha256(host.encode()).hexdigest()[:10]
+
+
 class TokenStore:
     def __init__(self, state_dir: Path) -> None:
         self.state_dir = state_dir
         self._lock = threading.Lock()
 
-    def _read(self) -> dict[str, str]:
+    # ------------------------------------------------------------------ file
+
+    def _read(self) -> list[StoredToken]:
         data = safefs.read_file(self.state_dir, [FILE], MAX_BYTES)
         if not data:
-            return {}
+            return []
         try:
             found = json.loads(data)
         except ValueError:
-            return {}
-        if not isinstance(found, dict):
-            return {}
-        return {k: v for k, v in found.items() if isinstance(k, str) and isinstance(v, str)}
+            return []
+        if isinstance(found, dict) and isinstance(found.get("tokens"), list):
+            out = []
+            for item in found["tokens"]:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    out.append(StoredToken(**{k: v for k, v in item.items() if k in _FIELDS}))
+                except TypeError:
+                    continue
+            return out
+        if isinstance(found, dict):  # the older form: one token per host
+            return [
+                StoredToken(id=_legacy_id(host), label=host, host=host, token=value, default=True)
+                for host, value in sorted(found.items())
+                if isinstance(host, str) and isinstance(value, str)
+            ]
+        return []
+
+    def _write(self, tokens: list[StoredToken]) -> None:
+        body = {"tokens": [asdict(t) for t in tokens]}
+        data = (json.dumps(body, indent=1, sort_keys=True) + "\n").encode()
+        safefs.write_file(self.state_dir, [FILE], data, mode=0o600)
+
+    # ------------------------------------------------------------------ reading
+
+    def all(self) -> list[StoredToken]:
+        with self._lock:
+            return self._read()
+
+    def by_id(self, token_id: str) -> StoredToken | None:
+        return next((t for t in self.all() if t.id == token_id), None)
+
+    def default(self, host: str) -> StoredToken | None:
+        host = host.lower()
+        return next((t for t in self.all() if t.host == host and t.default), None)
 
     def get(self, host: str) -> str | None:
-        with self._lock:
-            return self._read().get(host.lower())
+        """The host's default token."""
+        found = self.default(host)
+        return found.token if found else None
 
     def hosts(self) -> set[str]:
-        with self._lock:
-            return set(self._read())
+        return {t.host for t in self.all()}
 
-    def set(self, host: str, token: str | None) -> None:
-        """Keep ``token`` for ``host``; empty or None removes it."""
-        host = check_host(host)
-        token = (token or "").strip()
-        if token and not TOKEN_RE.fullmatch(token):
-            raise ValueError("a token is 8 to 400 printable characters without spaces")
+    # ------------------------------------------------------------------ writing
+
+    def add(self, host: str, label: str, token: str, default: bool | None = None) -> StoredToken:
+        """A new token; the first one of a host becomes its default unless ``default`` is
+        false."""
+        entry = StoredToken(
+            id=secrets.token_hex(5),
+            label=check_label(label),
+            host=check_host(host),
+            token=check_token(token),
+        )
         with self._lock:
             tokens = self._read()
-            if token:
-                tokens[host] = token
-            else:
-                tokens.pop(host, None)
-            data = (json.dumps(tokens, indent=1, sort_keys=True) + "\n").encode()
-            safefs.write_file(self.state_dir, [FILE], data, mode=0o600)
+            first = not any(t.host == entry.host for t in tokens)
+            entry.default = first if default is None else default
+            if entry.default:
+                for t in tokens:
+                    if t.host == entry.host:
+                        t.default = False
+            tokens.append(entry)
+            self._write(tokens)
+        return entry
+
+    def update(
+        self,
+        token_id: str,
+        *,
+        label: str | None = None,
+        token: str | None = None,
+        default: bool | None = None,
+    ) -> StoredToken:
+        with self._lock:
+            tokens = self._read()
+            entry = next((t for t in tokens if t.id == token_id), None)
+            if entry is None:
+                raise KeyError(token_id)
+            if label is not None:
+                entry.label = check_label(label)
+            if token is not None:
+                entry.token = check_token(token)
+            if default is not None:
+                if default:
+                    for t in tokens:
+                        if t.host == entry.host:
+                            t.default = False
+                entry.default = default
+            self._write(tokens)
+        return entry
+
+    def remove(self, token_id: str) -> StoredToken | None:
+        with self._lock:
+            tokens = self._read()
+            entry = next((t for t in tokens if t.id == token_id), None)
+            if entry is not None:
+                self._write([t for t in tokens if t.id != token_id])
+        return entry
+
+    def set(self, host: str, token: str | None) -> None:
+        """The older API (one token per host): set or remove the host's default token."""
+        host = check_host(host)
+        current = self.default(host)
+        if not (token or "").strip():
+            if current is not None:
+                self.remove(current.id)
+            return
+        if current is not None:
+            self.update(current.id, token=token)
+        else:
+            self.add(host, host, token or "", default=True)
 
 
 _store: TokenStore | None = None
@@ -78,5 +206,18 @@ def use(store: TokenStore | None) -> None:
     _store = store
 
 
-def stored(host: str) -> str | None:
-    return _store.get(host) if _store is not None else None
+def store() -> TokenStore | None:
+    return _store
+
+
+def stored(host: str, token_id: str | None = None) -> str | None:
+    """The token for ``host``: the one with ``token_id`` (none when it is for another host or
+    gone), else the host's default."""
+    if _store is None:
+        return None
+    if token_id:
+        found = _store.by_id(token_id)
+        if found is None or found.host != host.lower():
+            return None
+        return found.token
+    return _store.get(host)

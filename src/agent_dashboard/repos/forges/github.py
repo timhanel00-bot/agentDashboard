@@ -41,8 +41,8 @@ class GitHub(Forge):
     kind = "github"
     change_mark = "#"
 
-    def __init__(self, host: str, account: str | None = None) -> None:
-        super().__init__(host, account)
+    def __init__(self, host: str, account: str | None = None, token_id: str | None = None) -> None:
+        super().__init__(host, account, token_id)
         self._http: Http | None = None
 
     def _cli_token(self, *more: str) -> str:
