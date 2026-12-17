@@ -6,6 +6,7 @@ and answers the prompt from stdin:
 ``tools``                  a Bash tool call and its result
 ``task``                   a Task subagent that reads a file, then its result
 ``deny``                   a result with a permission denial
+``plan``                   asks to approve its plan (``ExitPlanMode``)
 ``sleep``                  sleeps until killed (for cancel)
 ``crash``                  writes ``boom`` to stderr and exits 3 without a result
 
@@ -119,14 +120,14 @@ def main():
         tool_result("r1", "contents", parent="task1")
         assistant({"type": "text", "text": "found one"}, parent="task1")
         tool_result("task1", [{"type": "text", "text": "found one"}])
-    elif word == "approve":
-        tool_input = {"command": "ls -la"}
+    elif word in ("approve", "plan"):
+        tool_input = {"command": "ls -la"} if word == "approve" else {"plan": "1. do it"}
         out(
             type="control_request",
             request_id="permission-1",
             request={
                 "subtype": "can_use_tool",
-                "tool_name": "Bash",
+                "tool_name": "Bash" if word == "approve" else "ExitPlanMode",
                 "tool_use_id": "t1",
                 "input": tool_input,
             },

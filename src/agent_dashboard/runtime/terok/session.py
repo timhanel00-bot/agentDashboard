@@ -107,6 +107,7 @@ class TerokSession(AgentSession):
         effort: str | None = None,
         thinking: str | None = None,
         permission_mode: str | None = None,
+        plan: bool = False,
         meta: dict[str, Any] | None = None,
     ) -> None:
         super().__init__("")
@@ -118,6 +119,12 @@ class TerokSession(AgentSession):
         # reports, also for a model the catalogue does not know yet.
         self.thinking = thinking
         self.permission_mode = permission_mode
+        # Every start (new or resumed session) enters the CLI's plan mode (``set_plan``).
+        self.plan = plan
+        # The value plan mode replaced, set again when plan mode is switched off live.
+        self._before_plan: str | None = None
+        # Session modes of adapters that report no mode config option: (offered, current).
+        self._modes: tuple[list[str], str | None] = ([], None)
         self.config_options: list[Any] = []
         # Ask for ACP subagent mode (PLAN.md 11.4.1); the legacy mapping stays on as fallback.
         self.request_subagents = subagents
@@ -238,6 +245,10 @@ class TerokSession(AgentSession):
     async def _after_setup(self, response: Any, initial: list[Any] | None) -> None:
         """Keep the reported config options; set model and effort when the request could not."""
         self.config_options = list(getattr(response, "config_options", None) or [])
+        modes = getattr(response, "modes", None)
+        if modes is not None:
+            offered = [m.id for m in getattr(modes, "available_modes", None) or []]
+            self._modes = (offered, getattr(modes, "current_mode_id", None))
         if self.permission_mode:
             mode = model_config.find_option(self.config_options, "mode", ("mode",))
             if mode is not None:
@@ -253,6 +264,11 @@ class TerokSession(AgentSession):
                 await asyncio.wait_for(
                     self.conn.set_session_mode(self.session_id, self.permission_mode), timeout=30
                 )
+                self._modes = (self._modes[0], self.permission_mode)
+        if self.plan and not await self.set_plan(True):
+            # Never run an agent meant to plan first without plan mode.
+            name = getattr(self.agent_info, "name", None) or "this CLI"
+            raise RuntimeFailure(f"{name} offers no plan mode; switch Plan mode off for this agent")
         if self.thinking and await self._fit_thinking(initial):
             return
         if initial is None and (self.model or self.effort):
@@ -334,6 +350,45 @@ class TerokSession(AgentSession):
     def model_report(self) -> ModelReport | None:
         return model_config.report(self.config_options)
 
+    async def set_plan(self, on: bool) -> bool:
+        if self._closed or self.conn is None or not self.session_id:
+            return False
+        self.plan = on
+        option = model_config.plan_option(self.config_options)
+        if option is not None:
+            current = option.current_value
+            if on:
+                if current == model_config.PLAN:
+                    return True
+                self._before_plan = current
+                return await self._set_option(option.id, model_config.PLAN)
+            if current != model_config.PLAN:
+                return True
+            back = model_config.leave_plan_value(option, self.permission_mode or self._before_plan)
+            return back is not None and await self._set_option(option.id, back)
+        offered, current = self._modes
+        if model_config.PLAN not in offered:
+            return False
+        if on:
+            if current != model_config.PLAN:
+                self._before_plan = current
+            target: str | None = model_config.PLAN
+        else:
+            others = [m for m in offered if m != model_config.PLAN]
+            before = self.permission_mode or self._before_plan
+            target = before if before in others else (others[0] if others else None)
+            if current != model_config.PLAN:
+                return True
+        if target is None or target == current:
+            return target is not None
+        try:
+            await asyncio.wait_for(self.conn.set_session_mode(self.session_id, target), timeout=30)
+        except (acp.RequestError, TimeoutError) as exc:
+            self._note(f"could not set mode {target!r}: {_describe(exc)}")
+            return False
+        self._modes = (offered, target)
+        return True
+
     async def set_model(self, model: str | None, effort: str | None) -> bool:
         if self._closed or self.conn is None or not self.session_id:
             return False
@@ -393,6 +448,8 @@ class TerokSession(AgentSession):
             if getattr(update, "session_update", None) == "config_option_update":
                 self.config_options = list(update.config_options or [])
                 return
+            if getattr(update, "session_update", None) == "current_mode_update":
+                self._modes = (self._modes[0], getattr(update, "current_mode_id", None))
             commands = available_commands(update)
             if commands is not None:
                 self.commands = commands

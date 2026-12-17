@@ -37,7 +37,8 @@ class Launch:
 
 
 # (model, session_id, resume) -> how to run claude for one turn.
-Launcher = Callable[[str | None, str, bool], Launch]
+# (model, session id, resumable, plan mode) -> the process of one turn.
+Launcher = Callable[[str | None, str, bool, bool], Launch]
 
 
 class ClaudeApiSession(AgentSession):
@@ -50,9 +51,13 @@ class ClaudeApiSession(AgentSession):
         launcher: Launcher,
         log_path: Path,
         on_session_id: Callable[[str], None] | None = None,
+        plan: bool = False,
     ) -> None:
         super().__init__(session_id)
         self.model = model
+        # Turns run in plan mode until the user approves the plan (``ExitPlanMode``): each
+        # turn is a new process, so the mode is the session's, not Claude's.
+        self.plan = plan
         self._resumable = resumable
         self._launcher = launcher
         self._log_path = log_path
@@ -60,12 +65,16 @@ class ClaudeApiSession(AgentSession):
         self._proc: asyncio.subprocess.Process | None = None
         self._cancelled = False
         self._closed = False
-        self._permissions: dict[str, dict[str, Any]] = {}
+        self._permissions: dict[str, tuple[str, dict[str, Any]]] = {}
 
     async def set_model(self, model: str | None, effort: str | None) -> bool:
         # Every turn starts a new process, so a new model applies from the next turn on.
         # Claude Code's --print has no effort setting; ``effort`` is ignored.
         self.model = model
+        return True
+
+    async def set_plan(self, on: bool) -> bool:
+        self.plan = on  # from the next turn on
         return True
 
     async def prompt(self, text: str) -> str:
@@ -78,7 +87,7 @@ class ClaudeApiSession(AgentSession):
         return mapper.stop_reason
 
     async def _run(self, text: str, *, emit: bool) -> StreamMapper:
-        launch = self._launcher(self.model, self.session_id, self._resumable)
+        launch = self._launcher(self.model, self.session_id, self._resumable, self.plan)
         self._log_path.parent.mkdir(parents=True, exist_ok=True)
         mapper = StreamMapper(self.model)
         stderr = os.open(self._log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -235,7 +244,7 @@ class ClaudeApiSession(AgentSession):
                 },
             )
             return
-        self._permissions[request_id] = tool_input
+        self._permissions[request_id] = (name, tool_input)
         self.emit(
             SessionEvent(
                 kind="permission_request",
@@ -255,9 +264,12 @@ class ClaudeApiSession(AgentSession):
     async def respond_permission(self, request_id: str, choice: str) -> None:
         if choice not in {"allow", "reject"}:
             raise RuntimeFailure("Unknown Claude permission choice")
-        tool_input = self._permissions.pop(request_id, None)
-        if tool_input is None:
+        waiting = self._permissions.pop(request_id, None)
+        if waiting is None:
             raise RuntimeFailure("Claude is no longer waiting for this approval")
+        name, tool_input = waiting
+        if name == "ExitPlanMode" and choice == "allow":
+            self.plan = False  # the plan is approved: the next turns may act on it
         response = (
             {"behavior": "allow", "updatedInput": tool_input}
             if choice == "allow"

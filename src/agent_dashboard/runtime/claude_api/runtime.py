@@ -50,11 +50,12 @@ def headless_launch(
     session_id: str,
     resume: bool,
     mcp_servers: list[dict] | None = None,
+    plan: bool = False,
 ) -> Launch:
     """``mcp_servers``: stdio servers (``name``, ``command``, ``args``, ``env``), passed with
     ``--mcp-config`` (the compute bridge's servers, PLAN.md 7.2)."""
     settings = {"apiKeyHelper": KEY_HELPER.strip()}
-    mode = "bypassPermissions" if agent.unrestricted else "acceptEdits"
+    mode = "plan" if plan else "bypassPermissions" if agent.unrestricted else "acceptEdits"
     claude = [
         "claude",
         "--print",

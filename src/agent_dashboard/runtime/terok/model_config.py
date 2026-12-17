@@ -73,3 +73,33 @@ def report(options: list[Any]) -> ModelReport | None:
         else [],
         current_effort=effort.current_value if effort is not None else None,
     )
+
+
+# Plan mode (``planmode``): a ``select`` option that offers this value. claude-agent-acp:
+# ``mode`` (category ``mode``, beside the permission modes); opencode: ``mode`` (``build`` or
+# ``plan``); codex-acp: ``collaboration_mode`` (``default`` or ``plan``), apart from its
+# approval ``mode``. Older adapters may only have session modes (``session/set_mode``).
+PLAN = "plan"
+PLAN_IDS = ("collaboration_mode", "mode")
+
+
+def plan_option(options: list[Any]) -> Any | None:
+    """The select option that offers plan mode, ``collaboration_mode`` before ``mode``."""
+    offering = [
+        o
+        for o in options
+        if getattr(o, "type", None) == "select" and PLAN in [v for v, _ in values(o)]
+    ]
+    for config_id in PLAN_IDS:
+        for option in offering:
+            if config_id in (getattr(option, "id", None), getattr(option, "category", None)):
+                return option
+    return offering[0] if offering else None
+
+
+def leave_plan_value(option: Any, before: str | None) -> str | None:
+    """What leaving plan mode sets: the value before it, else the option's first other one."""
+    offered = [v for v, _ in values(option) if v != PLAN]
+    if before in offered:
+        return before
+    return offered[0] if offered else None

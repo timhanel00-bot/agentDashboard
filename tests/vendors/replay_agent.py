@@ -19,6 +19,8 @@ Every message received is appended to ``<log>`` as one JSON line. ``--silent-exi
 once without a byte, like ``npx @zed-industries/codex-acp`` without a network.
 ``--codex-authed`` answers ``session/new`` as codex-acp 0.16 does once logged in (written from
 its source, as ``runtime/terok/model_config.py`` describes it; a live capture needs a login).
+``--codex-plan`` adds the options of codex-acp 2.13 (source read): its approval ``mode`` and
+``collaboration_mode`` (``default`` or ``plan``).
 """
 
 from __future__ import annotations
@@ -58,6 +60,33 @@ CODEX_AUTHED = {
 }
 
 
+CODEX_PLAN_OPTIONS = [
+    {
+        "id": "mode",
+        "name": "Mode",
+        "category": "mode",
+        "type": "select",
+        "currentValue": "auto",
+        "options": [
+            {"value": "read-only", "name": "Read Only"},
+            {"value": "auto", "name": "Default"},
+            {"value": "full-access", "name": "Full Access"},
+        ],
+    },
+    {
+        "id": "collaboration_mode",
+        "name": "Collaboration mode",
+        "category": "collaboration_mode",
+        "type": "select",
+        "currentValue": "default",
+        "options": [
+            {"value": "default", "name": "Default"},
+            {"value": "plan", "name": "Plan", "description": "Plan before making changes"},
+        ],
+    },
+]
+
+
 def setup_answers(recording: Path) -> dict[str, list[dict[str, Any]]]:
     """Per request method: the recorded messages the adapter sent up to its answer."""
     answers: dict[str, list[dict[str, Any]]] = {}
@@ -76,10 +105,15 @@ def setup_answers(recording: Path) -> dict[str, list[dict[str, Any]]]:
 
 
 class Replay:
-    def __init__(self, recording: Path, log: Path, codex_authed: bool) -> None:
+    def __init__(
+        self, recording: Path, log: Path, codex_authed: bool, codex_plan: bool = False
+    ) -> None:
         self.answers = setup_answers(recording)
         if codex_authed:
-            self.answers["session/new"] = [{"jsonrpc": "2.0", "id": 0, "result": CODEX_AUTHED}]
+            result = json.loads(json.dumps(CODEX_AUTHED))
+            if codex_plan:
+                result["configOptions"] += CODEX_PLAN_OPTIONS
+            self.answers["session/new"] = [{"jsonrpc": "2.0", "id": 0, "result": result}]
         self.log = log
         self.state: dict[str, Any] = {}
 
@@ -191,7 +225,7 @@ def main() -> int:
     recording, log = Path(sys.argv[1]), Path(sys.argv[2])
     if "--silent-exit" in sys.argv:
         return 0
-    replay = Replay(recording, log, "--codex-authed" in sys.argv)
+    replay = Replay(recording, log, "--codex-authed" in sys.argv, "--codex-plan" in sys.argv)
     for raw in sys.stdin:
         try:
             msg = json.loads(raw)
