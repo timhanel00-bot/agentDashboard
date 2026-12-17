@@ -1,5 +1,5 @@
 /**
- * Palette section "File bundles": drag a bundle onto the canvas (the level in view), a card (that
+ * Palette section "Read-only bundles": drag a bundle onto the canvas (the level in view), a card (that
  * agent or group) or into an open group, like a preset. Clicking shares it at the level in view.
  */
 import { FolderOpen, GripVertical, Plus } from 'lucide-react';
@@ -32,8 +32,8 @@ export function BundlePalette() {
 
   return (
     <div className="ad-palette">
-      <div className="ad-palette__hint">Drop on the canvas, a card or an open group to share the files.</div>
-      <div className="ad-palette__list" role="list" aria-label="File bundles">
+      <div className="ad-palette__hint">Drop on the canvas, a card or an open group to share its files and folders read-only.</div>
+      <div className="ad-palette__list" role="list" aria-label="Read-only bundles">
         {bundles.map((b) => (
           <button
             key={b.id}

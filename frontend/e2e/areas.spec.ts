@@ -35,7 +35,7 @@ test('areas switch, tools open over the area and return to it', async ({ page, r
   await expect(tools.getByRole('button', { name: /^Attention/ })).toContainText('1');
   await expect(areas.getByRole('button', { name: /^Tasks/ })).toContainText('1');
   await expect(current).toHaveText('Canvas');
-  await expect(tools.getByRole('button')).toHaveText(['Attention1', 'Messages', 'Skills', 'Files', 'Repos', 'Roles']);
+  await expect(tools.getByRole('button')).toHaveText(['Attention1', 'Messages', 'Skills', 'Read-only shares', 'Repos', 'Roles']);
   await expect(page.getByRole('button', { name: 'Dashboard settings' })).toBeVisible();
 
   // Nothing in the header overflows or wraps at 1366 px.

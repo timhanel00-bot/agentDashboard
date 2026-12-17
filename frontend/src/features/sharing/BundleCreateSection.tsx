@@ -13,7 +13,7 @@ export function BundleCreateSection({ draft, update }: { draft: AgentDraft; upda
   }, [loaded]);
   const chosen = draft.bundles ?? [];
   if (!bundles.length) {
-    return <div className="sh-muted">No file bundles yet; create them in the Files view.</div>;
+    return <div className="sh-muted">No read-only bundles yet; create them in the Read-only shares view.</div>;
   }
   return (
     <div className="sh-bundle-ticks">
@@ -25,7 +25,7 @@ export function BundleCreateSection({ draft, update }: { draft: AgentDraft; upda
           onChange={(on) => update({ bundles: on ? [...chosen, b.id] : chosen.filter((x) => x !== b.id) })}
         />
       ))}
-      <div className="sh-muted">Shared with this agent only, read-only. A preset may name bundles too.</div>
+      <div className="sh-muted">Shared read-only with this agent only: it can read them on the host but not change them. A preset may name bundles too.</div>
     </div>
   );
 }

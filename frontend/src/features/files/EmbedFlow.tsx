@@ -1,5 +1,5 @@
 /**
- * Confirm-and-embed step shared by the Files tab and the `embed` view. For a host path the user
+ * Confirm-and-embed step shared by the Copied in tab and the `embed` view. For a host path the user
  * picks copy, link or clone; every consequence the backend reports for a link (PLAN.md 9.5) must
  * be ticked before the button enables. Dropped desktop files are uploaded and then copied.
  */
@@ -27,9 +27,9 @@ export interface EmbedTarget {
 export type HostSource = { kind: 'path' | 'repo'; path: string; isDir: boolean };
 
 const MODE_LABEL: Record<EmbedMode, string> = {
-  copy: 'Copy (a snapshot in the workspace)',
-  link: 'Link (the host path itself, no copy)',
-  clone: 'Clone (git clone --no-hardlinks)',
+  copy: 'Copy (the agent\'s own snapshot, it may change it)',
+  link: 'Link (read-only: the host path itself, no copy)',
+  clone: 'Clone (the agent\'s own git clone, --no-hardlinks)',
 };
 
 export function targetText(target: EmbedTarget): string {
@@ -111,11 +111,11 @@ export function HostEmbedFlow({
           )}
         </Field>
         {mode === 'link' && (
-          <div className="ad-embed-flow__muted">Links are always read-only: the agent sees the original but cannot change it.</div>
+          <div className="ad-embed-flow__muted">A link is read-only: the agent sees the original on the host but cannot change it.</div>
         )}
         {mode !== 'link' && (
           <div className="ad-embed-flow__muted">
-            The agent gets its own copy, by default under <code>embedded/</code> in its workspace, kept out of git.
+            The agent gets its own copy and may change it; the original stays as it is. By default it lands under <code>embedded/</code> in its workspace, kept out of git.
           </div>
         )}
         {mode === 'link' ? (
@@ -128,7 +128,7 @@ export function HostEmbedFlow({
         <ErrorText error={error} />
         <Row>
           <Button variant="primary" disabled={!ready || busy} onClick={submit}>
-            {busy ? 'Embedding…' : 'Embed'}
+            {busy ? 'Working…' : mode === 'link' ? 'Link read-only' : mode === 'clone' ? 'Clone in' : 'Copy in'}
           </Button>
           <Button variant="ghost" onClick={onCancel}>
             Cancel
@@ -229,7 +229,7 @@ export function UploadEmbedFlow({
         <ErrorText error={error} />
         <Row>
           <Button variant="primary" disabled={busy || !files.length} onClick={submit}>
-            {busy ? 'Uploading…' : 'Upload and embed'}
+            {busy ? 'Uploading…' : 'Upload and copy in'}
           </Button>
           <Button variant="ghost" onClick={onCancel}>
             Cancel

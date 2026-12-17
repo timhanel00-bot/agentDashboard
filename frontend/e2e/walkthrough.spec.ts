@@ -95,12 +95,12 @@ test('a fresh start lands in empty_project; rename it by clicking its tab', asyn
 
 test('drag a preset onto the canvas and create a blank agent', async () => {
   const pane = await canvas().boundingBox();
-  await page.locator('.ad-palette__item', { hasText: 'Worker' }).dragTo(canvas(), {
+  await page.locator('.ad-palette__item', { hasText: /^Worker/ }).dragTo(canvas(), {
     targetPosition: { x: pane!.width / 2 + 0, y: 90 },
   });
   await expect(card('Worker')).toBeVisible();
 
-  await page.locator('.ad-palette__item', { hasText: 'Blank agent' }).dragTo(canvas(), {
+  await page.locator('.ad-palette__item', { hasText: /^Blank agent/ }).dragTo(canvas(), {
     targetPosition: { x: 120, y: pane!.height - 140 },
   });
   const dialog = page.getByRole('dialog');
@@ -227,7 +227,7 @@ test('stack two agents into a group, expand it in place, follow a channel across
   await expect(edgeLabel('tasks')).toBeVisible();
 
   // A third member from the palette, dropped onto the group card.
-  await page.locator('.ad-palette__item', { hasText: 'Reviewer' }).dragTo(groupCard().locator('.ad-node__head'));
+  await page.locator('.ad-palette__item', { hasText: /^Reviewer/ }).dragTo(groupCard().locator('.ad-node__head'));
   await expect(groupCard()).toContainText('3 members');
 
   // Expand in place: the frame holds the members, the top level stays around it, and the outside
@@ -274,12 +274,12 @@ test('nested groups expand from the top level, are remembered, and collapse', as
   const f = (await frame().boundingBox())!;
   const pane = (await canvas().boundingBox())!;
   const drop = { x: f.x + f.width / 2 - pane.x, y: f.y + f.height - 40 - pane.y };
-  await page.locator('.ad-palette__item', { hasText: 'Reporter' }).dragTo(canvas(), { targetPosition: drop });
+  await page.locator('.ad-palette__item', { hasText: /^Reporter/ }).dragTo(canvas(), { targetPosition: drop });
   await expect(card('Reporter')).toBeVisible();
   await expect(frame()).toContainText('4 members');
   // Another preset onto it stacks them into a group nested in the first.
   await settle();
-  await page.locator('.ad-palette__item', { hasText: 'Benchmark' }).dragTo(card('Reporter').locator('.ad-node__head'));
+  await page.locator('.ad-palette__item', { hasText: /^Benchmark/ }).dragTo(card('Reporter').locator('.ad-node__head'));
   await expect(card('Reporter')).toHaveCount(0);
   const net = await network();
   const nested = net.nodes.find((n) => n.kind === 'group' && n.parent !== null)!;
@@ -515,14 +515,14 @@ test('edit a skill, assign it to an agent; every agent has network-messaging', a
 
 test('embed an uploaded file into a group; a member points to where it is removed', async () => {
   await enterGroup();
-  await inspectorTab('Files');
+  await inspectorTab('Copied in');
   const transfer = await page.evaluateHandle(() => {
     const dt = new DataTransfer();
     dt.items.add(new File(['release notes\n'], 'notes.txt', { type: 'text/plain' }));
     return dt;
   });
   await inspector().locator('.ad-dropzone').dispatchEvent('drop', { dataTransfer: transfer });
-  await inspector().getByRole('button', { name: 'Upload and embed' }).click();
+  await inspector().getByRole('button', { name: 'Upload and copy in' }).click();
   const item = inspector().locator('.ad-embed-list__item', { hasText: 'notes.txt' });
   await expect(item).toBeVisible();
 

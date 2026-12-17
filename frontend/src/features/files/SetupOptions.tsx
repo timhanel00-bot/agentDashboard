@@ -1,6 +1,6 @@
 /**
  * Where a copied file or folder lands and what happens with it (PLAN.md 11.19): shared by the
- * Files tab's embed dialog and the preset dialog's files.
+ * Copied in tab's dialog and the preset dialog's files.
  */
 import { Checkbox, Field, TextInput } from '../../ui';
 

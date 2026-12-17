@@ -28,7 +28,7 @@ export function EmbedView({ params, close }: { params: ViewParams; close: () => 
   }, [rawFiles, rawEntries]);
 
   return (
-    // The shell already draws the drawer (title "Embed files", one close button).
+    // The shell already draws the drawer (title "Copy files and folders in", one close button).
     <Stack gap={2}>
       {node && (
         <p className="ad-muted">

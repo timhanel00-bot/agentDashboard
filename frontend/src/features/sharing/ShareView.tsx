@@ -1,6 +1,6 @@
 /**
  * The `share` view (PLAN.md 11.7): opened by a drop on the canvas or a card, by a bundle click
- * in the palette, or from the Files view. Params: `level`, `target`, and one of `bundle` (id),
+ * in the palette, or from the Read-only shares view. Params: `level`, `target`, and one of `bundle` (id),
  * `path` (a host path) or `files`/`entries` (a desktop drop, passed as objects).
  *
  * A browser never tells a web page where a dropped file lives on disk, so a desktop drop offers

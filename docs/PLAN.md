@@ -1350,7 +1350,7 @@ Source copied to `/tmp/claude-1001/s/001364227705/scratchpad/wp-h-research/pkg/c
   session id is stored on the agent, so a restart resumes the compacted session.
 - **Slots in groups are 290 x 170** (wider than a card) and a new or moved-in member takes the
   first slot no member covers (`GraphState.free_slot`, mirrored by `freeSlot` in the canvas).
-- **Inherited embeds** are removed in the group they come from; a member's Files tab names the
+- **Inherited embeds** are removed in the group they come from; a member's Copied in tab names the
   group and links to it.
 - **Start progress** (`runtime.progress`) shows as a line on the starting card.
 - **End-to-end test.** `make e2e` drives the built app on the fake runtime in headless Chromium
@@ -1491,7 +1491,7 @@ Added by the user after Phase 1. Extends section 7.1.
   A local runtime uses real symlinks.
 - **File bundles.** A bundle is a named, reusable list of host paths, each with its mode (link
   or copy) and the name it gets. Bundles live in `~/.config/agentDashboard/bundles/` and are
-  edited in a Files view. They appear in the palette, are dragged like presets (onto a node or
+  edited in the Read-only shares view. They appear in the palette, are dragged like presets (onto a node or
   onto the canvas for the level), can be ticked in the create dialog, and an agent preset may
   name bundles that its agents get.
 - The path rules of section 7.3 apply unchanged: only allowed roots, no credential folders, and
@@ -1869,7 +1869,7 @@ of the same project, by the user or by an agent holding `repos.manage` for that 
   can share a repo at any level from the dashboard.
 - **Existing infrastructure, not a second one** (the user: "so this allows us to use existing
   infrastructure"). Repo shares are entries of the sharing service: they show in the Files
-  view, in the Shared tab, in `anet files` and in the bundle palette like every other share.
+  view, in the Read-only tab, in `anet files` and in the bundle palette like every other share.
 - **As part of a file bundle.** A bundle entry may name a repo instead of a host path:
   `{repo: <name>, as: mirror | checkout, ref?, name?}`. Placing the bundle at a level creates
   the repo shares there; in a project without a repo of that name the entry is skipped and the
@@ -2234,7 +2234,7 @@ An environment configured once on a node goes into a preset by dragging the node
 presets, and every task dropped in from that preset has the same environment. A
 node is a template plus its running state; only the template travels.
 
-- **Setup files** are embeds of the Files tab (7.1) with more options (`files/models.py`):
+- **Setup files** are embeds of the Copied in tab (7.1) with more options (`files/models.py`):
   `destination` (`~/...` or `/workspace/...`, `files/destination.py`; a folder is merged into
   the folder there, a file replaces the file; null: `/workspace/embedded/<name>` as before),
   `run` (a shell command run where it landed, as the agent's user), `fresh` (the host path is
@@ -2255,7 +2255,7 @@ node is a template plus its running state; only the template travels.
   `fresh` (default on), `run`), placed into each new agent of the preset as setup embeds
   (`EmbedService.apply_preset_files`, on `node.created` with a preset); a path the policy
   refuses is reported (`embed.errors`) and the others placed. The preset dialog lists them
-  (`PresetFiles.tsx`, with the same options as the Files tab, `SetupOptions.tsx`).
+  (`PresetFiles.tsx`, with the same options as the Copied in tab, `SetupOptions.tsx`).
 - **Node to preset:** dragging an agent from the canvas onto the preset palette (it lights up)
   or "Save as preset…" in the node's actions opens the preset dialog filled from the node
   (`presets/fromNode.ts`): its model and thinking level or that they inherit, role,
