@@ -28,7 +28,7 @@ const gateway = {
   environments: true,
   limits: true,
   can_update: false,
-  source: 'git+https://github.com/timhanel00-bot/computeMCP@7239f51',
+  source: 'git+https://github.com/psychocoderHPC-bot/computeMCP@038151e',
 };
 
 type Scenario = 'new' | 'old' | 'slurm' | 'first' | 'nolimits' | 'apptainer';

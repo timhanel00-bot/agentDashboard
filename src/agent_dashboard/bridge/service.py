@@ -866,7 +866,6 @@ class BridgeService:
     async def _slurm_checks(
         self, info: BridgeTargets, cfg: TargetConfig, raw: dict[str, Any], s: SlurmSettings
     ) -> list[SlurmCheck]:
-        files = self.gateway.files
         checks = []
         version = tuple(int(p) for p in re.findall(r"\d+", info.version or "")[:3])
         checks.append(
@@ -898,24 +897,6 @@ class BridgeService:
                 detail=f"{deploy}: cannot be checked from here."
                 if deploy
                 else "Set a deploy directory or the container's storage root.",
-            )
-        )
-        own = await asyncio.to_thread(self.host.own_gateway)
-        root = (
-            f"{files.directory}/state, on this computer (the dashboard's gateway service sets "
-            "no other)"
-            if own
-            else f"--state-dir or COMPUTEMCP_STATE_DIR of the gateway, else {files.directory}/state"
-        )
-        checks.append(
-            SlurmCheck(
-                id="state_root",
-                label="The gateway's state root is at the same path on the cluster",
-                state="unknown",
-                detail=f"The gateway keeps job state in {root}. The login and compute nodes must "
-                "see that directory at the same absolute path, for example a shared file system "
-                "mounted there on this computer as well. Cannot be checked from here; without it "
-                "every job fails to open (registry_unreadable).",
             )
         )
         if cfg.interactive_auth:
