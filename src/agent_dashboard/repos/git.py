@@ -52,6 +52,14 @@ class HttpsToken:
         return f"HttpsToken(user={self.user!r}, token=<hidden>)"
 
 
+@dataclass(frozen=True)
+class SshKey:
+    """The one SSH key git offers (``ssh -o IdentitiesOnly=yes -i``): the file of its public
+    half; the private half is in the user's SSH agent."""
+
+    public_file: Path
+
+
 class GitError(Exception):
     """A git command failed; the message is meant for the user or the agent."""
 
@@ -86,18 +94,22 @@ async def run(
     stdin: bytes | None = None,
     check: bool = True,
     stdout_file: Path | None = None,
-    auth: HttpsToken | None = None,
+    auth: HttpsToken | SshKey | None = None,
 ) -> GitResult:
     """Run ``git <fixed config> [--git-dir D] <args>``. Raises ``GitError`` when ``check``.
 
     ``auth``: a dashboard token for https remotes. Git asks a credential helper that reads it
     from this command's environment (never from the command line); the user's own helpers are
-    left out for that command."""
+    left out for that command. Or the SSH key an ssh remote logs in with."""
     cmd = ["git"]
     for item in FIXED_CONFIG:
         cmd += ["-c", item]
     env = git_env()
-    if auth is not None:
+    if isinstance(auth, SshKey):
+        from agent_dashboard.repos.sshkeys import ssh_command  # noqa: PLC0415
+
+        env["GIT_SSH_COMMAND"] = ssh_command(auth.public_file)
+    elif auth is not None:
         cmd += ["-c", "credential.helper=", "-c", f"credential.helper={TOKEN_HELPER}"]
         env |= {"AGENTDASH_GIT_USER": auth.user, "AGENTDASH_GIT_TOKEN": auth.token}
     if git_dir is not None:

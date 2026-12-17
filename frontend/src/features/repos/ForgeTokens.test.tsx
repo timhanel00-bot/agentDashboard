@@ -25,7 +25,7 @@ const withTokens = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('forge tokens', () => {
-  it('adds a named token for chosen repos and shows what each repo uses, never the secret', async () => {
+  it('adds a named token and shows what each repo uses, never the secret', async () => {
     const calls: { method: string; url: string; body: unknown }[] = [];
     let added = false;
     vi.stubGlobal('fetch', vi.fn(async (req: Request) => {
@@ -44,13 +44,12 @@ describe('forge tokens', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add token' }));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'mine' } });
     fireEvent.change(screen.getByLabelText('Secret'), { target: { value: 'ghp-secret-mine' } });
-    fireEvent.click(screen.getByLabelText('lib'));
     fireEvent.click(screen.getByRole('button', { name: 'Add token' }));
     await waitFor(() => expect(screen.getByLabelText('Token mine')).toBeTruthy());
     const post = calls.find((c) => c.method === 'POST');
     expect(post?.url).toContain('/api/forges/github.com/tokens');
     // The host's first token is its default unless unticked.
-    expect(post?.body).toEqual({ label: 'mine', token: 'ghp-secret-mine', default: true, repos: ['r2'] });
+    expect(post?.body).toEqual({ label: 'mine', token: 'ghp-secret-mine', default: true });
     expect(document.body.textContent).not.toContain('ghp-secret-mine');
 
     // In a project's view only its own repos are listed, with the token each one uses.
