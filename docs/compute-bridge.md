@@ -154,7 +154,7 @@ and time limit your site wants. Everything else is in the machine's settings aft
 ### By hand
 
 1. Install computeMCP 0.2.0+ (Python 3.11+), for example
-   `pipx install git+https://github.com/psychocoderHPC-bot/computeMCP@038151ec481913c471556b248d0fe43c4937ab23`
+   `pipx install git+https://github.com/timhanel00-bot/computeMCP@ab5211e17a4cbdf022c587ec87642b13ed212824`
    (main after PR #49: the commit the dashboard is tested against).
 2. Run `computeMCP-gateway --bootstrap` once. It writes `config.toml`, `tokens.toml` and
    `operator.token` to `~/.config/computeMCP-gateway/`. Or start from
@@ -175,7 +175,7 @@ and time limit your site wants. Everything else is in the machine's settings aft
 | `AGENT_DASHBOARD_COMPUTEMCP_URL` | `http://127.0.0.1:2222` | The gateway as the dashboard reaches it. |
 | `AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL` | unset: the socket in the client kit | Another address at which task containers reach the gateway. |
 | `AGENT_DASHBOARD_COMPUTEMCP_TOKEN` | contents of `operator.token` | The operator token. |
-| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/psychocoderHPC-bot/computeMCP@038151e…` (main after PR #49) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
+| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/timhanel00-bot/computeMCP@ab5211e…` (#52 with the fixes of #53) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
 
 ## Set up a project
 
