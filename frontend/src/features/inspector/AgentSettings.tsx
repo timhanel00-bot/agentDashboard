@@ -14,6 +14,7 @@ import { applyModel, CLAUDE_API, useModelCatalogue } from '../models/catalogue';
 import { CapabilityPicker } from './CapabilityPicker';
 import { applyPlan, PlanModeField } from './planMode';
 import {
+  BASE_SKILLS,
   RANKS,
   draftOf,
   fillFromPreset,
@@ -44,6 +45,8 @@ function AgentForm({ node }: { node: AgentNode }) {
     if (!presetsLoaded) void loadPresets();
   }, [presetsLoaded, loadPresets]);
   const [draft, setDraft] = useState<AgentDraft>(() => draftOf(node));
+  const preset = presets.find((p) => p.id === draft.preset);
+  const missing = preset?.skills.filter((s) => !BASE_SKILLS.includes(s) && !draft.skills.includes(s)) ?? [];
   const inherited = useInherited(node.project, node.parent);
   const catalogue = useModelCatalogue();
   const [error, setError] = useState<unknown>(null);
@@ -123,6 +126,11 @@ function AgentForm({ node }: { node: AgentNode }) {
               />
             )}
           </Field>
+          {missing.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => update({ skills: [...draft.skills, ...missing] })}>
+              Add missing preset skills · {missing.join(', ')}
+            </Button>
+          )}
           <Field
             label="Turn into"
             hint="Fills in the role instructions, skills, capabilities and options of a preset. Nothing changes until you save; name, model, runtime and conversation stay."
@@ -299,7 +307,7 @@ function AgentForm({ node }: { node: AgentNode }) {
                 <span>
                   Reaches other projects{' '}
                   <span className="ad-muted">
-                    · sees the other projects in `anet peers` and may open a channel to their nodes (messages only)
+                    · allows channels to other projects and, with repos.pr, fork-to-upstream requests
                   </span>
                 </span>
               }
@@ -358,6 +366,7 @@ function AgentForm({ node }: { node: AgentNode }) {
 
         <Topic title="Capabilities">
           <CapabilityPicker
+            topLevel={node.parent === null}
             value={draft.capabilities}
             role={role}
             onChange={(capabilities) => update({ capabilities })}

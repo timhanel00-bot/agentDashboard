@@ -10,13 +10,14 @@ Mirror layout (``<state>/projects/<id>/shared/repos/<name>.git``, read-only for 
 Only the host writes the mirror, always through ``git.run``. A fetch rewrites ``refs/upstream``
 with ``--prune``, then copies it to ``refs/heads`` and ``refs/tags``; it never touches
 ``refs/heads/agents/``. A push goes only to the repo's own ``url``, pushes the commit fixed
-when the request was made, never tags, never deletes.
+when the request was made. Deletion requires its own one-time approval.
 """
 
 from __future__ import annotations
 
 import asyncio
 import fnmatch
+import hashlib
 import logging
 import re
 import secrets
@@ -27,6 +28,7 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from agent_dashboard import safefs
+from agent_dashboard.capabilities.registry import effective_capabilities
 from agent_dashboard.domain.graph import AgentNode, GroupNode
 from agent_dashboard.events import now_iso
 from agent_dashboard.graph.core import GraphError, GraphState, NotFound
@@ -35,11 +37,13 @@ from agent_dashboard.repos.changes import RepoChanges
 from agent_dashboard.repos.forgerepos import ForgeRepos
 from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
+    ApprovalScope,
     Branch,
     Branches,
     ChangeRequest,
     PublishCommit,
     PublishRequest,
+    PublishRoute,
     Repo,
     RepoCreate,
     RepoNewToken,
@@ -89,10 +93,21 @@ def publish_summary(agent: str, repo: str, req: PublishRequest, protected: bool)
         "force": f"FORCE-PUSH (overwrites {_count(req.overwrites)} on the forge)",
         "diverged": "push to a branch that has DIVERGED (refused unless forced)",
     }.get(req.push, "publish")
-    where = f"{repo} ({req.forge_project})" if req.forge_project else repo
+    where = (
+        f"{repo} ({req.forge_host}/{req.forge_project}, {req.role})" if req.forge_project else repo
+    )
+    if req.delete:
+        return (
+            f"{agent} asks to DELETE forge branch {where}:{req.target} at {req.expected_sha}. "
+            f"Reason: {req.reason} [request {req.id}]"
+        )
     subjects = "; ".join(c.subject for c in req.commits[:5]) or "no new commits"
+    route = f"{branch_name(req.source)} -> {req.target}"
+    if req.forge_project:
+        project = f"{req.forge_host}/{req.forge_project}"
+        route = f"mirror {project}:{branch_name(req.source)} -> forge {project}:{req.target}"
     return (
-        f"{agent} asks to {what}: {branch_name(req.source)} -> {req.target}"
+        f"{agent} asks to {what}: {route}"
         f"{' (protected branch)' if protected else ''} in {where}; "
         f"{_count(req.commits)}: {subjects}. Push only, no pull or merge request is opened."
         + (f" Reason: {req.reason}" if req.reason else "")
@@ -161,7 +176,9 @@ class RepoService:
                 [repo.id, repo.project_id, repo.name, data],
             )
         else:
-            self.store.execute("UPDATE repos SET data=? WHERE id=?", [data, repo.id])
+            self.store.execute(
+                "UPDATE repos SET name=?, data=? WHERE id=?", [repo.name, data, repo.id]
+            )
         self.changed(repo.project_id)
         return repo
 
@@ -197,7 +214,7 @@ class RepoService:
 
     def mirror(self, repo: Repo) -> Path:
         folder = self.services.get("shared").for_project(repo.project_id)
-        return folder.root / "repos" / f"{repo.name}.git"
+        return folder.root / "repos" / f"{repo.storage_name}.git"
 
     # ------------------------------------------------------------------ the user's side
 
@@ -217,6 +234,16 @@ class RepoService:
             clean.append(glob.strip())
         return clean
 
+    def _check_name(self, project: str, name: str, current: str | None = None) -> None:
+        for other in self.list(project):
+            if other.id != current and (
+                other.name.casefold() == name.casefold()
+                or (current is None and other.storage_name == name)
+            ):
+                raise RepoConflict(
+                    f"the project already has a repo named {name}; give another name"
+                )
+
     async def create(self, body: RepoCreate) -> Repo:
         project_id = self.services.projects.resolve(body.project_id)
         try:
@@ -228,10 +255,7 @@ class RepoService:
         except ValueError as exc:
             raise GraphError(str(exc)) from None
         self._check_level(project_id, body.level)
-        if self.store.query_one(
-            "SELECT 1 FROM repos WHERE project=? AND name=?", [project_id, name]
-        ):
-            raise RepoConflict(f"the project already has a repo named {name}; give another name")
+        self._check_name(project_id, name)
         protected = self._check_protected(body.protected) if body.protected is not None else []
         if body.protected is None and default:
             protected = [default]
@@ -241,6 +265,7 @@ class RepoService:
             id=new_id(),
             project_id=project_id,
             name=name,
+            role=body.role,
             url=url,
             default_branch=default,
             level=body.level,
@@ -322,6 +347,20 @@ class RepoService:
         before = (repo.url, repo.forge_token, repo.ssh_key)
         try:
             async with self.lock(repo_id):
+                current = self.get(repo_id)
+                if patch.name is not None and patch.name != current.name:
+                    try:
+                        name = git.check_name(patch.name.strip())
+                    except ValueError as exc:
+                        raise GraphError(str(exc)) from None
+                    self._check_name(current.project_id, name, current.id)
+                    fields.update(name=name, mirror_name=current.storage_name)
+                if patch.role is not None:
+                    fields["role"] = patch.role
+                elif "url" in fields:
+                    fields["role"] = "unclassified"
+                if patch.revoke_routes or fields:
+                    fields["routes"] = []
                 repo = self._update(repo_id, **fields)
                 if "default_branch" in fields and repo.status == "ready":
                     await self._set_head(repo)
@@ -478,6 +517,9 @@ class RepoService:
 
         for repo in self.list():
             if repo.project_id == project_id:
+                # Restoring a backup must not reinstate previously revoked consent.
+                if repo.routes:
+                    repo = self._update(repo.id, routes=[])
                 self.spawn(bring_back(repo))
 
     def _ready(self, repo: Repo) -> Path:
@@ -652,12 +694,21 @@ class RepoService:
         if repo.status == "cloning":
             return repo, {}
         async with self.lock(repo_id):
+            repo = self.get(repo_id)
             try:
                 moved = await self._fetch_into(repo, self.mirror(repo))
             except (GitError, OSError) as exc:
                 why = self._failure(repo, "fetch", exc)
                 return self._update(repo_id, error=why), {}
-            repo = self._update(repo_id, error=None, last_fetch_at=now_iso())
+            routes = repo.routes
+            if routes:
+                refs = await self.refs(self.mirror(repo), "refs/upstream/heads/")
+                routes = [
+                    r
+                    for r in routes
+                    if refs.get(f"refs/upstream/heads/{r.target}", {}).get("sha") == r.sha
+                ]
+            repo = self._update(repo_id, error=None, last_fetch_at=now_iso(), routes=routes)
         await self.shares.refresh(repo)
         return self.get(repo_id), moved
 
@@ -724,8 +775,46 @@ class RepoService:
             return "diverged", []
         return "force", await self._log(git_dir, base, "--not", sha)
 
+    @staticmethod
+    def _destination_key(repo: Repo) -> str:
+        # Keep local paths and credential selectors out of request output.
+        return hashlib.sha256(
+            repr(
+                (
+                    repo.url,
+                    repo.role,
+                    repo.forge_token,
+                    repo.ssh_key,
+                    repo.default_branch,
+                    repo.protected,
+                )
+            ).encode()
+        ).hexdigest()
+
+    @staticmethod
+    def _check_write(repo: Repo, target: str, delete: bool) -> None:
+        local = repo.url.startswith(("/", "file://"))
+        if repo.role == "upstream" or (
+            not local and (repo.role == "unclassified" or not repo.destination[0])
+        ):
+            raise RepoConflict("agent writes require a user-marked fork or owned repository")
+        if delete and RepoService._protected(repo, target):
+            raise RepoConflict("cannot delete a default or protected branch")
+
+    @staticmethod
+    def _protected(repo: Repo, target: str) -> bool:
+        return target == repo.default_branch or any(
+            fnmatch.fnmatchcase(target, pattern) for pattern in repo.protected
+        )
+
     async def _prepare(
-        self, repo: Repo, branch: str, target: str | None, force: bool, requested_by: str | None
+        self,
+        repo: Repo,
+        branch: str,
+        target: str | None,
+        force: bool,
+        requested_by: str | None,
+        delete: bool = False,
     ) -> PublishRequest:
         path = self._ready(repo)
         try:
@@ -735,6 +824,8 @@ class RepoService:
             raise GraphError(str(exc)) from None
         if target.startswith(AGENTS):
             raise GraphError("the target cannot be an agents/ branch")
+        if requested_by:
+            self._check_write(repo, target, delete)
         result = await git.run(
             ["rev-parse", "--verify", "--quiet", f"refs/heads/{name}^{{commit}}"],
             git_dir=path,
@@ -744,11 +835,21 @@ class RepoService:
             raise GraphError(f"repo {repo.name} has no branch {name}")
         sha = result.stdout.strip()
         push, overwrites = await self._push_kind(path, sha, target, force)
-        try:
-            project = ci.forge_project(repo.url)[1]
-        except ci.CiError:
-            project = ""
+        seen = await git.run(
+            ["rev-parse", "--verify", "--quiet", f"refs/upstream/heads/{target}"],
+            git_dir=path,
+            check=False,
+        )
+        expected = seen.stdout.strip() if seen.ok else ""
+        if delete and (not expected or expected != sha):
+            raise RepoConflict("fetch the forge branch before asking to delete it")
+        host, project = repo.destination
         return PublishRequest(
+            expected_sha=expected,
+            delete=delete,
+            role=repo.role,
+            forge_host=host,
+            destination_key=self._destination_key(repo),
             id=new_id(),
             repo_id=repo.id,
             requested_by=requested_by,
@@ -768,26 +869,44 @@ class RepoService:
     ) -> PublishRequest:
         """A publish the user starts needs no approval: it runs now."""
         repo = self.get(repo_id)
-        req = await self._prepare(repo, branch, target, force, None)
+        async with self.lock(repo.id):
+            req = await self._prepare(self.get(repo_id), branch, target, force, None)
         self._save_request(req, repo.project_id, insert=True)
         return await self._execute(repo, req)
 
-    async def _execute(self, repo: Repo, req: PublishRequest) -> PublishRequest:
+    async def _execute(
+        self, repo: Repo, req: PublishRequest, *, automatic: bool = False
+    ) -> PublishRequest:
         async with self.lock(repo.id):
+            repo = self.get(repo.id)
+            if self.request(req.id).status != "pending":
+                raise RepoConflict("request already decided")
+            if req.destination_key != self._destination_key(repo) or req.expected_sha is None:
+                raise RepoConflict("destination or policy changed or unknown; reject and ask again")
+            if req.requested_by:
+                self._check_write(repo, req.target, req.delete)
+                agent = self.services.graph.get_agent(req.requested_by)
+                if (
+                    agent.project != repo.project_id
+                    or "repos.publish" not in effective_capabilities(agent)
+                ):
+                    raise RepoConflict("the requester no longer has publish permission")
+            if req.scope == "route" and not self._route_allowed(repo, req):
+                raise RepoConflict("only ordinary pushes to unprotected branches can use a route")
+            if automatic and not self._matches_route(repo, req):
+                raise RepoConflict("route approval expired")
             path = self._ready(repo)
             args = ["push", "--porcelain", "--no-verify"]
-            if req.force:
-                seen = await git.run(
-                    ["rev-parse", "--verify", "--quiet", f"refs/upstream/heads/{req.target}"],
-                    git_dir=path,
-                    check=False,
-                )
-                lease = seen.stdout.strip() if seen.ok else ""
-                args.append(f"--force-with-lease=refs/heads/{req.target}:{lease}")
+            # Even a plain update must fail if the branch was deleted after the fetch.
+            # Only use a lease after checking ancestry: a lease alone permits rewinds.
+            args.append(f"--force-with-lease=refs/heads/{req.target}:{req.expected_sha}")
             try:
+                if req.push == "diverged":
+                    raise GitError("not a fast-forward: fetch, rebase and submit again")
                 url, auth = self.remote(repo)
+                source = "" if req.delete else req.sha
                 result = await git.run(
-                    [*args, "--", url, f"{req.sha}:refs/heads/{req.target}"],
+                    [*args, "--", url, f"{source}:refs/heads/{req.target}"],
                     git_dir=path,
                     timeout=git.NETWORK_TIMEOUT_S,
                     check=False,
@@ -817,6 +936,22 @@ class RepoService:
                     f"update refs/upstream/heads/{req.target} {req.sha}\n"
                     f"update refs/heads/{req.target} {req.sha}\n"
                 )
+                if req.delete:
+                    text = (
+                        f"delete refs/upstream/heads/{req.target}\ndelete refs/heads/{req.target}\n"
+                    )
+                routes = [r for r in repo.routes if r.target != req.target]
+                if req.scope == "route":
+                    routes.append(
+                        PublishRoute(
+                            agent=req.requested_by,
+                            source=req.source,
+                            target=req.target,
+                            sha=req.sha,
+                        )
+                    )
+                if routes != repo.routes:
+                    self._update(repo.id, routes=routes)
                 try:
                     await git.run(["update-ref", "--stdin"], git_dir=path, stdin=text.encode())
                 except GitError as exc:
@@ -831,7 +966,7 @@ class RepoService:
         text = result.stdout + "\n" + result.stderr
         if "stale info" in text:
             return (
-                f"{req.target} on the forge moved since the last fetch, so the forced push was "
+                f"{req.target} on the forge moved since the last fetch, so the push was "
                 "refused: fetch, look at what changed, rebase and ask again"
             )
         if "non-fast-forward" in text or "fetch first" in text:
@@ -842,7 +977,29 @@ class RepoService:
             )
         return git.explain(result.stderr) or f"git push failed ({result.code})"
 
-    async def approve(self, request_id: str) -> PublishRequest:
+    @staticmethod
+    def _route_allowed(repo: Repo, req: PublishRequest) -> bool:
+        return bool(
+            req.requested_by
+            and not req.force
+            and not req.delete
+            and req.push in ("new", "fast_forward")
+            and not RepoService._protected(repo, req.target)
+        )
+
+    @classmethod
+    def _matches_route(cls, repo: Repo, req: PublishRequest) -> bool:
+        return (
+            cls._route_allowed(repo, req)
+            and req.push == "fast_forward"
+            and any(
+                (r.agent, r.source, r.target, r.sha)
+                == (req.requested_by, req.source, req.target, req.expected_sha)
+                for r in repo.routes
+            )
+        )
+
+    async def approve(self, request_id: str, scope: ApprovalScope = "once") -> PublishRequest:
         req = self.request(request_id)
         if req.status != "pending":
             raise RepoConflict(f"the request is already {req.status}")
@@ -850,11 +1007,16 @@ class RepoService:
             repo = self.get(req.repo_id)
         except NotFound:
             raise RepoConflict("the repo of this request was removed") from None
+        req.scope = scope
         req.decided_at = now_iso()
         req = await self._execute(repo, req)
         self._resolve_attention(req)
         if req.status == "published":
-            note = f"published {req.source} to {repo.name}:{req.target} (approved by the user)"
+            action = "deleted" if req.delete else f"published {req.source} to"
+            note = (
+                f"{action} {req.forge_project or repo.name}:{req.target} "
+                f"(approved by the user, scope: {req.scope}; no other actions approved)"
+            )
             if req.output:
                 note += "\nThe forge said:\n" + req.output
         else:
@@ -863,6 +1025,10 @@ class RepoService:
         return req
 
     async def reject(self, request_id: str) -> PublishRequest:
+        async with self.lock(self.request(request_id).repo_id):
+            return self._reject(request_id)
+
+    def _reject(self, request_id: str) -> PublishRequest:
         req = self.request(request_id)
         if req.status != "pending":
             raise RepoConflict(f"the request is already {req.status}")
@@ -1108,11 +1274,27 @@ class RepoService:
         target: str | None,
         force: bool,
         reason: str,
+        *,
+        expected_project: str | None = None,
+        delete: bool = False,
     ) -> PublishRequest:
-        """Every publish an agent asks for waits for the user; no setting skips that."""
-        req = await self._prepare(repo, branch, target, force, agent.id)
+        if delete and (not reason.strip() or target != branch or force):
+            raise RepoConflict("deletion requires one branch and a reason")
+        async with self.lock(repo.id):
+            repo = self.get(repo.id)
+            if expected_project is not None and (
+                not expected_project or repo.push_project != expected_project
+            ):
+                raise RepoConflict(
+                    f"expected {expected_project!r}, {repo.name} pushes to {repo.push_project!r}"
+                )
+            req = await self._prepare(repo, branch, target, force, agent.id, delete)
         req.reason = reason
-        protected = any(fnmatch.fnmatchcase(req.target, glob) for glob in repo.protected)
+        if self._matches_route(repo, req):
+            req.scope = "route"
+            self._save_request(req, repo.project_id, insert=True)
+            return await self._execute(repo, req, automatic=True)
+        protected = self._protected(repo, req.target)
         summary = publish_summary(agent.name, repo.name, req, protected)
         attention = self._attention()
         if attention is not None:
@@ -1139,7 +1321,7 @@ class RepoService:
             shared = self.services.runtimes.get(agent.runtime).agent_paths(agent).shared
         except Exception:  # noqa: BLE001
             shared = str(self.mirror(repo).parent.parent)
-        return f"{str(shared).rstrip('/')}/repos/{repo.name}.git"
+        return f"{str(shared).rstrip('/')}/repos/{repo.storage_name}.git"
 
     # ------------------------------------------------------------------ shares
 

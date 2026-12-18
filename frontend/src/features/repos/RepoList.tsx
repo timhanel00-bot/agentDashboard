@@ -51,7 +51,7 @@ function PublishForm({ repo, branch, onDone }: { repo: Repo; branch: Branch; onD
             }
           }}
         >
-          Publish to {repo.name}
+          Publish to {repo.push_project || repo.name}
         </Button>
         <Button size="sm" variant="ghost" onClick={onDone}>
           Close
@@ -409,6 +409,10 @@ function LocalPathEditor({ repo, save, busy }: { repo: Repo; save: (path: string
 
 function RepoRow({ repo }: { repo: Repo }) {
   const [open, setOpen] = useState(false);
+  const [name, setName] = useState(repo.name);
+  useEffect(() => setName(repo.name), [repo.name]);
+  const ci = repo.ci_project || repo.push_project;
+  const changes = repo.change_project || ci;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const run = async (fn: () => Promise<unknown>) => {
@@ -471,6 +475,37 @@ function RepoRow({ repo }: { repo: Repo }) {
         </div>
       )}
       <div className="sh-muted">Last fetch: {when(repo.last_fetch_at)}</div>
+      <Row>
+        <TextInput aria-label={`Entry name of ${repo.name}`} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button size="sm" disabled={busy || !name.trim() || name.trim() === repo.name}
+          onClick={() => void run(() => reposApi.update(repo.id, { name: name.trim() }))}>Rename</Button>
+        <select aria-label={`Repository role of ${repo.name}`} value={repo.role} disabled={busy}
+          onChange={(e) => void run(() => reposApi.update(repo.id, { role: e.target.value as Repo['role'] }))}>
+          <option value="unclassified">Unclassified</option>
+          <option value="owned">Owned</option>
+          <option value="fork">Fork</option>
+          <option value="upstream">Upstream</option>
+        </select>
+        {(repo.role === 'upstream' || (repo.role === 'unclassified' && repo.push_project)) &&
+          <Badge tone="warning">Agent pushes and deletions blocked</Badge>}
+      </Row>
+      {repo.push_project && (
+        <Row>
+          <strong>Push {repo.push_project}</strong>
+          <span>MR/PR {changes}</span><span>CI {ci}</span>
+          {(ci !== repo.push_project || changes !== repo.push_project) && <Badge tone="warning">Projects differ</Badge>}
+        </Row>
+      )}
+      {repo.routes.length > 0 && (
+        <Stack gap={1}>
+          {repo.routes.map((route) => (
+            <code key={route.target}>{route.agent} · {route.source} → {repo.push_project || repo.name}:{route.target}</code>
+          ))}
+          <Button size="sm" disabled={busy} onClick={() => void run(() => reposApi.update(repo.id, { revoke_routes: true }))}>
+            Revoke all approved routes
+          </Button>
+        </Stack>
+      )}
       <UrlEditor repo={repo} busy={busy} save={(url) => run(() => reposApi.update(repo.id, { url }))} />
       <SshKeyEditor repo={repo} busy={busy} save={(key) => run(() => reposApi.update(repo.id, { ssh_key: key }))} />
       <ProtectedEditor repo={repo} save={(p) => void run(() => reposApi.update(repo.id, { protected: p }))} />

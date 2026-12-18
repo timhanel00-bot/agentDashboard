@@ -3,7 +3,6 @@ import json
 
 import pytest
 
-from agent_dashboard.messaging.models import Refused
 from agent_dashboard.messaging.wake import WakeScheduler
 from agent_dashboard.testing import await_until
 
@@ -62,14 +61,18 @@ async def test_message_read_during_turn_gets_no_nudge(net):
     assert net.router.get(message.id).delivery[b.id] == "read"
 
 
-async def test_agents_cannot_message_a_stopped_agent_but_the_user_can(net):
-    """An agent's message reaches running agents only; the user's waits for the start."""
-    a, b = net.agent("alice"), net.agent("bob", state="stopped")
-    net.edge(a.id, b.id)
+@pytest.mark.parametrize("state", ["stopped", "error"])
+@pytest.mark.parametrize("sender", ["agent", "user", "channel"])
+async def test_offline_messages_wait_for_start(net, state, sender):
+    a, b = net.agent("alice"), net.agent("bob", state=state)
+    channel = net.edge(a.id, b.id)
     await net.start(a)
-    with pytest.raises(Refused, match="not running.*not running: bob"):
-        net.router.send(a.id, "bob", "later")
-    message = net.router.send("user", "bob", "later")
+    message = net.router.send(
+        "user" if sender == "user" else a.id,
+        channel.name if sender == "channel" else "bob",
+        "later",
+        to_all=sender == "channel",
+    )
     assert message.delivery[b.id] == "queued"
     await net.start(b)
     await await_until(lambda: nudges(net, b))

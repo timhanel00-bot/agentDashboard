@@ -72,9 +72,9 @@ can reach by drawing channels between agents.
   it, run `export AGENT_NET_DIR={mailbox}` first. `anet --help` lists every command.
 - `anet peers` shows your channels and, per peer, whether it runs and whether you may send,
   receive and attach files. Messages are direct: `anet send <peer> <text>` reaches one
-  running agent over a channel you share (`--text-file F` for long text, `--file PATH` to
+  agent over a channel you share (`--text-file F` for long text, `--file PATH` to
   attach a file, `--reply-to ID` to answer a message). `anet send --all <channel|group>
-  <text>` reaches everyone running on it, for news all of them need. `anet send user <text>`
+  <text>` includes offline peers. Messages wait until startup. `anet send user <text>`
   reaches the user.
 - New messages arrive as a `[network]` prompt between your turns. `anet inbox --unread` lists
   unread messages, `anet read <id>` shows one, and `anet wait --timeout 300` blocks until the

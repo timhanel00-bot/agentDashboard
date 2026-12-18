@@ -11,6 +11,7 @@ from agent_dashboard.capabilities.registry import (
     OPTION_OF,
     USER_GRANTED,
     effective_capabilities,
+    is_orchestrator,
 )
 from agent_dashboard.capabilities.service import AuditEntry, ControlService
 from agent_dashboard.domain.base import DomainModel
@@ -71,13 +72,16 @@ def control_instructions(agent: AgentNode) -> str:
         if op.capability in held or (op.available is not None and op.usable_by(agent, held)):
             args = ", ".join(
                 f"{name}{'' if spec['required'] else '?'}"
-                for name, spec in op.usage()["args"].items()
+                for name, spec in op.usage(agent)["args"].items()
             )
             lines.append(f"- `{op.name}` {{{args}}}: {op.summary}")
     off = [
         o
         for o, base in OPTION_OF.items()
-        if base in held and o not in held and o not in USER_GRANTED
+        if base in held
+        and o not in held
+        and o not in USER_GRANTED
+        and not (o == "repos.publish" and is_orchestrator(agent))
     ]
     if off:
         lines += [

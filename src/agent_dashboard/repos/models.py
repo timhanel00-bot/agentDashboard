@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from agent_dashboard.domain.base import DomainModel
 
@@ -54,7 +54,40 @@ class RepoShareCreate(BaseModel):
     name: str | None = None
 
 
+RepoRole = Literal["unclassified", "fork", "upstream", "owned"]
+ApprovalScope = Literal["once", "route"]
+
+
+class PublishRoute(DomainModel):
+    agent: str
+    source: str
+    target: str
+    sha: str
+
+
 class Repo(DomainModel):
+    role: RepoRole = "unclassified"
+    mirror_name: str | None = None
+    routes: list[PublishRoute] = Field(default_factory=list)
+
+    @property
+    def storage_name(self) -> str:
+        return self.mirror_name or self.name
+
+    @property
+    def destination(self) -> tuple[str, str]:
+        from agent_dashboard.repos.ci import CiError, forge_project
+
+        try:
+            return forge_project(self.url)
+        except CiError:
+            return "", ""
+
+    @computed_field
+    @property
+    def push_project(self) -> str:
+        return self.destination[1]
+
     id: str
     project_id: str
     # Slug, unique in the project; the mirror is ``<shared>/repos/<name>.git``.
@@ -103,6 +136,7 @@ class RepoNewToken(BaseModel):
 
 
 class RepoCreate(BaseModel):
+    role: RepoRole = "unclassified"
     model_config = ConfigDict(extra="forbid")
 
     project_id: str
@@ -123,6 +157,9 @@ class RepoCreate(BaseModel):
 
 
 class RepoPatch(BaseModel):
+    name: str | None = None
+    role: RepoRole | None = None
+    revoke_routes: bool = False
     model_config = ConfigDict(extra="forbid")
 
     # Another URL for the same repo (e.g. ssh instead of https). A token of another host and an
@@ -212,6 +249,8 @@ class ChangeRequest(DomainModel):
     # Project of the pull or merge request, and the one of the source branch (a fork).
     project: str
     source_project: str
+    host: str = ""
+    target_override: bool = False
     # The project ``project`` is a fork of, "" when it is none (shown so a pull request that
     # stays in a fork is not mistaken for one upstream).
     project_fork_of: str = ""
@@ -268,6 +307,12 @@ class PublishBody(BaseModel):
 
 
 class PublishRequest(DomainModel):
+    scope: ApprovalScope = "once"
+    forge_host: str = ""
+    role: RepoRole = "unclassified"
+    expected_sha: str | None = None
+    destination_key: str = ""
+    delete: bool = False
     id: str
     repo_id: str
     # Agent id, or null when the user started it.

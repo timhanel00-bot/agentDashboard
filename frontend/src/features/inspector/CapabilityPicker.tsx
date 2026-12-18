@@ -53,16 +53,19 @@ function Group({ label, on, total, ticked, children }: { label: string; on: numb
 
 export function CapabilityPicker({
   value,
+  topLevel = false,
   role,
   onChange,
 }: {
+  topLevel?: boolean;
   value: string[];
   role: Role;
   onChange: (capabilities: string[]) => void;
 }) {
   const granted: string[] = { manager: MANAGER_CAPABILITIES, coordinator: COORDINATOR_CAPABILITIES, plain: [] }[role];
   const isGranted = (id: string) => granted.includes(id);
-  const isUnused = (id: string) => role === 'coordinator' && CHANGE_CAPABILITIES.includes(id);
+  const isUnused = (id: string) => (role === 'coordinator' && CHANGE_CAPABILITIES.includes(id)) ||
+    (topLevel && role === 'manager' && id === 'repos.publish');
   const isOn = (id: string) => isGranted(id) || (!isUnused(id) && value.includes(id));
   const box = ({ id, label, optionOf, requires, without, onlyWith }: Capability) => (
     <div key={id} className={(optionOf || requires) && 'ad-settings__option'}>
@@ -73,7 +76,7 @@ export function CapabilityPicker({
             <span className="ad-muted">
               {label}
               {isGranted(id) && ` · from the ${role} role`}
-              {isUnused(id) && ' · never used by a coordinator'}
+              {isUnused(id) && (role === 'manager' ? ' · disabled for top-level managers' : ' · never used by a coordinator')}
               {onlyWith && isOn(id) && !isOn(onlyWith) && ` · no effect now: ${onlyWith} is off`}
             </span>
           </span>

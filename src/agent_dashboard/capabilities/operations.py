@@ -112,9 +112,11 @@ class Operation:
             return self.capability in held
         return self.available is None or self.available(agent)
 
-    def usage(self) -> dict[str, Any]:
+    def usage(self, agent: AgentNode | None = None) -> dict[str, Any]:
         fields = {}
         for field_name, field in self.args.model_fields.items():
+            if field_name == "target_project" and agent and not agent.options.cross_project:
+                continue
             annotation = getattr(field.annotation, "__name__", None) or str(field.annotation)
             fields[field_name] = {
                 "type": annotation.replace("typing.", ""),
@@ -303,7 +305,9 @@ class NoArgs(Args):
 )
 async def control_list(call: Call, args: NoArgs) -> dict[str, Any]:
     held = effective_capabilities(call.caller)
-    allowed = [op.usage() for op in OPERATIONS.values() if op.usable_by(call.caller, held)]
+    allowed = [
+        op.usage(call.caller) for op in OPERATIONS.values() if op.usable_by(call.caller, held)
+    ]
     return {
         "role": call.caller.options.role,
         "capabilities": sorted(held),

@@ -20,7 +20,8 @@ export const reposApi = {
   unshare: (shareId: string) =>
     unwrap(api.DELETE('/api/repos/shares/{share_id}', { params: { path: { share_id: shareId } } })),
   requests: (project: string) => unwrap(api.GET('/api/repos/requests', { params: { query: { project } } })),
-  approve: (id: string) => unwrap(api.POST('/api/repos/requests/{request_id}/approve', request(id))),
+  approve: (id: string, scope: 'once' | 'route' = 'once') =>
+    unwrap(api.POST('/api/repos/requests/{request_id}/approve', { params: { path: { request_id: id }, query: { scope } } })),
   changes: (project: string) => unwrap(api.GET('/api/repos/changes', { params: { query: { project } } })),
   approveChange: (id: string) => unwrap(api.POST('/api/repos/changes/{request_id}/approve', request(id))),
   rejectChange: (id: string) => unwrap(api.POST('/api/repos/changes/{request_id}/reject', request(id))),

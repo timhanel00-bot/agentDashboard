@@ -7,7 +7,7 @@ description: Where the dashboard's git repos are, how to clone them, branch, and
 
 The dashboard keeps a read-only bare mirror of each repo of your level in the shared folder.
 You never push to a forge (GitHub, GitLab) yourself and you hold no forge credential: the host
-does every push, after the user or a RepoController agreed.
+pushes only under user approval. Never switch to pushing upstream if a merge route fails.
 
 ## Find and clone
 
@@ -42,5 +42,5 @@ does every push, after the user or a RepoController agreed.
 Publishing is not your step. Tell the reviewer (or whoever gave you the task) the repo, the
 ref `anet repo submit` printed, the target branch and the evidence (tests, commands, exit
 codes). The reviewer sends a push request to the RepoController, which asks the host; the user
-approves each push. If nobody of that kind is connected, ask the
+approves the push or an exact route. If nobody of that kind is connected, ask the
 user.

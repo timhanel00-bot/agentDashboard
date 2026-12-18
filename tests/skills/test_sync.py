@@ -168,3 +168,31 @@ def test_skills_api(client, tmp_path, monkeypatch):
     assert client.delete("/api/skills/demo").status_code == 204
     assert client.get("/api/skills/demo").status_code == 404
     wait_until(lambda: True)
+
+
+async def test_builtin_refresh_preserves_direct_edits(services, tmp_path):
+    skills = services.get("skills")
+    source = tmp_path / "source"
+    bundled = source / "rules" / "SKILL.md"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text(skill_md("rules", "original"))
+    assert skills.seed_builtins(source) == ["rules"]
+    bundled.write_text(skill_md("rules", "revised"))
+    assert skills.seed_builtins(source) == ["rules"]
+    live = skills.store.root / "rules" / "SKILL.md"
+    live.write_text(skill_md("rules", "local rule"))
+    bundled.write_text(skill_md("rules", "third"))
+    assert skills.seed_builtins(source) == []
+    assert "local rule" in live.read_text()
+
+
+async def test_first_upgrade_preserves_untracked_builtin_edits(services, tmp_path):
+    skills = services.get("skills")
+    original = {"SKILL.md": skill_md("rules", "manual edit").encode()}
+    skills.store.put("rules", original, "builtin")
+    source = tmp_path / "source"
+    bundled = source / "rules" / "SKILL.md"
+    bundled.parent.mkdir(parents=True)
+    bundled.write_text(skill_md("rules", "changed upstream"))
+    assert skills.seed_builtins(source) == []
+    assert skills.store.files("rules") == original

@@ -130,7 +130,7 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   drag an agent into the list to save it there. Each tab keeps its own order.
 - **Channels.** Drag from a card's handle to another card to draw a channel. Double-click its
   label to rename it; select it to rename or delete. Agents use the `anet` command inside
-  their container to send on channels; a new message nudges an idle recipient.
+  their container to send on channels. Offline recipients get their messages at startup.
 - **Groups and ports.** Drop an agent on another agent to make a group, or on a group to add
   it. Click a group to go inside. Channels that cross the group border appear as ports on the
   frame; wire a port to the members that should get those messages. Drag a member out of the
@@ -147,6 +147,23 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   level and below (`anet repo share --at`, `anet bundle place --at`), never above it.
   A top-level agent with "Reaches other projects" may also message agents of other projects
   (off by default; such agents carry a "cross-project" marker).
+- **Repos.** Check the push, MR/PR and CI projects together. Mark network entries as **Fork**
+  or **Owned** to allow agent push requests. **Upstream** and **Unclassified** block agent pushes
+  and branch deletions. Rename keeps the mirror, submitted branches and clone path.
+  Update any saved commands and bundles that refer to the entry by its old name.
+  Top-level managers delegate publishing. Give the publisher `repos.manage` and `repos.publish`.
+  - For a fork, check `anet repo list`, then use
+    `anet repo publish my-fork agents/dev/fix --project me/lib --to fix`.
+    **Approve once** covers only this push. **Approve this route** also allows later
+    fast-forwards from the same agent and source to that branch until revoked in Repos.
+    Editing the entry or fetching a different target tip clears the approval.
+    Force pushes, protected branches, recreations and deletions always need a new decision.
+  - To open a change from the published fork branch, a top-level agent with **Reaches other
+    projects** and `repos.pr` can use
+    `anet repo pr open my-fork fix --target-project team/lib --to main --title "Fix parsing"`.
+    This leaves the entry defaults unchanged. Every change request needs separate approval.
+  - After fetching, `anet repo delete-branch my-fork fix --reason "Merged"` asks to delete
+    that branch on the forge. `anet repo drop` only removes a submitted mirror branch.
 - **Tasks.** The automatic mode on top of the canvas. Write a to-do, drag it onto a project
   (or use its menu) and a group is made for it; drop presets on the card and the work starts:
   the highest-ranking member leads and gets the brief. Cards grow with the work, a side sheet
@@ -160,7 +177,10 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   shows the messages the agent received from peers. When an agent raises a blocker it lands in
   Attention (top bar) until you resolve it.
 - **Skills.** The Skills view edits the shared skill repository (with history). Assign skills
-  to an agent or a group in the inspector's Skills tab. Every agent has `network-messaging`.
+  to an agent or a group in the inspector's Skills tab. For standing rules, create a separate
+  skill and assign it to the project in Skills. It reaches existing and future agents, including
+  managers. To update an existing agent from its preset, choose **Add missing preset skills**
+  in its settings and save. This preserves personal skills and permissions.
 - **Files.** Two ways to give an agent host files and folders. In the *Copied in* tab, drop them or
   name a host path: the agent gets its own copy (or clone) and may change it. What is copied into
   a group reaches every member; remove it in the group. *Read-only* shares (tab, view and bundles)

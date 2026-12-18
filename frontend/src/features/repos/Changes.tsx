@@ -65,7 +65,8 @@ export function ChangeDetails({ request: r }: { request: ChangeRequest }) {
       <dl className="rp-publish__facts" data-testid={`change-facts-${r.id}`}>
         <dt>In</dt>
         <dd className="rp-publish__kind">
-          <strong>{r.project}</strong>
+          <strong>{r.host}/{r.project}</strong>
+          {r.target_override && <Badge tone="warning">One-time target</Badge>}
           {forkOf ? (
             <Badge tone="warning" title={`Stays in ${r.project}; nothing reaches ${forkOf}`}>
               your fork of {forkOf}, not upstream

@@ -366,6 +366,7 @@ class MessageRouter:
             "coordinator": agent.options.coordinator,
             "manager": agent.options.manager,
             "level": state.level(agent.id),
+            "cross_project": agent.options.cross_project,
             "capabilities": sorted(effective_capabilities(agent)),
             "files": {
                 "how": "anet send <peer> --file <path> (several allowed), from your workspace",
@@ -556,8 +557,6 @@ class MessageRouter:
         if channel is not None and channel.id not in state.channels:
             state = self.graph.load()  # a coordinator or manager just opened it
         recipients.discard(sender)
-        if sender != USER:
-            recipients = self._active_only(state, sender, recipients, to_all)
         if not recipients:
             where = f"channel {channel.name}" if channel else target
             raise Refused(
@@ -940,28 +939,6 @@ class MessageRouter:
             "back to you only)."
         )
 
-    def _active_only(
-        self, state: GraphState, sender: str, recipients: set[str], to_all: bool
-    ) -> set[str]:
-        """An agent's message reaches running agents only: a direct message to an inactive
-        agent is refused, a broadcast skips them (refused when nobody is left)."""
-
-        def live(node_id: str) -> bool:
-            node = state.nodes.get(node_id)
-            return node_id == USER or (isinstance(node, AgentNode) and node.state in LIVE_STATES)
-
-        inactive = {r for r in recipients if not live(r)}
-        if not inactive or (to_all and inactive != recipients):
-            return recipients - inactive
-        names = ", ".join(sorted(state.nodes[r].name for r in inactive if r in state.nodes))
-        raise Refused(
-            f"{names} {'is' if len(inactive) == 1 else 'are'} not running, and messages to "
-            "inactive agents are not delivered. "
-            + self._reachable_hint(state, sender)
-            + " If you need an inactive agent, tell the user (`anet send user <text>`) or "
-            "the manager that starts agents."
-        )
-
     def _reachable_hint(self, state: GraphState, sender: str) -> str:
         peers = {
             m
@@ -984,7 +961,7 @@ class MessageRouter:
             f"Your channels: {', '.join(channels)}; running agents you can message directly: "
             f"{', '.join(reach) or 'none'}"
             + (f" (not running: {', '.join(idle)})" if idle else "")
-            + ". `anet send --all <channel> <text>` reaches everyone running on a channel."
+            + ". `anet send --all <channel> <text>` includes offline peers, queued until startup."
         )
 
     def _store_and_deliver(
@@ -1045,7 +1022,11 @@ class MessageRouter:
             if recipient == USER:
                 continue
             node = state.nodes.get(recipient)
-            if isinstance(node, AgentNode) and self._write_inbox(node, message, state):
+            if (
+                isinstance(node, AgentNode)
+                and node.state in LIVE_STATES
+                and self._write_inbox(node, message, state)
+            ):
                 message.delivery[recipient] = "delivered"
         self.bus.publish("message", message)
         self.traffic.count(state, message)
