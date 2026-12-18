@@ -117,12 +117,13 @@ runpy.run_module("compute_mcp.mcp_server", run_name="__main__", alter_sys=True)
 
 
 # What the kit and the gateway are built from when ``AGENT_DASHBOARD_COMPUTEMCP_SRC`` is not set:
-# computeMCP is not on PyPI, so a pip requirement pinned to the tested commit: the head of
-# main of psychocoderHPC-bot/computeMCP (after PR #49): version 0.2.0 with several environments per
-# target, the CPU and memory limits of Docker containers, and Slurm jobs from a gateway that shares
-# no storage with the cluster.
-COMPUTEMCP_REF = "038151ec481913c471556b248d0fe43c4937ab23"
-DEFAULT_SOURCE = f"git+https://github.com/psychocoderHPC-bot/computeMCP@{COMPUTEMCP_REF}"
+# computeMCP is not on PyPI, so a pip requirement pinned to the tested commit: the branch
+# fix/queue-deploy-and-discovery of timhanel00-bot/computeMCP, which is the open pull request #52 of
+# psychocoderHPC-bot/computeMCP (policy-controlled Slurm queues, queue-local environments) with the
+# fixes of #53 on top. A configuration without queues keeps working unchanged. The pin goes back to
+# psychocoderHPC-bot/computeMCP once both are merged.
+COMPUTEMCP_REF = "ab5211e17a4cbdf022c587ec87642b13ed212824"
+DEFAULT_SOURCE = f"git+https://github.com/timhanel00-bot/computeMCP@{COMPUTEMCP_REF}"
 
 
 def source_spec() -> str:
