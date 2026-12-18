@@ -754,19 +754,15 @@ def cmd_repo_publish(box: str, args: argparse.Namespace) -> int:
     if args.reason:
         params["reason"] = args.reason
     result = control(box, "repos.publish", params, args.timeout)
+    project = (
+        f"{result['forge_host']}/{result['push_project']}"
+        if result.get("forge_host")
+        else args.repo
+    )
     print(
-        "{}: {} -> {} ({} commit(s), request {})".format(
-            result.get("result"),
-            result.get("source"),
-            (
-                f"{result['forge_host']}/{result['push_project']}:"
-                if result.get("forge_host")
-                else ""
-            )
-            + result["target"],
-            result.get("commits"),
-            result.get("request"),
-        )
+        f"{result['result']}: mirror {project}:{result['source']} -> "
+        f"forge {project}:{result['target']} ({result['commits']} commit(s), "
+        f"request {result['request']})"
     )
     if result.get("push") == "new":
         print("NEW branch: this creates or recreates the target on the forge.")

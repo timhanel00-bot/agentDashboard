@@ -670,4 +670,5 @@ async def test_cli_shows_real_push_destination_and_rejects_mismatch(services, fo
     assert not repos.requests(repo.project_id)
     code, out, err = await anet(services, ctl, *cmd, "mine/lib")
     assert code == 0, err
-    assert "example.org/mine/lib:fix" in out and "NEW branch" in out
+    assert "mirror example.org/mine/lib:refs/heads/main -> forge example.org/mine/lib:fix" in out
+    assert "NEW branch" in out

@@ -67,7 +67,9 @@ function PushBadge({ request }: { request: PublishRequest }) {
 /** Where a publish goes and what it does: repo, from, to, kind of push, commits. */
 export function PublishDetails({ request }: { request: PublishRequest }) {
   const repo = useRepos((s) => s.repos.find((r) => r.id === request.repo_id));
-  const project = request.forge_project;
+  // Use only the saved route. An entry can change URL after an approval.
+  const project = [request.forge_host, request.forge_project].filter(Boolean).join('/');
+  const location = project || (request.destination_key ? repo?.name ?? request.repo_id : 'Project not recorded');
   const overwrites = request.overwrites;
   const pending = request.status === 'pending';
   return (
@@ -76,16 +78,21 @@ export function PublishDetails({ request }: { request: PublishRequest }) {
         <dt>Repo</dt>
         <dd>
           <strong>{repo?.name ?? request.repo_id}</strong>
-          {project && <strong> · {request.forge_host}/{project} · {request.role}</strong>}
+          {request.role && request.role !== 'unclassified' && <span> · {request.role}</span>}
         </dd>
-        <dt>{request.delete ? 'Delete at' : 'From'}</dt>
+        {!request.delete && (
+          <>
+            <dt>From</dt>
+            <dd>
+              <span className="sh-muted">Dashboard mirror · </span>
+              <code>{location}:{branchName(request.source)}</code>
+            </dd>
+          </>
+        )}
+        <dt>{request.delete ? 'Delete' : 'To'}</dt>
         <dd>
-          {!request.delete && <code>{branchName(request.source)} </code>}
-          <code>{request.sha.slice(0, 12)}</code>
-        </dd>
-        <dt>To</dt>
-        <dd>
-          <code>{request.target}</code> <span className="sh-muted">on the forge</span>
+          <span className="sh-muted">Forge · </span>
+          <code>{location}:{request.target}</code>
           {isProtected(repo?.protected, request.target) && (
             <>
               {' '}
@@ -93,6 +100,7 @@ export function PublishDetails({ request }: { request: PublishRequest }) {
             </>
           )}
         </dd>
+        {request.sha && <><dt>Commit</dt><dd><code>{request.sha.slice(0, 12)}</code></dd></>}
         {request.expected_sha && !request.delete && (
           <><dt>Expected tip</dt><dd><code>{request.expected_sha.slice(0, 12)}</code></dd></>
         )}
@@ -144,7 +152,8 @@ function useAgentName(id: string | null): string {
 /** Approve and Reject for one pending request. */
 export function DecideButtons({ request }: { request: PublishRequest }) {
   const repo = useRepos((s) => s.repos.find((r) => r.id === request.repo_id));
-  const allowRoute = repo && request.requested_by && !request.force && !request.delete &&
+  const legacy = !request.destination_key || request.expected_sha == null;
+  const allowRoute = !legacy && repo && request.requested_by && !request.force && !request.delete &&
     ['new', 'fast_forward'].includes(request.push) && repo.default_branch !== request.target &&
     !isProtected(repo.protected, request.target);
   const [busy, setBusy] = useState(false);
@@ -162,8 +171,9 @@ export function DecideButtons({ request }: { request: PublishRequest }) {
   };
   return (
     <>
+      {legacy && <p className="ad-error">This request lacks a pinned destination or branch state. Reject it and request a fresh push.</p>}
       <Row>
-        <Button size="sm" variant="primary" disabled={busy} onClick={() => void run(() => reposApi.approve(request.id))}>
+        <Button size="sm" variant="primary" disabled={busy || legacy} onClick={() => void run(() => reposApi.approve(request.id))}>
           {request.delete ? 'Delete branch once' : 'Approve once'}
         </Button>
         {allowRoute && (

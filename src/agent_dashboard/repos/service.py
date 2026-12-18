@@ -102,8 +102,12 @@ def publish_summary(agent: str, repo: str, req: PublishRequest, protected: bool)
             f"Reason: {req.reason} [request {req.id}]"
         )
     subjects = "; ".join(c.subject for c in req.commits[:5]) or "no new commits"
+    route = f"{branch_name(req.source)} -> {req.target}"
+    if req.forge_project:
+        project = f"{req.forge_host}/{req.forge_project}"
+        route = f"mirror {project}:{branch_name(req.source)} -> forge {project}:{req.target}"
     return (
-        f"{agent} asks to {what}: {branch_name(req.source)} -> {req.target}"
+        f"{agent} asks to {what}: {route}"
         f"{' (protected branch)' if protected else ''} in {where}; "
         f"{_count(req.commits)}: {subjects}. Push only, no pull or merge request is opened."
         + (f" Reason: {req.reason}" if req.reason else "")

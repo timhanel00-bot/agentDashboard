@@ -83,9 +83,20 @@ describe('repos view', () => {
     render(<ReposView params={{}} close={() => {}} />);
     const card = await screen.findByTestId('publish-q1');
     expect(card.textContent).toContain('acme/webapp');
-    expect(card.textContent).toContain('agents/coder/fix-login');
+    expect(card.textContent).toContain('Dashboard mirror · github.com/acme/webapp:agents/coder/fix-login');
+    expect(card.textContent).toContain('Forge · github.com/acme/webapp:fix-login');
     expect(card.textContent).toContain('New branch on the forge');
     expect(card.textContent).toContain('No pull request is opened');
+  });
+
+  it('keeps both repository names on historical pushes even when the host was not recorded', () => {
+    render(<PublishDetails request={{
+      ...pending, status: 'published', forge_project: 'TimHanel00/alpaka', forge_host: '',
+      source: 'refs/heads/agents/worker-large/feature/randChunkSize', target: 'feature/randEngineChunk-lib',
+    }} />);
+    const card = screen.getByTestId('publish-q1');
+    expect(card.textContent).toContain('Dashboard mirror · TimHanel00/alpaka:agents/worker-large/feature/randChunkSize');
+    expect(card.textContent).toContain('Forge · TimHanel00/alpaka:feature/randEngineChunk-lib');
   });
 
   it('marks a force push and lists the commits it removes', async () => {
