@@ -146,6 +146,7 @@ class FakeComputeGateway:
         self._sync_routes()
         self.clients_: dict[str, dict] = {}
         self.jobs_: list[dict] = []
+        self.partitions_: list[dict] = []
         self.calls: list[tuple] = []
         self.up = True
         self.connect_error: str | None = None
@@ -252,12 +253,27 @@ class FakeComputeGateway:
         self.calls.append(("open", target, factor))
         return await self.connect(target, factor)
 
-    async def preview(self, target: str, overrides: dict) -> dict:
-        """A small stand-in for computeMCP's renderer: manual options, then the request."""
-        from agent_dashboard.bridge.gateway import GatewayError
+    async def preview(self, target: str, overrides: dict, queue: str | None = None) -> dict:
+        """A small stand-in for computeMCP's renderer: manual options, then the request. A
+        machine with job kinds renders only a kind the dashboard's client is granted there."""
+        from agent_dashboard.bridge.gateway import GatewayError, _load_merged
 
         self._check()
-        self.calls.append(("preview", target, dict(overrides)))
+        self.calls.append(("preview", target, dict(overrides), *([queue] if queue else [])))
+        machine = self._slurm(target)
+        kinds = (machine.get("slurm") or {}).get("queues") or {}
+        if kinds:
+            queue = queue or machine["slurm"]["default-queue"]
+            clients = _load_merged(self.files.config).get("clients") or {}
+            granted = (clients.get("admin") or {}).get("allowed_queues") or {}
+            if queue not in kinds or queue not in granted.get(target, []):
+                raise GatewayError(404, f"target '{target}' or queue '{queue}' not found")
+            return {
+                "planned": {"plan": {"nodes": 1}},
+                "sbatch_args": [f"--partition={kinds[queue]['partition']}"],
+                "srun_args": [],
+                "connected": self.routes[target]["state"] == "connected",
+            }
         raw = self._slurm(target)
         sbatch = (raw.get("slurm") or {}).get("sbatch") or {}
         node, alloc = raw.get("node") or {}, raw.get("allocation") or {}
@@ -304,6 +320,14 @@ class FakeComputeGateway:
             "settings_conflict": False,
             "quota_available": True,
         }
+
+    async def partitions(self, target: str) -> dict:
+        """As computeMCP's ``discover_partitions``: nothing while the login is closed."""
+        self._check()
+        self.calls.append(("partitions", target))
+        if self.routes[target]["state"] != "connected":
+            return {"rows": [], "unavailable": True, "observed_at": None}
+        return {"rows": list(self.partitions_), "unavailable": False, "observed_at": "now"}
 
     async def shared(self, target: str, overrides: dict, factor: str | None = None) -> dict:
         self._check()

@@ -23,6 +23,7 @@ import { openBridgeTerminal, removeBridge, renameBridge, type Bridge } from '../
 import { unitColour } from '../bridge/units';
 import { idleText, type Gateway, type Model, type Unit } from './derive';
 import { Advanced, badHome, changedKeys, limitsLine, limitsOf, LimitsField, MachineLimits, MoreOptions, NextStart, type Options } from './EnvOptions';
+import { KindSheet, MachineKinds, NewKindSheet } from './KindSheet';
 import { BlockPanel, forget, LOGIN_TEXT, NameEdit } from './Machine';
 import { blockOf, containerText, duration, ledOf, stateOf } from './status';
 import { changeEnvironment, connectUnit, stopUnit, useCompute, useNow, type Selection } from './store';
@@ -36,7 +37,9 @@ export function Sheet({ m, selection }: { m: Model; selection: Selection }) {
   else if (selection.kind === 'job') {
     const job = m.topology.jobs.find((j) => j.id === selection.id);
     body = job ? <JobSheet job={job} m={m} /> : <div className="cx-sheet__note">This job ended and is not listed any more.</div>;
-  } else if (selection.kind === 'machine') body = <MachineSheet id={selection.id} m={m} setup={selection.at === 'setup' ? selection : null} />;
+  } else if (selection.kind === 'job-kind') body = <KindSheet machine={selection.machine} name={selection.name} m={m} />;
+  else if (selection.kind === 'new-kind' && m.units[selection.id]) body = <NewKindSheet unit={m.units[selection.id]} presetId={selection.preset} m={m} />;
+  else if (selection.kind === 'machine') body = <MachineSheet id={selection.id} m={m} setup={selection.at === 'setup' ? selection : null} />;
   else if (selection.kind === 'task' && m.scopes[`node:${selection.id}`]) body = <TaskSheet id={selection.id} m={m} />;
   else if (selection.kind === 'scope' && m.scopes[selection.id]) body = <ScopeSheet id={selection.id} m={m} />;
   else if (selection.kind === 'gateway') {
@@ -560,6 +563,7 @@ function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | 
             </Section>
           )}
           {managers}
+          {machine && machine.configured && <MachineKinds machine={id} m={m} />}
           {machine && machine.configured && (
             <Section title="Where containers run">
               <SlurmEditor machine={id} name={name} setup={setup} unit={machine} />

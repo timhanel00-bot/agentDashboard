@@ -544,6 +544,52 @@ in and starts the shared job with the defaults. Closing the login, a lost connec
 the gateway never ends a job; **Cancel job**, the time limit and Slurm do. Closing a bridge for a
 task cancels that task's private jobs.
 
+### Job kinds
+
+A cluster has partitions for different work, and one request does not fit all of them: a job for a
+partition without GPUs must not ask for one. A **job kind** names one sort of job of a machine: its
+partition, what a job gets, how long it runs, and optionally an account and a QoS. Each environment
+of the machine runs the kinds you place on it, so a CUDA environment can get GPU jobs and a plain
+one CPU jobs.
+
+The shelf has job kinds next to the images. Drag one onto an environment of a Slurm machine (or
+click it with the environment selected):
+
+- The first time, the dashboard asks for the cluster's name as Slurm knows it (`ClusterName`). It
+  reads it over SSH, or you type it. The machine's jobs stay as they are until it has a kind.
+- Then you pick a partition. The list is read from the cluster and shows per partition the nodes,
+  how many are idle and how long a job may run; the ones that fit the kind come first. Reading it
+  needs an open login of the machine. A partition that is not listed can be typed.
+- A kind the machine has already is placed on another environment with one click.
+
+Each environment shows one lane per kind with the jobs of that kind. A click on a kind opens its
+panel: the size, the two times, the environments it is placed on, who runs the shared job, how many
+jobs one task may hold, and what Slurm gets for it.
+
+| Kind of the shelf | A job gets | For |
+|---|---|---|
+| GPU | 1 GPU and its share of the node's CPUs and memory; a task may ask for more GPUs up to the limit | 1 h, up to 8 h |
+| CPU | 8 CPUs and their share of the memory | 1 h, up to 8 h |
+| Test | 4 CPUs | 10 min, up to 30 min |
+| Custom | what you enter | |
+
+What to know:
+
+- As soon as a machine has one kind, each of its environments runs only the kinds placed on it. An
+  environment without a kind gets no jobs; its lane says so.
+- The shared job of a machine is of one kind. An environment that this kind is not placed on has no
+  shared job: its tasks submit their own.
+- A job that names no kind is of the machine's default kind. A task on an environment without the
+  default kind names the kind it wants.
+- A kind with GPUs starts a job with one GPU; a kind without starts it with all of its CPUs and
+  memory.
+- All tasks together run at most the number of jobs set for the machine.
+
+The kinds are computeMCP queues (`[targets.<machine>.slurm.queues.<kind>]` in the machine's file);
+which environment runs which kind is the dashboard's own grant and that of each task's client
+(`allowed_queues` in `config.toml`). The dashboard writes both and reloads the gateway once; when
+the gateway refuses, both files are put back.
+
 ## Updating the gateway
 
 Environments need computeMCP from the environments pull request, pinned by commit in

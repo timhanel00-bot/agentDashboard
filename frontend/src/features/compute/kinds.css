@@ -1,0 +1,383 @@
+/* Job kinds: their lanes in a unit, the shelf group, and their panels. Colours and spacing from
+   tokens.css. */
+
+/* A unit of a machine with job kinds: one row per kind, its name first, then its jobs. */
+.cx-lane--kinds {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.cx-kind-row {
+  display: grid;
+  grid-template-columns: 62px 1fr 1fr;
+  gap: 5px;
+  height: 21px;
+}
+
+.cx-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 21px;
+  padding: 0 6px 0 5px;
+  border: 1px solid color-mix(in srgb, var(--cx-kind) 55%, var(--color-border));
+  border-left: 3px solid var(--cx-kind);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--cx-kind) 10%, var(--color-surface));
+  color: var(--color-text);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cx-kind svg {
+  flex: none;
+  color: var(--cx-kind);
+}
+
+.cx-kind__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx-kind__mark {
+  margin-left: auto;
+  opacity: 0.8;
+}
+
+.cx-kind:hover,
+.cx-kind--selected {
+  border-color: var(--cx-kind);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cx-kind) 28%, transparent);
+}
+
+.cx-lane--none {
+  align-items: stretch;
+}
+
+.cx-lane__none {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 21px;
+  border: 1px dashed color-mix(in srgb, var(--color-warning, #d97706) 60%, var(--color-border));
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-muted, var(--color-text-faint));
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.cx-lane__none:hover {
+  color: var(--color-text);
+}
+
+/* A job kind is dragged: the lanes of Slurm units say where it can go. */
+.cx-map--kind-drag .cx-module--laned .cx-lane {
+  border-color: var(--graph-drop);
+  border-style: dashed;
+  background: color-mix(in srgb, var(--graph-drop) 7%, var(--color-surface));
+}
+
+.cx-map--kind-drag .cx-module--laned .cx-lane--over {
+  border-style: solid;
+  background: color-mix(in srgb, var(--graph-drop) 18%, var(--color-surface));
+  box-shadow: 0 0 0 3px var(--graph-drop-ring);
+}
+
+.cx-map--kind-drag .cx-module:not(.cx-module--laned) {
+  opacity: 0.45;
+}
+
+/* The shelf's second group. */
+.cx-shelf {
+  display: flex;
+  gap: 14px;
+}
+
+.cx-shelf__group--kinds {
+  padding-left: 14px;
+  border-left: 1px solid var(--color-border);
+}
+
+.cx-cartridge--kind {
+  --cx-vendor: hsl(255 58% 62%);
+  width: 104px;
+}
+
+.cx-cartridge--kind-gpu {
+  --cx-vendor: hsl(150 52% 46%);
+}
+
+.cx-cartridge--kind-cpu {
+  --cx-vendor: hsl(212 70% 58%);
+}
+
+.cx-cartridge--kind-test {
+  --cx-vendor: hsl(38 86% 54%);
+}
+
+.cx-cartridge--kind-custom {
+  border-style: dashed;
+}
+
+/* In the sheet. */
+.cx-kind-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: var(--space-2) 0;
+}
+
+.cx-sheet__h-note {
+  margin-left: 6px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.cx-partitions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 300px;
+  margin: var(--space-2) 0;
+  overflow-y: auto;
+}
+
+.cx-partition {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  padding: 7px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cx-partition:hover {
+  border-color: var(--color-border-strong);
+}
+
+.cx-partition--selected {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 25%, transparent);
+}
+
+.cx-partition--no {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cx-partition__name {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.cx-partition__load,
+.cx-partition__limit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  color: var(--color-text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cx-partition__shape {
+  color: var(--color-text-faint);
+  font-size: 11px;
+}
+
+.cx-partition__bar,
+.cx-budget__bar {
+  display: inline-block;
+  width: 34px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--color-surface-3);
+}
+
+.cx-partition__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--color-success, hsl(150 52% 46%));
+}
+
+.cx-kind-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--cx-kind) 45%, var(--color-border));
+  border-left: 3px solid var(--cx-kind);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--cx-kind) 5%, var(--color-surface));
+}
+
+.cx-kind-hand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding: var(--space-3);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 10px;
+}
+
+.cx-kind-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.cx-kind-grid--2 {
+  grid-template-columns: 1fr 1fr;
+}
+
+.cx-kind-size {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 6px;
+}
+
+.cx-kind-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+  background: var(--color-surface);
+}
+
+.cx-kind-tile__value {
+  font-size: 17px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.cx-kind-tile__value small {
+  color: var(--color-text-faint);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.cx-kind-tile__note {
+  color: var(--color-text-faint);
+  font-size: 10.5px;
+}
+
+.cx-kind-step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.cx-kind-num {
+  width: 64px;
+  text-align: center;
+}
+
+.cx-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  background: var(--color-surface);
+}
+
+.cx-stepper button {
+  width: 24px;
+  border: 0;
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cx-stepper button:disabled {
+  color: var(--color-text-faint);
+  cursor: default;
+  opacity: 0.5;
+}
+
+.cx-stepper output {
+  min-width: 30px;
+  padding: 3px 8px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: center;
+}
+
+.cx-kind-units {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: var(--space-2);
+}
+
+.cx-kind-line {
+  margin: 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.cx-budget {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--space-2);
+  color: var(--color-text-faint);
+  font-size: var(--font-size-sm);
+}
+
+.cx-budget__bar {
+  width: 80px;
+  height: 5px;
+}
+
+.cx-budget__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+}
+
+/* A job kind makes no environment: the free slot of a rack does not ask for it. */
+.cx-map--kind-drag .cx-slot:not(.cx-slot--closed) {
+  border-color: var(--color-border-strong);
+  color: inherit;
+}

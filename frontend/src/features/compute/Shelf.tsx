@@ -6,19 +6,26 @@ import { Disc } from 'lucide-react';
 import { motion } from 'motion/react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { IMAGES } from '../bridge/AddBridge';
+import type { KindPreset } from './kinds';
+import { KindGroup } from './KindShelf';
 
 export type Cartridge = (typeof IMAGES)[number];
 
 export function Shelf({
   empty,
   away,
+  kinds,
   onPick,
+  onPickKind,
 }: {
   /** No machine yet: the shelf says how to add the first one. */
   empty: boolean;
   /** A form is open in a rack: the image is chosen, and the shelf would cover the form. */
   away: boolean;
+  /** A machine runs its containers in Slurm jobs: the shelf has job kinds for it. */
+  kinds: boolean;
   onPick: (image: Cartridge, e: ReactPointerEvent) => void;
+  onPickKind: (preset: KindPreset, e: ReactPointerEvent) => void;
 }) {
   return (
     <motion.div
@@ -27,19 +34,22 @@ export function Shelf({
       animate={{ y: away ? 130 : 0, opacity: away ? 0 : 1, visibility: away ? 'hidden' : 'visible' }}
       transition={{ delay: away ? 0 : 0.1, type: 'spring', stiffness: 220, damping: 26 }}
     >
-      <div className="cx-shelf__label">
-        Images{' '}
-        <span className="cx-shelf__hint">
-          {empty
-            ? '· what a container starts from; add your first machine above, or drag an image onto it'
-            : '· drag one onto a machine to add an environment there'}
-        </span>
+      <div className="cx-shelf__group">
+        <div className="cx-shelf__label">
+          Images{' '}
+          <span className="cx-shelf__hint">
+            {empty
+              ? '· what a container starts from; add your first machine above, or drag an image onto it'
+              : '· drag one onto a machine to add an environment there'}
+          </span>
+        </div>
+        <div className="cx-shelf__row">
+          {IMAGES.map((image) => (
+            <CartridgeView key={image.short} image={image} onPick={onPick} />
+          ))}
+        </div>
       </div>
-      <div className="cx-shelf__row">
-        {IMAGES.map((image) => (
-          <CartridgeView key={image.short} image={image} onPick={onPick} />
-        ))}
-      </div>
+      {kinds && <KindGroup onPick={onPickKind} />}
     </motion.div>
   );
 }

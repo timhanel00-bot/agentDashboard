@@ -56,8 +56,14 @@ export const SIZES = {
 /** Tiles in a lane: two in a row, at most two rows (the rest is "+n"). */
 export const LANE_TILES = 4;
 
-/** Rows of the job lane: the jobs, and the start tile when no shared job runs. */
-export function laneRows(jobs: { unit: string; kind: string; state: string }[], unit: string): number {
+/** Rows of the job lane. A machine with job kinds: one row per kind of the unit (one that says
+ * so where there is none). Else: the jobs, and the start tile when no shared job runs. */
+export function laneRows(
+  jobs: { unit: string; kind: string; state: string }[],
+  unit: string,
+  kinds?: { kinds: { units: string[] }[] } | null,
+): number {
+  if (kinds?.kinds.length) return Math.max(1, kinds.kinds.filter((k) => k.units.includes(unit)).length);
   const own = jobs.filter((j) => j.unit === unit);
   const start = own.some((j) => j.kind === 'shared' && j.state !== 'terminal') ? 0 : 1;
   return Math.min(LANE_TILES, own.length + start) > 2 ? 2 : 1;
@@ -236,7 +242,8 @@ export function layout(topology: Topology, ui: UiState, given?: Model): Layout {
     let my = y + S.rackHead;
     for (const unit of units) {
       const laned = unit.jobs && unit.configured;
-      const laneH = laned ? laneRows(topology.jobs, unit.id) * S.laneRow + S.lanePad : 0;
+      const kinds = topology.job_kinds?.find((k) => k.machine === group.id);
+      const laneH = laned ? laneRows(topology.jobs, unit.id, kinds) * S.laneRow + S.lanePad : 0;
       const rect = {
         x: machinesX + S.rackPad,
         y: my,
