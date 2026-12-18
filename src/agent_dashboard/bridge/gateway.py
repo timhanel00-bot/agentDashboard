@@ -11,6 +11,7 @@ dependency). ``GatewayClient`` is the seam the bridge service uses and tests rep
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import tomllib
@@ -125,6 +126,30 @@ class GatewayFiles:
             return self.operator_token.read_text().strip() or None
         except OSError:
             return None
+
+    def operator_client(self) -> str:
+        """The id of the client the dashboard's token belongs to ('' when it cannot be told)."""
+        token = self.admin_token()
+        if not token:
+            return ""
+        digest = "sha256:" + hashlib.sha256(token.encode()).hexdigest()
+        try:
+            listed = tomllib.loads(self.tokens.read_text()).get("tokens") or {}
+        except (OSError, ValueError):
+            listed = {}
+        for name, value in listed.items():
+            if value in (token, digest):
+                return str(name)
+        try:
+            known = tomllib.loads(self.config.read_text()).get("clients") or {}
+        except (OSError, ValueError):
+            known = {}
+        for name, table in known.items():
+            if isinstance(table, dict) and (
+                table.get("token") == token or table.get("token_hash") == digest
+            ):
+                return str(name)
+        return ""
 
     def targets(self) -> dict[str, TargetConfig]:
         """Targets from ``config.toml`` and its ``include`` chain. Raises ``OSError`` or
@@ -320,10 +345,30 @@ class GatewayClient:
             "POST", f"/v1/targets/{_q(target)}/open", body, timeout=CONNECT_TIMEOUT_S
         )
 
-    async def preview(self, target: str, overrides: dict[str, Any]) -> dict[str, Any]:
-        """What sbatch and srun would receive; computed by the gateway without a login."""
-        body = {"set": overrides} if overrides else {}
+    async def preview(
+        self, target: str, overrides: dict[str, Any], queue: str | None = None
+    ) -> dict[str, Any]:
+        """What sbatch and srun would receive; computed by the gateway without a login.
+        ``queue``: the job kind to render (none: the target's default)."""
+        body: dict[str, Any] = {"set": overrides} if overrides else {}
+        if queue:
+            body["queue"] = queue
         return await self.call("POST", f"/v1/targets/{_q(target)}/preview", body)
+
+    async def partitions(self, target: str) -> dict[str, Any]:
+        """The cluster's partitions as its scheduler reports them over the open login."""
+        rows: list[Any] = []
+        body: dict[str, Any] = {"operation": "discover_partitions"}
+        page: dict[str, Any] = {}
+        for _ in range(20):
+            page = await self.call(
+                "POST", f"/v1/targets/{_q(target)}/slurm", body, timeout=CONNECT_TIMEOUT_S
+            )
+            rows += page.get("rows") or []
+            if not page.get("next_cursor"):
+                break
+            body = {"operation": "discover_partitions", "cursor": page["next_cursor"]}
+        return {**page, "rows": rows}
 
     async def shared(
         self, target: str, overrides: dict[str, Any], factor: str | None = None

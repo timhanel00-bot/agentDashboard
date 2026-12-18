@@ -1050,6 +1050,18 @@
             ],
             "title": "Gpus Per Node"
           },
+          "job_kind": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Kind"
+          },
           "mem_per_node": {
             "anyOf": [
               {
@@ -3738,6 +3750,27 @@
         "title": "CloseRequest",
         "type": "object"
       },
+      "ClusterName": {
+        "description": "Slurm's name of a machine's cluster, read on its login host.",
+        "properties": {
+          "cluster": {
+            "default": "",
+            "title": "Cluster",
+            "type": "string"
+          },
+          "problem": {
+            "default": "",
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cluster",
+          "problem"
+        ],
+        "title": "ClusterName",
+        "type": "object"
+      },
       "ComputeTopology": {
         "description": "Everything the Compute view draws: the gateway, the units, the scopes and the stored\noffer rules. What is effective where (nearest entry decides) is derived from these.",
         "properties": {
@@ -3750,6 +3783,13 @@
           },
           "gateway": {
             "$ref": "#/components/schemas/BridgeTargets"
+          },
+          "job_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/JobKinds"
+            },
+            "title": "Job Kinds",
+            "type": "array"
           },
           "jobs": {
             "items": {
@@ -3786,6 +3826,7 @@
           "scopes",
           "entries",
           "jobs",
+          "job_kinds",
           "mandates"
         ],
         "title": "ComputeTopology",
@@ -6207,6 +6248,357 @@
         "title": "InstantiateRequest",
         "type": "object"
       },
+      "JobKind-Input": {
+        "description": "One kind of job a machine's environments can run: a Slurm partition with the size of a\njob and the most it may ask for (a computeMCP queue profile).\n\ncomputeMCP fixes what a job starts with: a kind with GPUs starts with one GPU and its share\nof the node's CPUs and memory, and may ask for up to ``max_gpus``; a kind without GPUs\nstarts with all of ``node_cpus`` and ``node_memory_mib``, so these name the slice of a real\nnode a job gets, and a task may ask for less.",
+        "properties": {
+          "account": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^$|[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+            "title": "Account",
+            "type": "string"
+          },
+          "job_limit": {
+            "anyOf": [
+              {
+                "maximum": 16.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Limit"
+          },
+          "max_cpus": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Max Cpus",
+            "type": "integer"
+          },
+          "max_gpus": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Max Gpus",
+            "type": "integer"
+          },
+          "max_memory_mib": {
+            "maximum": 100000000.0,
+            "minimum": 1.0,
+            "title": "Max Memory Mib",
+            "type": "integer"
+          },
+          "max_time": {
+            "default": "04:00:00",
+            "maxLength": 20,
+            "pattern": "^(\\d+-)?\\d+(:\\d{1,2}){0,2}$",
+            "title": "Max Time",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "node_cpus": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Node Cpus",
+            "type": "integer"
+          },
+          "node_gpus": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Node Gpus",
+            "type": "integer"
+          },
+          "node_memory_mib": {
+            "maximum": 100000000.0,
+            "minimum": 1.0,
+            "title": "Node Memory Mib",
+            "type": "integer"
+          },
+          "partition": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+            "title": "Partition",
+            "type": "string"
+          },
+          "qos": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^$|[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+            "title": "Qos",
+            "type": "string"
+          },
+          "start_time": {
+            "default": "01:00:00",
+            "maxLength": 20,
+            "pattern": "^(\\d+-)?\\d+(:\\d{1,2}){0,2}$",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "units": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "partition",
+          "node_cpus",
+          "node_memory_mib",
+          "max_cpus",
+          "max_memory_mib"
+        ],
+        "title": "JobKind",
+        "type": "object"
+      },
+      "JobKind-Output": {
+        "description": "One kind of job a machine's environments can run: a Slurm partition with the size of a\njob and the most it may ask for (a computeMCP queue profile).\n\ncomputeMCP fixes what a job starts with: a kind with GPUs starts with one GPU and its share\nof the node's CPUs and memory, and may ask for up to ``max_gpus``; a kind without GPUs\nstarts with all of ``node_cpus`` and ``node_memory_mib``, so these name the slice of a real\nnode a job gets, and a task may ask for less.",
+        "properties": {
+          "account": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^$|[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+            "title": "Account",
+            "type": "string"
+          },
+          "job_limit": {
+            "anyOf": [
+              {
+                "maximum": 16.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Limit"
+          },
+          "max_cpus": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Max Cpus",
+            "type": "integer"
+          },
+          "max_gpus": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Max Gpus",
+            "type": "integer"
+          },
+          "max_memory_mib": {
+            "maximum": 100000000.0,
+            "minimum": 1.0,
+            "title": "Max Memory Mib",
+            "type": "integer"
+          },
+          "max_time": {
+            "default": "04:00:00",
+            "maxLength": 20,
+            "pattern": "^(\\d+-)?\\d+(:\\d{1,2}){0,2}$",
+            "title": "Max Time",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,30}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "node_cpus": {
+            "maximum": 100000.0,
+            "minimum": 1.0,
+            "title": "Node Cpus",
+            "type": "integer"
+          },
+          "node_gpus": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Node Gpus",
+            "type": "integer"
+          },
+          "node_memory_mib": {
+            "maximum": 100000000.0,
+            "minimum": 1.0,
+            "title": "Node Memory Mib",
+            "type": "integer"
+          },
+          "partition": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+            "title": "Partition",
+            "type": "string"
+          },
+          "qos": {
+            "default": "",
+            "maxLength": 100,
+            "pattern": "^$|[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+            "title": "Qos",
+            "type": "string"
+          },
+          "start_time": {
+            "default": "01:00:00",
+            "maxLength": 20,
+            "pattern": "^(\\d+-)?\\d+(:\\d{1,2}){0,2}$",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "units": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "partition",
+          "account",
+          "qos",
+          "node_cpus",
+          "node_gpus",
+          "node_memory_mib",
+          "max_cpus",
+          "max_gpus",
+          "max_memory_mib",
+          "start_time",
+          "max_time",
+          "units",
+          "job_limit"
+        ],
+        "title": "JobKind",
+        "type": "object"
+      },
+      "JobKinds": {
+        "description": "A machine's job kinds with what the dashboard can do about them.",
+        "properties": {
+          "cluster": {
+            "default": "",
+            "title": "Cluster",
+            "type": "string"
+          },
+          "default": {
+            "default": "",
+            "pattern": "^$|[a-z0-9][a-z0-9-]{0,30}$",
+            "title": "Default",
+            "type": "string"
+          },
+          "editable": {
+            "default": false,
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/JobKind-Output"
+            },
+            "maxItems": 32,
+            "title": "Kinds",
+            "type": "array"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "max_jobs": {
+            "default": 8,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Jobs",
+            "type": "integer"
+          },
+          "ready": {
+            "default": false,
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "shared": {
+            "default": "",
+            "pattern": "^$|[a-z0-9][a-z0-9-]{0,30}$",
+            "title": "Shared",
+            "type": "string"
+          },
+          "units": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "cluster",
+          "kinds",
+          "default",
+          "shared",
+          "max_jobs",
+          "machine",
+          "ready",
+          "editable",
+          "reason",
+          "units"
+        ],
+        "title": "JobKinds",
+        "type": "object"
+      },
+      "JobKindsUpdate": {
+        "description": "The job kinds of a machine as the user sets them.",
+        "properties": {
+          "cluster": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$",
+            "title": "Cluster",
+            "type": "string"
+          },
+          "default": {
+            "default": "",
+            "pattern": "^$|[a-z0-9][a-z0-9-]{0,30}$",
+            "title": "Default",
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/JobKind-Input"
+            },
+            "maxItems": 32,
+            "title": "Kinds",
+            "type": "array"
+          },
+          "max_jobs": {
+            "default": 8,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Jobs",
+            "type": "integer"
+          },
+          "shared": {
+            "default": "",
+            "pattern": "^$|[a-z0-9][a-z0-9-]{0,30}$",
+            "title": "Shared",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cluster"
+        ],
+        "title": "JobKindsUpdate",
+        "type": "object"
+      },
       "JoinedRequest": {
         "properties": {
           "agent": {
@@ -7329,6 +7721,44 @@
         "title": "NodePatch",
         "type": "object"
       },
+      "NodeShape": {
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "cpus": {
+            "default": 0,
+            "title": "Cpus",
+            "type": "integer"
+          },
+          "gpu_type": {
+            "default": "",
+            "title": "Gpu Type",
+            "type": "string"
+          },
+          "gpus": {
+            "default": 0,
+            "title": "Gpus",
+            "type": "integer"
+          },
+          "memory_mib": {
+            "default": 0,
+            "title": "Memory Mib",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpus",
+          "gpus",
+          "gpu_type",
+          "memory_mib",
+          "count"
+        ],
+        "title": "NodeShape",
+        "type": "object"
+      },
       "OfferEntry": {
         "description": "A stored offer rule: ``unit`` is offered at ``scope`` (or, false, left out there).",
         "properties": {
@@ -7486,6 +7916,118 @@
           "args"
         ],
         "title": "OperationInfo",
+        "type": "object"
+      },
+      "Partition": {
+        "description": "One Slurm partition as the cluster reports it now.",
+        "properties": {
+          "allocated": {
+            "default": 0,
+            "title": "Allocated",
+            "type": "integer"
+          },
+          "idle": {
+            "default": 0,
+            "title": "Idle",
+            "type": "integer"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
+          "mixed": {
+            "default": 0,
+            "title": "Mixed",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "nodes": {
+            "default": 0,
+            "title": "Nodes",
+            "type": "integer"
+          },
+          "shapes": {
+            "items": {
+              "$ref": "#/components/schemas/NodeShape"
+            },
+            "title": "Shapes",
+            "type": "array"
+          },
+          "time_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Limit"
+          },
+          "up": {
+            "default": true,
+            "title": "Up",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "up",
+          "time_limit",
+          "nodes",
+          "idle",
+          "mixed",
+          "allocated",
+          "shapes",
+          "kinds"
+        ],
+        "title": "Partition",
+        "type": "object"
+      },
+      "Partitions": {
+        "properties": {
+          "needs_login": {
+            "default": false,
+            "title": "Needs Login",
+            "type": "boolean"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed"
+          },
+          "partitions": {
+            "items": {
+              "$ref": "#/components/schemas/Partition"
+            },
+            "title": "Partitions",
+            "type": "array"
+          },
+          "problem": {
+            "default": "",
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "partitions",
+          "problem",
+          "needs_login",
+          "observed"
+        ],
+        "title": "Partitions",
         "type": "object"
       },
       "PasteRequest": {
@@ -11663,6 +12205,11 @@
             "title": "Id",
             "type": "string"
           },
+          "job_kind": {
+            "default": "",
+            "title": "Job Kind",
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "shared",
@@ -11755,7 +12302,8 @@
           "task",
           "task_name",
           "owner",
-          "request"
+          "request",
+          "job_kind"
         ],
         "title": "SlurmJob",
         "type": "object"
@@ -17290,6 +17838,49 @@
         ]
       }
     },
+    "/api/bridges/{machine}/cluster-name": {
+      "post": {
+        "description": "Ask the machine's login host for Slurm's own name of the cluster (up to half a minute).",
+        "operationId": "find_cluster_name_api_bridges__machine__cluster_name_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterName"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Find Cluster Name",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridges/{machine}/environments": {
       "post": {
         "description": "A further container on a machine, behind its login (``<machine>.<env>``). Refused (409)\nunless the gateway knows environments and the machine has a file of its own.",
@@ -17343,6 +17934,100 @@
         ]
       }
     },
+    "/api/bridges/{machine}/job-kinds": {
+      "get": {
+        "description": "The machine's job kinds: a partition each, with the size a job starts with and the most\nit may ask for, and the units whose jobs may be of that kind.",
+        "operationId": "job_kinds_api_bridges__machine__job_kinds_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobKinds"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Kinds",
+        "tags": [
+          "bridge"
+        ]
+      },
+      "put": {
+        "description": "Write them into the machine's own file and grant every client the kinds of its unit;\nrefused (409), with both files as they were, when the gateway does not take the result.",
+        "operationId": "save_job_kinds_api_bridges__machine__job_kinds_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobKindsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobKinds"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Job Kinds",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
     "/api/bridges/{machine}/limits": {
       "patch": {
         "description": "CPUs and memory of a machine's default container (0: no limit, null: not set). A running\ncontainer gets them at its next start.",
@@ -17391,6 +18076,49 @@
           }
         },
         "summary": "Change Limits",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/bridges/{machine}/partitions": {
+      "get": {
+        "description": "The cluster's partitions with their nodes, as Slurm reports them over the open login.",
+        "operationId": "partitions_api_bridges__machine__partitions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine",
+            "required": true,
+            "schema": {
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Partitions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Partitions",
         "tags": [
           "bridge"
         ]

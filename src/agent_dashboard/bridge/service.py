@@ -32,6 +32,7 @@ import logging
 import re
 import shutil
 import time
+import tomllib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,9 +41,11 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 
 from agent_dashboard.bridge import (
+    cluster_name,
     config_files,
     instructions,
     mounts,
+    queues,
     runtime_search,
     slurm,
     ssh_config,
@@ -52,7 +55,9 @@ from agent_dashboard.bridge.clients import (
     ClientRecord,
     ClientStore,
     activate,
+    restore,
     revoke,
+    set_grants,
     set_job_limits,
 )
 from agent_dashboard.bridge.gateway import (
@@ -69,6 +74,7 @@ from agent_dashboard.bridge.models import (
     AllocationRequest,
     Bridge,
     BridgeTargets,
+    ClusterName,
     ComputeTopology,
     ConfigProblem,
     ContainerLimits,
@@ -80,10 +86,16 @@ from agent_dashboard.bridge.models import (
     GatewayFileEdit,
     GatewayFileResult,
     GatewayFileText,
+    JobKind,
+    JobKinds,
+    JobKindsUpdate,
     NewEnvironment,
     NewTarget,
+    NodeShape,
     OfferEntry,
     OpenTask,
+    Partition,
+    Partitions,
     ProjectBridgeResult,
     RuntimeSearch,
     ScopeBridge,
@@ -279,6 +291,7 @@ class BridgeService:
         self._search_tasks: dict[str, asyncio.Task[RuntimeSearch]] = {}
         self._searched: dict[str, str] = {}
         self.search_host: Any = runtime_search.search
+        self.read_cluster_name: Any = cluster_name.read
 
     # ------------------------------------------------------------------ targets
 
@@ -1039,6 +1052,223 @@ class BridgeService:
                     f"of the tasks ({exc.message}).",
                 ) from exc
 
+    # ------------------------------------------------------------------ job kinds
+
+    async def job_kinds(self, machine: str) -> JobKinds:
+        """The machine's job kinds and which of its units run which."""
+        _, configs = await self._target_info()
+        cfg = self._machine(machine, configs)
+        return await asyncio.to_thread(self._read_kinds, cfg, configs)
+
+    def _read_kinds(self, cfg: TargetConfig, configs: dict[str, TargetConfig]) -> JobKinds:
+        files, machine = self.gateway.files, cfg.name
+        units = [n for n, c in configs.items() if machine_of(c) == machine]
+        name = self.registry.names().get(machine, machine)
+        reason = ""
+        try:
+            raw = self.host.slurm_table(files, machine)
+        except SetupError:
+            raw = {}
+            reason = (
+                f"{name} is not a file of its own under systems/; its job kinds are set in "
+                f"{files.config} by hand."
+            )
+        try:
+            merged = _load_merged(files.config)
+        except (OSError, ValueError):
+            merged = {}
+        operator = files.operator_client()
+        if not reason and not cfg.multijob:
+            reason = f"{name} runs its containers on the login host, not in Slurm jobs."
+        if not reason and not operator:
+            reason = (
+                "The dashboard cannot tell which client of the gateway its own token belongs "
+                f"to ({files.tokens}), so it cannot grant job kinds."
+            )
+        grants = ((merged.get("clients") or {}).get(operator) or {}).get("allowed_queues")
+        placed = {u: [str(k) for k in (grants or {}).get(u) or []] for u in units}
+        try:
+            kinds = queues.read(raw, placed, self.registry.kind_limits().get(machine, {}))
+        except queues.JobKindError as exc:
+            kinds, reason = [], reason or str(exc)
+        table = raw.get("slurm") if isinstance(raw.get("slurm"), dict) else {}
+        names = {k.name for k in kinds}
+        default, shared = (
+            str(table.get("default-queue") or ""),
+            str(table.get("shared-queue") or ""),
+        )
+        return JobKinds(
+            machine=machine,
+            cluster=queues.cluster(raw),
+            kinds=kinds if default in names else [],
+            default=default if default in names else "",
+            shared=shared if default in names and shared in names else "",
+            max_jobs=queues.max_jobs(merged, queues.pool_name(raw, machine)),
+            ready=queues.ready(raw, merged, machine),
+            editable=not reason,
+            reason=reason,
+            units=units,
+        )
+
+    async def set_job_kinds(self, machine: str, body: JobKindsUpdate) -> JobKinds:
+        """Write the machine's job kinds into its own file and, in ``config.toml``, which client
+        may submit which kind on which unit; then reload the gateway. Both files get their old
+        text back when the gateway refuses the result."""
+        files = self.gateway.files
+        async with self._host_lock, self._config_lock:
+            info, configs = await self._target_info(refresh=True)
+            if not info.available:
+                raise HTTPException(409, {"message": info.detail, "status": "not_installed"})
+            cfg = self._machine(machine, configs)
+            self._multijob(machine, configs)
+            name = self.registry.names().get(machine, machine)
+            units = [n for n, c in configs.items() if machine_of(c) == machine]
+            for kind in body.kinds:
+                if stray := [u for u in kind.units if u not in units]:
+                    raise HTTPException(409, f"{stray[0]} is not an environment of {name}.")
+            operator = files.operator_client()
+            if not operator:
+                raise HTTPException(
+                    409,
+                    "The dashboard cannot tell which client of the gateway its own token "
+                    "belongs to, so it cannot grant job kinds.",
+                )
+            what = f"Saving the job kinds of {name}"
+            try:
+                old = await asyncio.to_thread(self.host.set_job_kinds, files, machine, body)
+            except (SetupError, OSError) as exc:
+                raise HTTPException(409, f"{what}: {exc}") from exc
+            old_config: str | None = None
+            try:
+                grants = await asyncio.to_thread(
+                    self._kind_grants, cfg, configs, body.kinds, body.shared, operator
+                )
+                old_config = await asyncio.to_thread(set_grants, files.config, grants, operator)
+                await self.gateway.reload()
+            except (GatewayError, OSError, ValueError) as exc:
+                await asyncio.to_thread(self.host.restore_environments, files, machine, old)
+                if old_config is not None:
+                    await asyncio.to_thread(restore, files.config, old_config)
+                if isinstance(exc, GatewayError):
+                    try:
+                        await self.gateway.reload()
+                    except GatewayError:
+                        pass
+                    why = f"the gateway did not take it ({exc.message})"
+                else:
+                    why = f"{files.config} could not be changed ({exc})"
+                raise HTTPException(409, f"{what}: {why}; nothing was changed.") from exc
+            self.registry.set_kind_limits(
+                machine, {k.name: k.job_limit for k in body.kinds if k.job_limit is not None}
+            )
+            await self._target_info(refresh=True)
+        self._changed()
+        return await self.job_kinds(machine)
+
+    def _kind_grants(
+        self,
+        cfg: TargetConfig,
+        configs: dict[str, TargetConfig],
+        kinds: list[JobKind],
+        shared: str,
+        operator: str,
+    ) -> dict[str, dict[str, Any]]:
+        """What every client gets for the units of ``cfg``'s machine: the dashboard's own
+        client every placement (it starts the shared jobs and lists the partitions), a task's
+        client the kinds of its one unit."""
+        files, machine = self.gateway.files, cfg.name
+        units = [n for n, c in configs.items() if machine_of(c) == machine]
+        placed = {u: [k.name for k in kinds if u in k.units] for u in units}
+        known = tomllib.loads(files.config.read_text()).get("clients") or {}
+        mine = known.get(operator) if isinstance(known.get(operator), dict) else {}
+
+        def others(key: str) -> dict[str, Any]:
+            table = mine.get(key) if isinstance(mine.get(key), dict) else {}
+            return {u: v for u, v in table.items() if u not in units}
+
+        out: dict[str, dict[str, Any]] = {
+            operator: {
+                "allowed_queues": others("allowed_queues")
+                | {u: names for u, names in placed.items() if names},
+                "shared_create": others("shared_create")
+                | {u: True for u, names in placed.items() if shared and shared in names},
+                # Per unit: the gateway lists partitions only over a unit's own open route.
+                "slurm_discovery": others("slurm_discovery") | {u: ["@all-visible"] for u in units},
+            }
+        }
+        for unit in units:
+            for record in self.store.of_target(unit):
+                out[record.client_id] = self._client_grants(
+                    configs[unit], record.agent, kinds, shared
+                )
+        return out
+
+    def _client_grants(
+        self, cfg: TargetConfig, agent_id: str, kinds: list[JobKind], shared: str
+    ) -> dict[str, Any]:
+        """A task's grants on its unit: its job limit, the unit's kinds and their limits, and
+        the shared job where the machine's shared kind is one of them."""
+        unit, limit = cfg.name, self._job_limit(cfg, agent_id)
+        here = [k for k in kinds if unit in k.units]
+        limits = {k.name: k.job_limit for k in here if k.job_limit is not None}
+        names = [k.name for k in here]
+        return {
+            "job_limits": {unit: limit},
+            "allowed_queues": {unit: names} if names else {},
+            "queue_limits": {unit: limits} if limits else {},
+            "shared_create": {unit: True} if limit and shared in names else {},
+        }
+
+    async def find_cluster_name(self, machine: str) -> ClusterName:
+        """Ask the machine's login host for Slurm's name of the cluster."""
+        _, configs = await self._target_info()
+        return await self.read_cluster_name(self.gateway.files, self._machine(machine, configs))
+
+    async def partitions(self, machine: str) -> Partitions:
+        """The cluster's partitions as Slurm reports them now. The gateway asks over the open
+        route of a unit, so one of the machine's units must be connected."""
+        _, configs = await self._target_info()
+        kinds = (await self.job_kinds(machine)).kinds
+        try:
+            await self._route("", max_age_s=5.0)
+        except GatewayError as exc:
+            return Partitions(problem=exc.message)
+        units = [n for n, c in configs.items() if machine_of(c) == machine]
+        unit = next((u for u in units if self._routes.get(u, {}).get("state") == "connected"), "")
+        if not unit:
+            return Partitions(
+                needs_login=True,
+                problem="The partitions are read over the machine's login, which is closed.",
+            )
+        try:
+            result = await self.gateway.partitions(unit)
+        except GatewayError as exc:
+            return Partitions(problem=f"The gateway did not list the partitions: {exc.message}")
+        if result.get("unavailable"):
+            return Partitions(problem="The cluster did not answer. Try again in a moment.")
+        out = []
+        for row in result.get("rows") or []:
+            if not isinstance(row, dict) or not row.get("partition"):
+                continue
+            limit = row.get("time_limit_minutes")
+            out.append(
+                Partition(
+                    name=str(row["partition"]),
+                    up=row.get("partition_state") == "up" and not row.get("partition_unavailable"),
+                    time_limit=limit
+                    if isinstance(limit, int) and not row.get("time_limit_unlimited")
+                    else None,
+                    nodes=int(row.get("total_nodes") or 0),
+                    idle=int(row.get("idle_nodes") or 0),
+                    mixed=int(row.get("mixed_nodes") or 0),
+                    allocated=int(row.get("allocated_nodes") or 0),
+                    shapes=[_shape(s) for s in row.get("node_shapes") or [] if isinstance(s, dict)],
+                    kinds=[k.name for k in kinds if k.partition == row["partition"]],
+                )
+            )
+        observed = result.get("observed_at")
+        return Partitions(partitions=out, observed=str(observed) if observed else None)
+
     def _multijob(self, unit: str, configs: dict[str, TargetConfig]) -> TargetConfig:
         cfg = configs.get(unit)
         if cfg is None:
@@ -1075,7 +1305,7 @@ class BridgeService:
 
     async def _preview(self, unit: str, request: AllocationRequest) -> dict[str, Any]:
         try:
-            return await self.gateway.preview(unit, request.overrides())
+            return await self.gateway.preview(unit, request.overrides(), request.job_kind)
         except GatewayError as exc:
             if exc.status == 0:
                 raise HTTPException(409, exc.message) from exc
@@ -1109,8 +1339,21 @@ class BridgeService:
         name = self.registry.names().get(unit, unit)
         if (body.request.nodes or 1) > 1:
             raise HTTPException(409, {"message": MULTI_NODE, "field": "nodes"})
+        request = body.request
+        kinds = await asyncio.to_thread(
+            self._read_kinds, configs[machine_of(configs[unit])], configs
+        )
+        if kinds.kinds:
+            # The shared job of a machine with job kinds is of one kind, with that kind's size.
+            if not any(k.name == kinds.shared and unit in k.units for k in kinds.kinds):
+                raise HTTPException(
+                    409,
+                    f'No job kind for the shared job is placed on {name}. Tick "The shared job '
+                    'runs as this kind" on one of its kinds, or let tasks submit their own jobs.',
+                )
+            request = AllocationRequest(job_kind=kinds.shared)
         # The gateway submits a request it cannot render with no resources at all: ask first.
-        await self._preview(unit, body.request)
+        await self._preview(unit, request)
         try:
             await self._route(unit, max_age_s=0)
             if not body.factor and self._needs_factor(unit, configs):
@@ -1119,7 +1362,7 @@ class BridgeService:
                 )
             result = await self._with_apptainer(
                 unit,
-                lambda: self.gateway.shared(unit, body.request.overrides(), body.factor),
+                lambda: self.gateway.shared(unit, request.overrides(), body.factor),
                 body.factor,
             )
         except GatewayError as exc:
@@ -1433,12 +1676,16 @@ class BridgeService:
             for scope, offered in rules.items()
         ]
         jobs = await self.jobs(units) if info.available else []
+        configs = self._configs()
+        machines = [c for c in configs.values() if c.multijob and not c.environment_of]
+        kinds = [await asyncio.to_thread(self._read_kinds, c, configs) for c in machines]
         return ComputeTopology(
             gateway=await self.targets(),
             units=units,
             scopes=scopes,
             entries=entries,
             jobs=jobs,
+            job_kinds=kinds,
             mandates=self.mandates.shown(),
         )
 
@@ -2029,12 +2276,19 @@ class BridgeService:
             # Marked first: whatever fails below, a later close cleans up.
             self.store.set_active(record.client_id, True)
             try:
+                grants = None
+                if cfg.multijob:
+                    kinds = await asyncio.to_thread(
+                        self._read_kinds, self._configs()[machine_of(cfg)], self._configs()
+                    )
+                    grants = self._client_grants(cfg, agent.id, kinds.kinds, kinds.shared)
                 await asyncio.to_thread(
                     activate,
                     files.config,
                     record,
                     f"agentDashboard: {agent.name} ({target})",
                     {target: self._job_limit(cfg, agent.id)} if cfg.multijob else None,
+                    grants,
                 )
             except (OSError, ValueError) as exc:
                 raise GatewayError(0, f"{files.config} cannot be changed: {exc}") from exc
@@ -2713,6 +2967,17 @@ def _epoch(value: Any) -> str | None:
     return _iso(float(value)) if ok else None
 
 
+def _shape(raw: dict[str, Any]) -> NodeShape:
+    gpus = [g for g in raw.get("gpus") or [] if isinstance(g, dict)]
+    return NodeShape(
+        cpus=int(raw.get("cpus") or 0),
+        gpus=int(raw.get("gpu_count") or 0),
+        gpu_type=", ".join(sorted({str(g["type"]) for g in gpus if g.get("type")})),
+        memory_mib=int(raw.get("memory_mib") or 0),
+        count=int(raw.get("count") or 0),
+    )
+
+
 def _job(raw: dict[str, Any], unit: str, owners: dict[str, tuple[str, str]]) -> SlurmJob:
     owner = str(raw.get("owner") or "")
     task, task_name = owners.get(owner, ("", ""))
@@ -2733,6 +2998,7 @@ def _job(raw: dict[str, Any], unit: str, owners: dict[str, tuple[str, str]]) -> 
         task=task,
         task_name=task_name,
         owner=owner,
+        job_kind=str(raw.get("queue") or ""),
         request={
             str(k): v
             for k, v in request.items()

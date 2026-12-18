@@ -14,6 +14,7 @@ whose id carries the dashboard's prefix is ever touched.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -22,6 +23,7 @@ import secrets
 import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 PREFIX = "agentdash-"
 _ID_OK = re.compile(r"[^A-Za-z0-9_.-]")
@@ -116,10 +118,15 @@ class ClientStore:
 
 
 def activate(
-    config: Path, record: ClientRecord, label: str, job_limits: dict[str, int] | None = None
+    config: Path,
+    record: ClientRecord,
+    label: str,
+    job_limits: dict[str, int] | None = None,
+    grants: dict[str, Any] | None = None,
 ) -> bool:
-    """Append ``record``'s client to ``config``; False when it is there already. Raises
-    ``OSError`` or ``ValueError`` and leaves the file alone when the result would be broken."""
+    """Append ``record``'s client to ``config``; False when it is there already. ``grants``:
+    further keys of ``GRANT_KEYS`` for a unit with job kinds. Raises ``OSError`` or
+    ``ValueError`` and leaves the file alone when the result would be broken."""
     _check_id(record.client_id)
     text = config.read_text()
     if record.client_id in (tomllib.loads(text).get("clients") or {}):
@@ -134,6 +141,9 @@ def activate(
     if job_limits:
         limits = ", ".join(f"{json.dumps(k)} = {v}" for k, v in job_limits.items())
         lines.append(f"job_limits = {{ {limits} }}")
+    for name, value in (grants or {}).items():
+        if name in GRANT_KEYS and name != "job_limits" and value:
+            lines.append(f"{name} = {_inline(value)}")
     new = text.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n"
     added = tomllib.loads(new)["clients"][record.client_id]
     if added["targets"] != [record.target]:
@@ -172,6 +182,74 @@ def set_job_limits(config: Path, client: str, job_limits: dict[str, int]) -> boo
         raise ValueError(f"{config} could not be edited safely")
     _write(config, new)
     return True
+
+
+# What a client may do with a unit's Slurm jobs; each is a table keyed by unit.
+GRANT_KEYS = ("job_limits", "allowed_queues", "queue_limits", "shared_create", "slurm_discovery")
+
+
+def _inline(value: Any) -> str:
+    if isinstance(value, dict):
+        items = ", ".join(f"{json.dumps(str(k))} = {_inline(v)}" for k, v in value.items())
+        return f"{{ {items} }}" if items else "{}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_inline(v) for v in value) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    return json.dumps(str(value), ensure_ascii=False)
+
+
+def set_grants(config: Path, grants: dict[str, dict[str, Any]], operator: str = "") -> str | None:
+    """Set keys of ``GRANT_KEYS`` for clients in ``config``: ``{client: {key: table}}``, an
+    empty table removes the key. Clients the file does not have are skipped. Only the
+    dashboard's clients are changed, and ``operator``, the client the dashboard itself uses.
+    Returns the old text when the file changed, else None. Raises ``ValueError`` and leaves the
+    file alone when the result would be anything else."""
+    text = config.read_text()
+    before = tomllib.loads(text)
+    expected = copy.deepcopy(before)
+    lines = text.splitlines()
+    for client, values in grants.items():
+        if client != operator:
+            _check_id(client)
+        if client not in (before.get("clients") or {}):
+            continue
+        unknown = set(values) - set(GRANT_KEYS)
+        if unknown:
+            raise ValueError(f"not a grant: {sorted(unknown)[0]}")
+        headers = {f"[clients.{client}]", f'[clients."{client}"]'}
+        start = next((i for i, line in enumerate(lines) if line.strip() in headers), None)
+        if start is None:
+            raise ValueError(f"{client} has no table of its own in {config}")
+        end = next((i for i in range(start + 1, len(lines)) if _HEADER.match(lines[i])), len(lines))
+        body = [
+            line for line in lines[start + 1 : end] if line.split("=", 1)[0].strip() not in values
+        ]
+        tail = len(body)
+        while tail and not body[tail - 1].strip():
+            tail -= 1
+        body[tail:tail] = [f"{name} = {_inline(value)}" for name, value in values.items() if value]
+        lines[start + 1 : end] = body
+        table = expected["clients"][client]
+        for name, value in values.items():
+            if value:
+                table[name] = copy.deepcopy(value)
+            else:
+                table.pop(name, None)
+    new = "\n".join(lines) + "\n"
+    if new == text or tomllib.loads(new) == before:
+        return None
+    if tomllib.loads(new) != expected:
+        raise ValueError(f"{config} could not be edited safely")
+    _write(config, new)
+    return text
+
+
+def restore(config: Path, text: str) -> None:
+    """Put back the text ``set_grants`` returned."""
+    _write(config, text)
 
 
 def _check_id(client: str) -> None:

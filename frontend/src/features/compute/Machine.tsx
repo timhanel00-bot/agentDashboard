@@ -13,6 +13,8 @@ import { removeBridge, renameBridge } from '../bridge/store';
 import type { UnitGroup } from '../bridge/units';
 import { unitColour } from '../bridge/units';
 import { JobLane } from './Jobs';
+import { KindLane } from './KindLanes';
+import { kindsOf } from './kinds';
 import { UpdateAction } from './Banner';
 import { Advanced, badHome, EMPTY_OPTIONS, limitsOf, LimitsField, MoreOptions, noLimitsReason, startLimits } from './EnvOptions';
 import { idleShort, idleText, type Gateway, type Unit } from './derive';
@@ -379,11 +381,13 @@ function Module({
   const selected = selection?.kind === 'unit' && selection.id === unit.id;
   const open = () => select({ kind: 'unit', id: unit.id });
   const laned = unit.jobs && unit.configured;
+  const byKind = useCompute((s) => !!kindsOf(s.topology?.job_kinds, unit)?.kinds.length);
   return (
     <motion.div
       className={`cx-module${laned ? ' cx-module--laned' : ''}${selected ? ' cx-module--selected' : ''}${unit.configured ? '' : ' cx-module--ghost'}${dim ? ' cx-dim' : ''}`}
       style={{ ['--cx-unit' as string]: unitColour(colour), height: h }}
       data-unit={unit.id}
+      data-drop={`unit:${unit.id}`}
       initial={{ opacity: 0, x: -12, y }}
       animate={{ opacity: 1, x: 0, y }}
       exit={{ opacity: 0, x: -12 }}
@@ -450,7 +454,7 @@ function Module({
           )}
         </span>
       </div>
-      {laned && <JobLane unit={unit} />}
+      {laned && (byKind ? <KindLane unit={unit} /> : <JobLane unit={unit} />)}
       {rename.error != null && <ErrorText error={rename.error} />}
       <span
         className="cx-port"

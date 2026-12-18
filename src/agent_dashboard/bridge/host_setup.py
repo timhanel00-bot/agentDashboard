@@ -22,7 +22,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from agent_dashboard.bridge import config_files, mounts, slurm, ssh_config
+from agent_dashboard.bridge import config_files, mounts, queues, slurm, ssh_config
 from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, parse_targets
 
 UNIT = "agentdash-compute-gateway.service"
@@ -538,6 +538,41 @@ class HostSetup:
             )
         plan = slurm.tables(raw, settings)
         self._write_tables(path, text, before, machine, plan, slurm_off=not settings.jobs)
+        return text
+
+    def set_job_kinds(self, files: GatewayFiles, machine: str, update: Any) -> str:
+        """Write the machine's job kinds (``queues.plan``) into its own file, only when the
+        result parses to the old content with exactly that change. Returns the old text for
+        ``restore_environments``; the caller writes the grants and reloads the gateway."""
+        path = self.environment_file(files, machine)
+        try:
+            text = path.read_text()
+            before = tomllib.loads(text)
+            merged = _load_merged(files.config)
+        except (OSError, ValueError) as exc:
+            raise SetupError(f"{path} cannot be read: {exc}") from exc
+        raw = before["targets"][machine]
+        if not isinstance(raw.get("bundle"), dict) or not isinstance(raw.get("slurm"), dict):
+            raise SetupError(
+                f"'{machine}' does not run its containers in Slurm jobs; turn that on in its "
+                "Slurm settings first."
+            )
+        try:
+            steps = queues.plan(machine, before, merged, update)
+        except queues.JobKindError as exc:
+            raise SetupError(str(exc)) from exc
+        new = "\n".join(queues.write(text.splitlines(), machine, steps)).rstrip("\n") + "\n"
+        try:
+            safe = tomllib.loads(new) == queues.expected(before, steps)
+        except ValueError:
+            safe = False
+        if not safe:
+            raise SetupError(
+                f"{path} could not be edited safely (its tables are written in a way the "
+                "dashboard does not change); change the job kinds there."
+            )
+        if new != text:
+            ssh_config._write(path, new, path.stat().st_mode & 0o777)
         return text
 
     def set_setup_lines(self, files: GatewayFiles, machine: str, lines: list[str]) -> str:

@@ -8,6 +8,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
 import { unitColour } from '../bridge/units';
 import type { Model, Unit } from './derive';
+import { KindChip } from './KindChip';
+import { kindsOf, placedOn, sizeWords, timeRange, type JobKind } from './kinds';
 import { LANE_TILES } from './layout';
 import {
   cleanRequest,
@@ -24,7 +26,7 @@ import {
 import { cancelJob, loadSlurm, openLogin, startSharedJob, useCompute, useNow } from './store';
 import { MULTI_NODE, WhatIf } from './WhatIf';
 
-const active = (job: Job) => job.state !== 'terminal';
+export const active = (job: Job) => job.state !== 'terminal';
 
 /** The unit's jobs: the shared one first, then the private ones, newest last. */
 export function jobsOf(jobs: Job[], unit: string): Job[] {
@@ -33,8 +35,8 @@ export function jobsOf(jobs: Job[], unit: string): Job[] {
     .sort((a, b) => Number(b.kind === 'shared') - Number(a.kind === 'shared') || (a.created ?? '').localeCompare(b.created ?? ''));
 }
 
-const who = (job: Job) => (job.kind === 'shared' ? 'shared' : job.task_name || 'a client');
-const colourOf = (job: Job) => (job.kind === 'shared' ? 'var(--cx-unit)' : taskColour(job.task));
+export const who = (job: Job) => (job.kind === 'shared' ? 'shared' : job.task_name || 'a client');
+export const colourOf = (job: Job) => (job.kind === 'shared' ? 'var(--cx-unit)' : taskColour(job.task));
 
 export function JobLane({ unit }: { unit: Unit }) {
   const all = useCompute((s) => s.topology?.jobs);
@@ -98,7 +100,7 @@ export function JobLane({ unit }: { unit: Unit }) {
 }
 
 /** "12 min" for a running tile, "queued", "?" … */
-function shortState(job: Job, text: string): string {
+export function shortState(job: Job, text: string): string {
   if (job.state === 'ready') return text.replace(/^running · /, '');
   if (job.state === 'pending') return 'queued';
   if (job.state === 'submission_unknown') return 'unknown';
@@ -188,8 +190,25 @@ export function JobSheet({ job, m }: { job: Job; m: Model }) {
         <dl className="cx-facts">
           <dt>Slurm job</dt>
           <dd>{job.slurm_id ? <code>{job.slurm_id}</code> : '—'}</dd>
+          {job.job_kind && (
+            <>
+              <dt>Job kind</dt>
+              <dd>
+                <button
+                  type="button"
+                  className="cx-link"
+                  onClick={() => {
+                    const machine = unit?.parent ?? job.unit;
+                    select({ kind: 'job-kind', id: `${machine}/${job.job_kind}`, machine, name: job.job_kind });
+                  }}
+                >
+                  {job.job_kind}
+                </button>
+              </dd>
+            </>
+          )}
           <dt>Asked for</dt>
-          <dd>{requestWords(job.request)}</dd>
+          <dd>{Object.keys(job.request).length || !job.job_kind ? requestWords(job.request) : 'what its kind gives'}</dd>
           <dt>Node</dt>
           <dd>{job.node || 'not placed yet'}</dd>
           <dt>Submitted</dt>
@@ -246,6 +265,11 @@ export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needs
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<SlurmConfig | null>(null);
   const machine = unit.parent ?? unit.id;
+  const kinds = kindsOf(m.topology.job_kinds, unit);
+  const here = placedOn(kinds, unit.id);
+  /** The machine has job kinds: a job's size is its kind's, and the shared job has one kind. */
+  const byKind = !!kinds?.kinds.length;
+  const sharedKind = here.find((k) => k.name === kinds?.shared) ?? null;
   const jobs = jobsOf(m.topology.jobs, unit.id);
   const shared = jobs.find((j) => j.kind === 'shared' && active(j));
   const connected = unit.route === 'connected';
@@ -267,7 +291,7 @@ export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needs
     try {
       if (what === 'login') await openLogin(unit.id, factor || undefined);
       else {
-        const result = await startSharedJob(unit.id, cleanRequest(request), factor || undefined);
+        const result = await startSharedJob(unit.id, byKind ? {} : cleanRequest(request), factor || undefined);
         setNote(result.note);
         if (result.job && !result.note) select({ kind: 'job', id: result.job.id });
       }
@@ -279,7 +303,9 @@ export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needs
     }
   }
   const wait = needsFactor && !factor;
-  const several = (request.nodes ?? 1) > 1;
+  const several = !byKind && (request.nodes ?? 1) > 1;
+  const noShared = byKind && !sharedKind;
+  const pick = (kind: JobKind) => select({ kind: 'job-kind', id: `${machine}/${kind.name}`, machine, name: kind.name });
 
   return (
     <section className="cx-sheet__section">
@@ -307,6 +333,27 @@ export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needs
       {!jobs.length && (
         <div className="cx-sheet__note">No jobs. The shared job serves every task; each task can submit private ones itself.</div>
       )}
+      {byKind && kinds && (
+        <>
+          <div className="cx-kind-list">
+            {here.map((kind) => (
+              <KindChip key={kind.name} kind={kind} kinds={kinds} onClick={() => pick(kind)} />
+            ))}
+            <button type="button" className="cx-link" onClick={() => select({ kind: 'new-kind', id: unit.id, preset: 'custom' })}>
+              <Plus size={11} /> job kind
+            </button>
+          </div>
+          <div className={`cx-sheet__note${here.length ? '' : ' cx-sheet__note--warn'}`}>
+            {!here.length
+              ? 'No job kind is placed here, so the gateway refuses every job of this environment.'
+              : sharedKind
+                ? `The shared job runs as ${sharedKind.name}: ${sizeWords(sharedKind)}, ${timeRange(sharedKind)}.`
+                : kinds.shared
+                  ? `The machine's shared job runs as ${kinds.shared}, which is not placed here: tasks submit their own jobs on this environment.`
+                  : 'The machine has no kind for a shared job: tasks submit their own jobs.'}
+          </div>
+        </>
+      )}
       {needsFactor && (
         <TextInput
           type="password"
@@ -322,13 +369,17 @@ export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needs
         <Button
           size="sm"
           variant="primary"
-          disabled={busy !== null || wait || !!shared || several}
+          disabled={busy !== null || wait || !!shared || several || noShared}
           title={
             shared
               ? 'It runs already; cancel it to start one with another request.'
-              : several
-                ? MULTI_NODE
-                : `Submit it with ${requestWords(asSet(request))}`
+              : noShared
+                ? "The kind of the machine's shared job is not placed on this environment."
+                : several
+                  ? MULTI_NODE
+                  : sharedKind
+                    ? `Submit it as ${sharedKind.name}`
+                    : `Submit it with ${requestWords(asSet(request))}`
           }
           onClick={() => void go('start')}
         >
@@ -347,12 +398,12 @@ export function UnitJobs({ unit, m, needsFactor }: { unit: Unit; m: Model; needs
       {busy === 'start' && <div className="cx-sheet__note">Logging in and submitting; this can take a minute.</div>}
       {note && <div className="cx-sheet__note cx-sheet__note--warn">{note}</div>}
       <ErrorText error={error} />
-      {!shared && (
+      {!shared && !byKind && (
         <button type="button" className="cx-link" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'Hide the request' : `Asks for ${requestWords(asSet(request))}. Change it…`}
         </button>
       )}
-      {open && !shared && (config ? <WhatIf unit={unit.id} settings={config.settings} version={config} compact /> : <Spinner />)}
+      {open && !shared && !byKind && (config ? <WhatIf unit={unit.id} settings={config.settings} version={config} compact /> : <Spinner />)}
     </section>
   );
 }

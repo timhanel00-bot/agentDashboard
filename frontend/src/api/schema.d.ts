@@ -1367,6 +1367,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bridges/{machine}/cluster-name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Find Cluster Name
+         * @description Ask the machine's login host for Slurm's own name of the cluster (up to half a minute).
+         */
+        post: operations["find_cluster_name_api_bridges__machine__cluster_name_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/bridges/{machine}/environments": {
         parameters: {
             query?: never;
@@ -1382,6 +1402,32 @@ export interface paths {
          *     unless the gateway knows environments and the machine has a file of its own.
          */
         post: operations["add_environment_api_bridges__machine__environments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/bridges/{machine}/job-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Kinds
+         * @description The machine's job kinds: a partition each, with the size a job starts with and the most
+         *     it may ask for, and the units whose jobs may be of that kind.
+         */
+        get: operations["job_kinds_api_bridges__machine__job_kinds_get"];
+        /**
+         * Save Job Kinds
+         * @description Write them into the machine's own file and grant every client the kinds of its unit;
+         *     refused (409), with both files as they were, when the gateway does not take the result.
+         */
+        put: operations["save_job_kinds_api_bridges__machine__job_kinds_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1407,6 +1453,26 @@ export interface paths {
          *     container gets them at its next start.
          */
         patch: operations["change_limits_api_bridges__machine__limits_patch"];
+        trace?: never;
+    };
+    "/api/bridges/{machine}/partitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Partitions
+         * @description The cluster's partitions with their nodes, as Slurm reports them over the open login.
+         */
+        get: operations["partitions_api_bridges__machine__partitions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/bridges/{machine}/slurm": {
@@ -3914,6 +3980,8 @@ export interface components {
             cpus_per_node?: number | null;
             /** Gpus Per Node */
             gpus_per_node?: number | null;
+            /** Job Kind */
+            job_kind?: string | null;
             /** Mem Per Node */
             mem_per_node?: string | null;
             /** Mode */
@@ -5091,6 +5159,22 @@ export interface components {
             stop_agents?: boolean;
         };
         /**
+         * ClusterName
+         * @description Slurm's name of a machine's cluster, read on its login host.
+         */
+        ClusterName: {
+            /**
+             * Cluster
+             * @default
+             */
+            cluster: string;
+            /**
+             * Problem
+             * @default
+             */
+            problem: string;
+        };
+        /**
          * ComputeTopology
          * @description Everything the Compute view draws: the gateway, the units, the scopes and the stored
          *     offer rules. What is effective where (nearest entry decides) is derived from these.
@@ -5099,6 +5183,8 @@ export interface components {
             /** Entries */
             entries: components["schemas"]["OfferEntry"][];
             gateway: components["schemas"]["BridgeTargets"];
+            /** Job Kinds */
+            job_kinds: components["schemas"]["JobKinds"][];
             /** Jobs */
             jobs: components["schemas"]["SlurmJob"][];
             /** Mandates */
@@ -6016,6 +6102,194 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /**
+         * JobKind
+         * @description One kind of job a machine's environments can run: a Slurm partition with the size of a
+         *     job and the most it may ask for (a computeMCP queue profile).
+         *
+         *     computeMCP fixes what a job starts with: a kind with GPUs starts with one GPU and its share
+         *     of the node's CPUs and memory, and may ask for up to ``max_gpus``; a kind without GPUs
+         *     starts with all of ``node_cpus`` and ``node_memory_mib``, so these name the slice of a real
+         *     node a job gets, and a task may ask for less.
+         */
+        "JobKind-Input": {
+            /**
+             * Account
+             * @default
+             */
+            account?: string;
+            /** Job Limit */
+            job_limit?: number | null;
+            /** Max Cpus */
+            max_cpus: number;
+            /**
+             * Max Gpus
+             * @default 0
+             */
+            max_gpus?: number;
+            /** Max Memory Mib */
+            max_memory_mib: number;
+            /**
+             * Max Time
+             * @default 04:00:00
+             */
+            max_time?: string;
+            /** Name */
+            name: string;
+            /** Node Cpus */
+            node_cpus: number;
+            /**
+             * Node Gpus
+             * @default 0
+             */
+            node_gpus?: number;
+            /** Node Memory Mib */
+            node_memory_mib: number;
+            /** Partition */
+            partition: string;
+            /**
+             * Qos
+             * @default
+             */
+            qos?: string;
+            /**
+             * Start Time
+             * @default 01:00:00
+             */
+            start_time?: string;
+            /** Units */
+            units?: string[];
+        };
+        /**
+         * JobKind
+         * @description One kind of job a machine's environments can run: a Slurm partition with the size of a
+         *     job and the most it may ask for (a computeMCP queue profile).
+         *
+         *     computeMCP fixes what a job starts with: a kind with GPUs starts with one GPU and its share
+         *     of the node's CPUs and memory, and may ask for up to ``max_gpus``; a kind without GPUs
+         *     starts with all of ``node_cpus`` and ``node_memory_mib``, so these name the slice of a real
+         *     node a job gets, and a task may ask for less.
+         */
+        "JobKind-Output": {
+            /**
+             * Account
+             * @default
+             */
+            account: string;
+            /** Job Limit */
+            job_limit: number | null;
+            /** Max Cpus */
+            max_cpus: number;
+            /**
+             * Max Gpus
+             * @default 0
+             */
+            max_gpus: number;
+            /** Max Memory Mib */
+            max_memory_mib: number;
+            /**
+             * Max Time
+             * @default 04:00:00
+             */
+            max_time: string;
+            /** Name */
+            name: string;
+            /** Node Cpus */
+            node_cpus: number;
+            /**
+             * Node Gpus
+             * @default 0
+             */
+            node_gpus: number;
+            /** Node Memory Mib */
+            node_memory_mib: number;
+            /** Partition */
+            partition: string;
+            /**
+             * Qos
+             * @default
+             */
+            qos: string;
+            /**
+             * Start Time
+             * @default 01:00:00
+             */
+            start_time: string;
+            /** Units */
+            units: string[];
+        };
+        /**
+         * JobKinds
+         * @description A machine's job kinds with what the dashboard can do about them.
+         */
+        JobKinds: {
+            /**
+             * Cluster
+             * @default
+             */
+            cluster: string;
+            /**
+             * Default
+             * @default
+             */
+            default: string;
+            /**
+             * Editable
+             * @default false
+             */
+            editable: boolean;
+            /** Kinds */
+            kinds: components["schemas"]["JobKind-Output"][];
+            /** Machine */
+            machine: string;
+            /**
+             * Max Jobs
+             * @default 8
+             */
+            max_jobs: number;
+            /**
+             * Ready
+             * @default false
+             */
+            ready: boolean;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Shared
+             * @default
+             */
+            shared: string;
+            /** Units */
+            units: string[];
+        };
+        /**
+         * JobKindsUpdate
+         * @description The job kinds of a machine as the user sets them.
+         */
+        JobKindsUpdate: {
+            /** Cluster */
+            cluster: string;
+            /**
+             * Default
+             * @default
+             */
+            default?: string;
+            /** Kinds */
+            kinds?: components["schemas"]["JobKind-Input"][];
+            /**
+             * Max Jobs
+             * @default 8
+             */
+            max_jobs?: number;
+            /**
+             * Shared
+             * @default
+             */
+            shared?: string;
+        };
         /** JoinedRequest */
         JoinedRequest: {
             /** Agent */
@@ -6373,6 +6647,34 @@ export interface components {
             /** Unrestricted */
             unrestricted?: boolean | null;
         };
+        /** NodeShape */
+        NodeShape: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+            /**
+             * Cpus
+             * @default 0
+             */
+            cpus: number;
+            /**
+             * Gpu Type
+             * @default
+             */
+            gpu_type: string;
+            /**
+             * Gpus
+             * @default 0
+             */
+            gpus: number;
+            /**
+             * Memory Mib
+             * @default 0
+             */
+            memory_mib: number;
+        };
         /**
          * OfferEntry
          * @description A stored offer rule: ``unit`` is offered at ``scope`` (or, false, left out there).
@@ -6460,6 +6762,62 @@ export interface components {
             name: string;
             /** Summary */
             summary: string;
+        };
+        /**
+         * Partition
+         * @description One Slurm partition as the cluster reports it now.
+         */
+        Partition: {
+            /**
+             * Allocated
+             * @default 0
+             */
+            allocated: number;
+            /**
+             * Idle
+             * @default 0
+             */
+            idle: number;
+            /** Kinds */
+            kinds: string[];
+            /**
+             * Mixed
+             * @default 0
+             */
+            mixed: number;
+            /** Name */
+            name: string;
+            /**
+             * Nodes
+             * @default 0
+             */
+            nodes: number;
+            /** Shapes */
+            shapes: components["schemas"]["NodeShape"][];
+            /** Time Limit */
+            time_limit: number | null;
+            /**
+             * Up
+             * @default true
+             */
+            up: boolean;
+        };
+        /** Partitions */
+        Partitions: {
+            /**
+             * Needs Login
+             * @default false
+             */
+            needs_login: boolean;
+            /** Observed */
+            observed: string | null;
+            /** Partitions */
+            partitions: components["schemas"]["Partition"][];
+            /**
+             * Problem
+             * @default
+             */
+            problem: string;
         };
         /**
          * PasteRequest
@@ -8097,6 +8455,11 @@ export interface components {
             ended: string | null;
             /** Id */
             id: string;
+            /**
+             * Job Kind
+             * @default
+             */
+            job_kind: string;
             /**
              * Kind
              * @enum {string}
@@ -11312,6 +11675,37 @@ export interface operations {
             };
         };
     };
+    find_cluster_name_api_bridges__machine__cluster_name_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClusterName"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     add_environment_api_bridges__machine__environments_post: {
         parameters: {
             query?: never;
@@ -11347,6 +11741,72 @@ export interface operations {
             };
         };
     };
+    job_kinds_api_bridges__machine__job_kinds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobKinds"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_job_kinds_api_bridges__machine__job_kinds_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JobKindsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobKinds"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     change_limits_api_bridges__machine__limits_patch: {
         parameters: {
             query?: never;
@@ -11369,6 +11829,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnvironmentChanged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    partitions_api_bridges__machine__partitions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                machine: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Partitions"];
                 };
             };
             /** @description Validation Error */
