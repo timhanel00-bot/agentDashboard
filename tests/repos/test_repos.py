@@ -161,6 +161,7 @@ async def test_agents_edit_repo_entries_only_with_repos_configure(services):
         "repos.fetch",
         "repos.ci",
         "repos.publish",
+        "repos.delete_branch",
         "repos.drop",
         "repos.share",
         "repos.unshare",
@@ -550,3 +551,123 @@ async def test_repos_manage_fetches_and_publishes_repos_outside_its_level(servic
     reader = add_agent(services, "reader", parent=task.id, capabilities=["repos.manage"])
     with pytest.raises(ControlDenied, match="switched off for you"):
         await control.handle(reader.id, "repos.publish", {"repo": "side", "branch": "main"})
+
+
+async def test_rename_keeps_mirror_and_rejects_case_collisions(services, forge):
+    from agent_dashboard.repos.models import RepoPatch
+    from agent_dashboard.repos.service import RepoConflict
+
+    bare, _ = forge
+    repo = await add_repo(services, bare)
+    repos = services.get("repos")
+    mirror = repos.mirror(repo)
+    git(mirror, "branch", "agents/worker/topic", "main")
+    with pytest.raises(RepoConflict):
+        await add_repo(services, bare, name="Forge")
+    renamed = await repos.update(repo.id, RepoPatch(name="my-fork"))
+    assert repos.mirror(renamed) == mirror
+    assert git(mirror, "rev-parse", "agents/worker/topic") == git(bare, "rev-parse", "main")
+    assert repos.list(repo.project_id)[0].name == "my-fork"
+
+
+async def test_delete_is_separate_and_updates_never_recreate_a_deleted_branch(services, forge):
+    from agent_dashboard.repos.service import RepoConflict
+
+    bare, work = forge
+    git(work, "push", "origin", "main:topic")
+    repo = await add_repo(services, bare)
+    repos = services.get("repos")
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+    control = services.get("control")
+    args = {"repo": repo.name, "branch": "topic", "reason": "merged"}
+    with pytest.raises(ControlError, match="protected"):
+        await control.handle(ctl.id, "repos.delete_branch", {**args, "branch": "main"})
+    req = await control.handle(ctl.id, "repos.delete_branch", args)
+    assert git(bare, "rev-parse", "topic") == req["sha"]
+    with pytest.raises(RepoConflict):
+        await repos.approve(req["request"], "route")
+    update = await repos.request_publish(ctl, repo, "main", "topic", False, "")
+    done = await repos.approve(req["request"])
+    assert done.delete and done.status == "published"
+    assert (await repos.approve(update.id)).status == "failed"
+    assert not git(bare, "branch", "--list", "topic")
+
+
+async def test_route_is_exact_revocable_and_never_grants_force_or_recreation(services, forge):
+    from agent_dashboard.repos.models import RepoPatch
+
+    bare, work = forge
+    repo = await add_repo(services, bare, role="fork")
+    repos = services.get("repos")
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+    other = add_agent(services, "other", capabilities=ctl.capabilities)
+
+    async def ask(agent=ctl, source="main", target="topic", force=False):
+        return await repos.request_publish(agent, repo, source, target, force, "why")
+
+    first = await ask()
+    assert (await repos.approve(first.id, "route")).status == "published"
+    head = commit(work, "more")
+    git(work, "push", "origin", "main")
+    await repos.fetch(repo.id)
+    for result in (
+        await ask(other),
+        await ask(source="topic"),
+        await ask(target="other"),
+        await ask(force=True),
+    ):
+        assert result.status == "pending"
+    assert (await ask()).status == "published"
+    assert git(bare, "rev-parse", "topic") == head
+    git(work, "push", "origin", ":topic")
+    await repos.fetch(repo.id)
+    assert (await ask()).status == "pending"
+    await repos.update(repo.id, RepoPatch(revoke_routes=True))
+    assert not repos.get(repo.id).routes
+
+
+async def test_upstream_and_changed_destination_block_writes(services, forge):
+    from agent_dashboard.repos.models import RepoPatch
+    from agent_dashboard.repos.service import RepoConflict
+
+    bare, _ = forge
+    repo = await add_repo(services, bare)
+    repos = services.get("repos")
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+    req = await repos.request_publish(ctl, repo, "main", "topic", False, "")
+    await repos.update(repo.id, RepoPatch(role="upstream"))
+    with pytest.raises(RepoConflict):
+        await repos.approve(req.id)
+    with pytest.raises(RepoConflict):
+        await repos.request_publish(ctl, repo, "main", "topic", False, "")
+    assert not git(bare, "branch", "--list", "topic")
+
+
+async def test_cli_shows_real_push_destination_and_rejects_mismatch(services, forge):
+    from agent_dashboard.domain.graph import AgentOptions
+
+    bare, _ = forge
+    repos = services.get("repos")
+    repo = await add_repo(services, bare)
+    repos._update(repo.id, url="git@example.org:mine/lib.git", role="fork", ci_project="team/lib")
+    for cross in (False, True):
+        ctl = add_agent(
+            services,
+            f"ctl-{cross}",
+            options=AgentOptions(cross_project=cross),
+            capabilities=["repos.manage", "repos.pr", "repos.publish"],
+        )
+        await services.sessions.start_agent(ctl.id)
+        code, out, err = await anet(services, ctl, "repo", "pr", "open", "--help")
+        assert code == 0, err
+        assert ("--target-project" in out) == cross
+    code, out, err = await anet(services, ctl, "repo", "list")
+    assert code == 0, err
+    assert "push mine/lib | MR/PR team/lib | CI team/lib" in out and "WARNING" in out
+    cmd = ["repo", "publish", repo.name, "main", "--to", "fix", "--project"]
+    code, _, err = await anet(services, ctl, *cmd, "team/lib")
+    assert code != 0 and "mine/lib" in err
+    assert not repos.requests(repo.project_id)
+    code, out, err = await anet(services, ctl, *cmd, "mine/lib")
+    assert code == 0, err
+    assert "example.org/mine/lib:fix" in out and "NEW branch" in out

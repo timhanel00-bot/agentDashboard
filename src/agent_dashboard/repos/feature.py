@@ -18,6 +18,7 @@ from agent_dashboard.repos.forges import tokens as forge_tokens
 from agent_dashboard.repos.forges.base import FALLBACK_ONLY
 from agent_dashboard.repos.git import GitError
 from agent_dashboard.repos.models import (
+    ApprovalScope,
     Branches,
     ChangeRequest,
     ForgeRepoRequest,
@@ -344,8 +345,10 @@ async def list_requests(services: ServicesDep, project: str | None = None) -> li
 
 
 @router.post("/api/repos/requests/{request_id}/approve", response_model=PublishRequest)
-async def approve_request(request_id: str, services: ServicesDep) -> PublishRequest:
-    return await repos(services).approve(request_id)
+async def approve_request(
+    request_id: str, services: ServicesDep, scope: ApprovalScope = "once"
+) -> PublishRequest:
+    return await repos(services).approve(request_id, scope)
 
 
 @router.post("/api/repos/requests/{request_id}/reject", response_model=PublishRequest)

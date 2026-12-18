@@ -42,3 +42,4 @@ async def test_skills_list_operation_reports_size(services):
     assert sizes["network-coordination"]["words"] < 300
     assert sizes["network-management"]["words"] < 300
     assert not sizes["skill-authoring"]["over_limit"]
+    assert not sizes["repo-control"]["over_limit"]

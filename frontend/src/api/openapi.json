@@ -3094,6 +3094,11 @@
             "title": "Forge",
             "type": "string"
           },
+          "host": {
+            "default": "",
+            "title": "Host",
+            "type": "string"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -3191,6 +3196,11 @@
             ],
             "title": "Target"
           },
+          "target_override": {
+            "default": false,
+            "title": "Target Override",
+            "type": "boolean"
+          },
           "title": {
             "anyOf": [
               {
@@ -3217,6 +3227,8 @@
           "account",
           "project",
           "source_project",
+          "host",
+          "target_override",
           "project_fork_of",
           "number",
           "source",
@@ -8684,6 +8696,16 @@
             ],
             "title": "Decided At"
           },
+          "delete": {
+            "default": false,
+            "title": "Delete",
+            "type": "boolean"
+          },
+          "destination_key": {
+            "default": "",
+            "title": "Destination Key",
+            "type": "string"
+          },
           "error": {
             "anyOf": [
               {
@@ -8695,10 +8717,26 @@
             ],
             "title": "Error"
           },
+          "expected_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Sha"
+          },
           "force": {
             "default": false,
             "title": "Force",
             "type": "boolean"
+          },
+          "forge_host": {
+            "default": "",
+            "title": "Forge Host",
+            "type": "string"
           },
           "forge_project": {
             "default": "",
@@ -8753,6 +8791,26 @@
             ],
             "title": "Requested By"
           },
+          "role": {
+            "default": "unclassified",
+            "enum": [
+              "unclassified",
+              "fork",
+              "upstream",
+              "owned"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "scope": {
+            "default": "once",
+            "enum": [
+              "once",
+              "route"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "sha": {
             "default": "",
             "title": "Sha",
@@ -8779,6 +8837,12 @@
           }
         },
         "required": [
+          "scope",
+          "forge_host",
+          "role",
+          "expected_sha",
+          "destination_key",
+          "delete",
           "id",
           "repo_id",
           "requested_by",
@@ -8799,6 +8863,34 @@
           "forge_project"
         ],
         "title": "PublishRequest",
+        "type": "object"
+      },
+      "PublishRoute": {
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "sha": {
+            "title": "Sha",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "source",
+          "target",
+          "sha"
+        ],
+        "title": "PublishRoute",
         "type": "object"
       },
       "QueueEntry": {
@@ -8954,6 +9046,17 @@
             ],
             "title": "Local Path"
           },
+          "mirror_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mirror Name"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -8967,6 +9070,29 @@
               "type": "string"
             },
             "title": "Protected",
+            "type": "array"
+          },
+          "push_project": {
+            "readOnly": true,
+            "title": "Push Project",
+            "type": "string"
+          },
+          "role": {
+            "default": "unclassified",
+            "enum": [
+              "unclassified",
+              "fork",
+              "upstream",
+              "owned"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/PublishRoute"
+            },
+            "title": "Routes",
             "type": "array"
           },
           "shares": {
@@ -9003,6 +9129,9 @@
           }
         },
         "required": [
+          "role",
+          "mirror_name",
+          "routes",
           "id",
           "project_id",
           "name",
@@ -9019,7 +9148,8 @@
           "forge_account",
           "forge_token",
           "ssh_key",
-          "shares"
+          "shares",
+          "push_project"
         ],
         "title": "Repo",
         "type": "object"
@@ -9159,6 +9289,17 @@
             ],
             "title": "Protected"
           },
+          "role": {
+            "default": "unclassified",
+            "enum": [
+              "unclassified",
+              "fork",
+              "upstream",
+              "owned"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
           "ssh_key": {
             "anyOf": [
               {
@@ -9286,6 +9427,17 @@
             ],
             "title": "Local Path"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "new_token": {
             "anyOf": [
               {
@@ -9309,6 +9461,28 @@
               }
             ],
             "title": "Protected"
+          },
+          "revoke_routes": {
+            "default": false,
+            "title": "Revoke Routes",
+            "type": "boolean"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "unclassified",
+                  "fork",
+                  "upstream",
+                  "owned"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
           },
           "ssh_key": {
             "anyOf": [
@@ -21286,6 +21460,20 @@
             "required": true,
             "schema": {
               "title": "Request Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "once",
+              "enum": [
+                "once",
+                "route"
+              ],
+              "title": "Scope",
               "type": "string"
             }
           }

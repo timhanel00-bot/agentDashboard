@@ -36,10 +36,9 @@ end your turn; `anet wait` is for short waits, `--timeout` below your shell tool
 
 - Messages are direct: you name one agent (or `user`, always reachable), and a channel you
   share with it carries the message. Channels are the connections, not addresses.
-- Only running agents receive. A message to an agent that is not running is refused; `anet
-  peers` shows who runs. If you need one that does not, tell the user or your manager.
+- Messages for stopped agents wait for startup. Check `anet peers` before expecting a reply.
 - `anet send --all <channel|group> <text>` is the exception, for news everyone needs: it
-  reaches every running agent on the channel or in the group, and answers come back to you
+  reaches every agent on the channel or in the group, and answers come back to you
   only. Do not use it for a question to one of them.
 - Answer the sender directly (`anet send <sender> --reply-to <id> <text>`), never with
   `--all`.

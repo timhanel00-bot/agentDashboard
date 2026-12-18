@@ -45,9 +45,10 @@ const count = (n: number) => `${n}${n >= 20 ? '+' : ''} commit${n === 1 ? '' : '
 
 /** What the push does to the target branch, as a badge. */
 function PushBadge({ request }: { request: PublishRequest }) {
+  if (request.delete) return <Badge tone="danger">DELETE forge branch</Badge>;
   switch (request.push) {
     case 'new':
-      return <Badge tone="accent">New branch on the forge</Badge>;
+      return <Badge tone="warning">New branch on the forge · may recreate a deleted branch</Badge>;
     case 'fast_forward':
       return <Badge tone="success">Updates the branch (fast-forward)</Badge>;
     case 'force':
@@ -75,11 +76,12 @@ export function PublishDetails({ request }: { request: PublishRequest }) {
         <dt>Repo</dt>
         <dd>
           <strong>{repo?.name ?? request.repo_id}</strong>
-          {project && <span className="sh-muted"> · {project}</span>}
+          {project && <strong> · {request.forge_host}/{project} · {request.role}</strong>}
         </dd>
-        <dt>From</dt>
+        <dt>{request.delete ? 'Delete at' : 'From'}</dt>
         <dd>
-          <code>{branchName(request.source)}</code> <span className="sh-muted">(dashboard mirror)</span>
+          {!request.delete && <code>{branchName(request.source)} </code>}
+          <code>{request.sha.slice(0, 12)}</code>
         </dd>
         <dt>To</dt>
         <dd>
@@ -91,7 +93,12 @@ export function PublishDetails({ request }: { request: PublishRequest }) {
             </>
           )}
         </dd>
-        <dt>Push</dt>
+        {request.expected_sha && !request.delete && (
+          <><dt>Expected tip</dt><dd><code>{request.expected_sha.slice(0, 12)}</code></dd></>
+        )}
+        <dt>Scope</dt>
+        <dd>{request.scope === 'route' ? 'This route only' : 'This request only'}</dd>
+        <dt>Action</dt>
         <dd className="rp-publish__kind">
           <PushBadge request={request} />
           <Badge title="Publishing only pushes the branch; a pull or merge request is a separate request">
@@ -136,6 +143,10 @@ function useAgentName(id: string | null): string {
 
 /** Approve and Reject for one pending request. */
 export function DecideButtons({ request }: { request: PublishRequest }) {
+  const repo = useRepos((s) => s.repos.find((r) => r.id === request.repo_id));
+  const allowRoute = repo && request.requested_by && !request.force && !request.delete &&
+    ['new', 'fast_forward'].includes(request.push) && repo.default_branch !== request.target &&
+    !isProtected(repo.protected, request.target);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const run = async (fn: () => Promise<unknown>) => {
@@ -153,12 +164,22 @@ export function DecideButtons({ request }: { request: PublishRequest }) {
     <>
       <Row>
         <Button size="sm" variant="primary" disabled={busy} onClick={() => void run(() => reposApi.approve(request.id))}>
-          Approve
+          {request.delete ? 'Delete branch once' : 'Approve once'}
         </Button>
+        {allowRoute && (
+          <Button size="sm" disabled={busy} onClick={() => void run(() => reposApi.approve(request.id, 'route'))}>
+            Approve this route
+          </Button>
+        )}
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => reposApi.reject(request.id))}>
           Reject
         </Button>
       </Row>
+      {allowRoute && <p className="sh-muted">
+        Route approval allows this agent to repeat fast-forward pushes from this source to this branch
+        without asking. Force, recreation, deletion and merge requests need separate approval.
+        Revoke in Repos.
+      </p>}
       <ErrorText error={error} />
     </>
   );
@@ -170,7 +191,7 @@ function RequestRow({ request }: { request: PublishRequest }) {
   return (
     <li className="sh-row" data-testid={`request-${request.id}`}>
       <Row>
-        <Badge tone={STATUS_TONE[request.status]}>{request.status}</Badge>
+        <Badge tone={STATUS_TONE[request.status]}>{request.delete && request.status === 'published' ? 'deleted' : request.status}</Badge>
         <span className="sh-spacer" />
         <span className="sh-muted" title={request.created_at}>
           asked by {who} · {new Date(request.created_at).toLocaleString()}

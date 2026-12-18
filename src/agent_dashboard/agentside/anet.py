@@ -280,7 +280,7 @@ def cmd_peers(box: str, args: argparse.Namespace) -> int:
         print("Channels: none. Ask the user to connect you.")
     peers = state.get("peers", [])
     if peers:
-        print("Peers (running / send / receive / files); messages reach running agents only:")
+        print("Peers (running / send / receive / files); offline messages wait for startup:")
         for peer in sorted(peers, key=lambda p: (not p.get("active", True), p["name"])):
             print(
                 "  {:<20} {:<11} {:<7} {:<10} {:<9} via {}".format(
@@ -658,6 +658,13 @@ def cmd_repo_list(box: str, args: argparse.Namespace) -> int:
                 path=r.get("clone_path"),
             )
         )
+        if r.get("url"):
+            print(f"  {r['role']} {r['url']}")
+            print(
+                f"  push {r['push_project']} | MR/PR {r['change_project']} | CI {r['ci_project']}"
+            )
+            if r.get("targets_differ"):
+                print("  WARNING: projects differ. Check the route before writing.")
         if r.get("error"):
             print("  error: " + r["error"])
         for b in r.get("agent_branches") or []:
@@ -724,8 +731,24 @@ def cmd_repo_fetch(box: str, args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_repo_delete_branch(box: str, args: argparse.Namespace) -> int:
+    result = control(
+        box,
+        "repos.delete_branch",
+        {"repo": args.repo, "branch": args.branch, "reason": args.reason},
+        args.timeout,
+    )
+    print(
+        f"waiting for the user: DELETE {result['forge_host']}/{result['push_project']}:"
+        f"{result['target']} at {result['sha']} (request {result['request']})"
+    )
+    return EXIT_OK
+
+
 def cmd_repo_publish(box: str, args: argparse.Namespace) -> int:
     params = {"repo": args.repo, "branch": args.branch, "force": bool(args.force)}
+    if args.project:
+        params["project"] = args.project
     if args.to:
         params["target"] = args.to
     if args.reason:
@@ -735,11 +758,21 @@ def cmd_repo_publish(box: str, args: argparse.Namespace) -> int:
         "{}: {} -> {} ({} commit(s), request {})".format(
             result.get("result"),
             result.get("source"),
-            result.get("target"),
+            (
+                f"{result['forge_host']}/{result['push_project']}:"
+                if result.get("forge_host")
+                else ""
+            )
+            + result["target"],
             result.get("commits"),
             result.get("request"),
         )
     )
+    if result.get("push") == "new":
+        print("NEW branch: this creates or recreates the target on the forge.")
+    if result.get("targets_differ"):
+        print(f"WARNING: MR/PR {result['change_project']} | CI {result['ci_project']}")
+    print("Scope: " + result.get("scope", "once") + ". No other actions approved.")
     push = result.get("push")
     if push == "diverged":
         print("the target has commits your branch lacks: rebase on it, or --force with a reason")
@@ -819,7 +852,17 @@ def cmd_repo_pr(box: str, args: argparse.Namespace) -> int:
                     args.body = handle.read()
         except (OSError, ValueError) as exc:
             raise Fail(f"cannot read {args.body_file}: {exc}") from None
-    for name in ("number", "branch", "target", "title", "body", "draft", "method", "reason"):
+    for name in (
+        "number",
+        "branch",
+        "target_project",
+        "target",
+        "title",
+        "body",
+        "draft",
+        "method",
+        "reason",
+    ):
         value = getattr(args, name, None)
         if value is not None and value is not False:
             params[name] = value
@@ -876,7 +919,7 @@ def cmd_repo_add(box: str, args: argparse.Namespace) -> int:
 
 def cmd_repo_set(box: str, args: argparse.Namespace) -> int:
     params = {"repo": args.repo}
-    for key in ("default_branch", "ci_project", "change_project", "forge_account"):
+    for key in ("name", "default_branch", "ci_project", "change_project", "forge_account"):
         value = getattr(args, key)
         if value is not None:
             params[key] = value
@@ -1010,7 +1053,7 @@ def cmd_ctl(box: str, args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------- parser
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(cross_project: bool = False) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="anet",
         description="Message the other agents of your network and the user. The dashboard "
@@ -1138,6 +1181,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = add_repo("fetch", "repos.manage: fetch the repo from its forge", cmd_repo_fetch)
     p.add_argument("repo", help="repo name")
     p = add_repo(
+        "delete-branch", "repos.publish: request deletion on the forge", cmd_repo_delete_branch
+    )
+    p.add_argument("repo")
+    p.add_argument("branch")
+    p.add_argument("--reason", required=True)
+    p = add_repo(
         "publish", "repos.publish: push a branch of the mirror to the forge", cmd_repo_publish
     )
     p.add_argument("repo", help="repo name")
@@ -1147,6 +1196,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="TARGET",
         help="branch on the forge (default: the branch name without agents/<slug>/)",
     )
+    p.add_argument("--project", metavar="OWNER/NAME", help="refuse a different push project")
     p.add_argument("--force", action="store_true", help="force-with-lease; always asks the user")
     p.add_argument("--reason", help="why (required with --force)")
     p = add_repo(
@@ -1195,6 +1245,12 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--timeout", type=float, default=120.0, help="seconds to wait")
         p.add_argument("repo", help="repo name")
         if name == "open":
+            if cross_project:
+                p.add_argument(
+                    "--target-project",
+                    metavar="OWNER/NAME",
+                    help="target on this forge for this request only",
+                )
             p.add_argument("branch", help="branch on the forge (publish it first)")
             p.add_argument("--draft", action="store_true", help="open as a draft")
         elif name == "show":
@@ -1224,6 +1280,7 @@ def build_parser() -> argparse.ArgumentParser:
         cmd_repo_set,
     )
     p.add_argument("repo", help="repo name")
+    p.add_argument("--name", help="rename this entry without moving the mirror")
     p.add_argument("--default-branch", dest="default_branch")
     p.add_argument("--protected", nargs="*", metavar="GLOB", help="replaces the list")
     p.add_argument(
@@ -1363,8 +1420,21 @@ def parse(parser: argparse.ArgumentParser, argv: list) -> argparse.Namespace:
 
 
 def main(argv: list | None = None) -> int:
-    parser = build_parser()
-    args = parse(parser, list(sys.argv[1:] if argv is None else argv))
+    words = list(sys.argv[1:] if argv is None else argv)
+    # Display only what this role can use. The host rechecks the live role.
+    show_target = False
+    if "repo" in words:
+        top = argparse.ArgumentParser(add_help=False)
+        top.add_argument("--dir")
+        try:
+            state = load_state(mailbox_dir(top.parse_known_args(words)[0].dir))
+            show_target = state.get("cross_project", False) and "repos.pr" in state.get(
+                "capabilities", []
+            )
+        except Fail:
+            pass
+    parser = build_parser(show_target)
+    args = parse(parser, words)
     if not getattr(args, "fn", None):
         parser.print_help()
         return EXIT_USAGE

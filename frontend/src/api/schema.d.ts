@@ -4820,6 +4820,11 @@ export interface components {
             error: string | null;
             /** Forge */
             forge: string;
+            /**
+             * Host
+             * @default
+             */
+            host: string;
             /** Id */
             id: string;
             /** Method */
@@ -4862,6 +4867,11 @@ export interface components {
             status: "pending" | "running" | "done" | "rejected" | "failed";
             /** Target */
             target: string | null;
+            /**
+             * Target Override
+             * @default false
+             */
+            target_override: boolean;
             /** Title */
             title: string | null;
             /**
@@ -6938,13 +6948,30 @@ export interface components {
             created_at: string;
             /** Decided At */
             decided_at: string | null;
+            /**
+             * Delete
+             * @default false
+             */
+            delete: boolean;
+            /**
+             * Destination Key
+             * @default
+             */
+            destination_key: string;
             /** Error */
             error: string | null;
+            /** Expected Sha */
+            expected_sha: string | null;
             /**
              * Force
              * @default false
              */
             force: boolean;
+            /**
+             * Forge Host
+             * @default
+             */
+            forge_host: string;
             /**
              * Forge Project
              * @default
@@ -6975,6 +7002,18 @@ export interface components {
             /** Requested By */
             requested_by: string | null;
             /**
+             * Role
+             * @default unclassified
+             * @enum {string}
+             */
+            role: "unclassified" | "fork" | "upstream" | "owned";
+            /**
+             * Scope
+             * @default once
+             * @enum {string}
+             */
+            scope: "once" | "route";
+            /**
              * Sha
              * @default
              */
@@ -6987,6 +7026,17 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "published" | "rejected" | "failed";
+            /** Target */
+            target: string;
+        };
+        /** PublishRoute */
+        PublishRoute: {
+            /** Agent */
+            agent: string;
+            /** Sha */
+            sha: string;
+            /** Source */
+            source: string;
             /** Target */
             target: string;
         };
@@ -7033,12 +7083,24 @@ export interface components {
             level: string | null;
             /** Local Path */
             local_path: string | null;
+            /** Mirror Name */
+            mirror_name: string | null;
             /** Name */
             name: string;
             /** Project Id */
             project_id: string;
             /** Protected */
             protected: string[];
+            /** Push Project */
+            readonly push_project: string;
+            /**
+             * Role
+             * @default unclassified
+             * @enum {string}
+             */
+            role: "unclassified" | "fork" | "upstream" | "owned";
+            /** Routes */
+            routes: components["schemas"]["PublishRoute"][];
             /** Shares */
             shares: components["schemas"]["RepoShare"][];
             /** Ssh Key */
@@ -7085,6 +7147,12 @@ export interface components {
             project_id: string;
             /** Protected */
             protected?: string[] | null;
+            /**
+             * Role
+             * @default unclassified
+             * @enum {string}
+             */
+            role?: "unclassified" | "fork" | "upstream" | "owned";
             /** Ssh Key */
             ssh_key?: string | null;
             /** Url */
@@ -7117,9 +7185,18 @@ export interface components {
             level?: string | null;
             /** Local Path */
             local_path?: string | null;
+            /** Name */
+            name?: string | null;
             new_token?: components["schemas"]["RepoNewToken"] | null;
             /** Protected */
             protected?: string[] | null;
+            /**
+             * Revoke Routes
+             * @default false
+             */
+            revoke_routes?: boolean;
+            /** Role */
+            role?: ("unclassified" | "fork" | "upstream" | "owned") | null;
             /** Ssh Key */
             ssh_key?: string | null;
             /** Url */
@@ -14017,7 +14094,9 @@ export interface operations {
     };
     approve_request_api_repos_requests__request_id__approve_post: {
         parameters: {
-            query?: never;
+            query?: {
+                scope?: "once" | "route";
+            };
             header?: never;
             path: {
                 request_id: string;

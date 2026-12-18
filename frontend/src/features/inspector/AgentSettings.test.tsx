@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AgentNode, GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
+import { usePresets, type Preset } from '../palette/presets';
 import { AgentSettings } from './AgentSettings';
 
 const agent = (id: string, parent: string | null, options: Partial<AgentNode['options']> = {}) =>
@@ -86,6 +87,28 @@ describe('agent settings roles', () => {
     expect(channels().checked && channels().disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: /Manager/ }));
     expect(channels().checked || channels().disabled).toBe(false);
+  });
+
+  it('offers missing skills without switching role or capabilities', () => {
+    const me = agent('ops', null, { manager: true });
+    me.preset = 'ops';
+    me.skills = ['local'];
+    me.capabilities = ['repos.manage', 'repos.publish'];
+    const previous = usePresets.getState();
+    usePresets.setState({ loaded: true, presets: [
+      { id: 'ops', name: 'Ops', skills: ['network-messaging', 'repo-control', 'local'] } as Preset,
+    ] });
+    try {
+      setup(me, []);
+      const publish = screen.getByRole('checkbox', { name: /repos\.publish/ }) as HTMLInputElement;
+      expect(publish.disabled && !publish.checked).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Add missing preset skills · repo-control' }));
+      expect(screen.queryByText(/Add missing preset/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Save' })).not.toHaveProperty('disabled', true);
+      expect(publish.disabled && !publish.checked).toBe(true);
+    } finally {
+      usePresets.setState(previous);
+    }
   });
 
   it('marks change capabilities inactive for a coordinator', () => {

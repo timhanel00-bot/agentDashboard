@@ -37,7 +37,9 @@ host enforces; `repo-workflow` is what the coding agents of your level do.
    conflict is about design, send the branch back to its author with the exact conflicts
    instead. After you resolved any conflict, hand the result in with `anet repo submit` and ask
    the reviewer to look again before publishing.
-4. **Publish.** `anet repo publish <repo> <branch> --to <target>`. The answer is `published`
+4. **Publish.** Verify the fork or owned project with `anet repo list`. Never push upstream to
+   work around a missing merge route. Stop and report it.
+   Use `anet repo publish <repo> <branch> --project <owner/name> --to <target>`. The answer is `published`
    (pass the link the forge printed to the requester and the reviewer), `failed` (read the
    reason: usually fetch, rebase and try again), or `waiting for the user`: say in one line to
    the requester that it waits for the user's approval, then `anet status waiting` and end

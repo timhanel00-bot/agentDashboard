@@ -79,7 +79,12 @@ def repo(services):
 
 
 def agent_with(services, *options, name="anyone"):
-    return add_agent(services, name, capabilities=["repos.manage", *options])
+    return add_agent(
+        services,
+        name,
+        options=AgentOptions(cross_project=True),
+        capabilities=["repos.manage", *options],
+    )
 
 
 async def ask(services, agent, operation, **args):
@@ -431,3 +436,42 @@ async def test_repos_manage_reaches_the_forge_of_every_repo_in_the_project(
         with pytest.raises(ControlError, match="no repo 'far' you can see"):
             await ask(services, lead, operation, repo="far")
     assert read == [244, 244]
+
+
+async def test_cross_project_is_hidden_and_enforced_even_for_configured_routes(
+    services, repo, forge
+):
+    from agent_dashboard.capabilities.feature import control_instructions
+
+    plain = add_agent(services, "plain", capabilities=["repos.manage", "repos.pr"])
+    cross = agent_with(services, "repos.pr")
+    for agent, enabled in ((plain, False), (cross, True)):
+        ops = (await services.get("control").handle(agent.id, "control.list", {}))["operations"]
+        op = next(o for o in ops if o["operation"] == "repos.pr_open")
+        assert ("target_project" in op["args"]) == enabled
+        assert ("target_project" in control_instructions(agent)) == enabled
+    with pytest.raises(ControlDenied):
+        await ask(services, plain, "repos.pr_open", **OPEN, target_project="another/lib")
+    with pytest.raises(ControlError, match="cross-project"):
+        await ask(services, plain, "repos.pr_open", **OPEN)
+    with pytest.raises(ControlError, match="invalid project"):
+        await ask(services, cross, "repos.pr_open", **OPEN, target_project="https://other/repo")
+    req = await ask(services, cross, "repos.pr_open", **OPEN, target_project="team/sub/lib")
+    repos = services.get("repos")
+    assert (await repos.changes.approve(req["request"])).status == "done"
+    assert forge.calls[0][1:3] == ("team/sub/lib", "me/lib")
+    assert (await ask(services, cross, "repos.pr_show"))["project"] == "up/lib"
+    assert repos.get(repo.id).change_project is None
+    [listed] = (await services.get("control").handle(cross.id, "repos.list", {}))["repos"]
+    assert listed["targets_differ"] and listed["push_project"] == "me/lib"
+    assert listed["ci_project"] == listed["change_project"] == "up/lib"
+
+
+def test_orchestrator_cannot_publish_with_legacy_grant(services):
+    agent = add_agent(
+        services,
+        "boss",
+        options=AgentOptions(manager=True),
+        capabilities=["repos.manage", "repos.publish"],
+    )
+    assert "repos.publish" not in effective_capabilities(agent)

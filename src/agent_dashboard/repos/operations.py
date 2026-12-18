@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field
 
@@ -25,7 +26,7 @@ from agent_dashboard.capabilities.registry import ControlDenied, ControlError
 from agent_dashboard.graph.core import GraphError, NotFound
 from agent_dashboard.repos import ci
 from agent_dashboard.repos.git import GitError, check_branch
-from agent_dashboard.repos.models import RepoCreate, RepoPatch
+from agent_dashboard.repos.models import Repo, RepoCreate, RepoPatch
 from agent_dashboard.repos.service import RepoConflict, RepoService, RepoSide
 from agent_dashboard.repos.shares import RepoShares
 
@@ -47,6 +48,31 @@ def _errors(exc: Exception, what: str) -> Exception:
     return ControlError(f"{what}: {exc}")
 
 
+def _public_url(repo: Repo) -> str | None:
+    # Never disclose host paths, URL credentials, query strings or fragments.
+    if not repo.destination[0]:
+        return None
+    if "://" not in repo.url:
+        return repo.url
+    parsed = urlsplit(repo.url)
+    return parsed._replace(netloc=parsed.netloc.rsplit("@", 1)[-1], query="", fragment="").geturl()
+
+
+def _route(repo: Repo) -> dict[str, Any]:
+    host, push = repo.destination
+    ci_project = repo.ci_project or push
+    changes = repo.change_project or ci_project
+    return {
+        "url": _public_url(repo),
+        "role": repo.role,
+        "forge_host": host,
+        "push_project": push,
+        "ci_project": ci_project,
+        "change_project": changes,
+        "targets_differ": len({push, changes, ci_project}) > 1,
+    }
+
+
 class NoArgs(Args):
     pass
 
@@ -64,6 +90,7 @@ class SubmitArgs(Args):
 
 
 class PublishArgs(Args):
+    project: str | None = Field(None, max_length=300, description="expected push owner/name")
     repo: str = Field(max_length=200, description="repo name")
     branch: str = Field(max_length=250, description="branch of the mirror, e.g. agents/bob/fix")
     target: str | None = Field(None, max_length=200, description="branch on the forge")
@@ -79,7 +106,7 @@ class DropArgs(Args):
 @operation(
     "repos.list",
     None,
-    "Repos you can see: clone path, default branch, last fetch, agent branches.",
+    "Visible repos, push, change and CI projects, role, clone path, last fetch and branches.",
     NoArgs,
 )
 async def repos_list(call: Call, args: NoArgs) -> dict[str, Any]:
@@ -95,6 +122,7 @@ async def repos_list(call: Call, args: NoArgs) -> dict[str, Any]:
         branches = await service.branches(repo.id)
         out.append(
             {
+                **_route(repo),
                 "name": repo.name,
                 "clone_path": service.clone_path(call.caller, repo),
                 "default_branch": repo.default_branch,
@@ -149,6 +177,7 @@ class RepoAddArgs(Args):
 
 
 class RepoSetArgs(Args):
+    name: str | None = Field(None, max_length=64, description="rename the entry")
     repo: str = Field(max_length=200, description="repo name")
     default_branch: str | None = Field(None, max_length=200)
     protected: list[str] | None = Field(None, max_length=50)
@@ -176,7 +205,8 @@ def _forge_url(url: str) -> str:
 def _summary(repo) -> dict[str, Any]:
     return {
         "repo": repo.name,
-        "url": repo.url,
+        "url": _public_url(repo),
+        "role": repo.role,
         "status": repo.status,
         "default_branch": repo.default_branch,
         "protected": repo.protected,
@@ -260,7 +290,7 @@ async def repos_fetch(call: Call, args: RepoRef) -> dict[str, Any]:
 @operation(
     "repos.publish",
     "repos.publish",
-    "Ask to push a branch of the mirror to the forge; it waits for the user.",
+    "Request a push. Repeat fast-forwards can use a user-approved route.",
     PublishArgs,
 )
 async def repos_publish(call: Call, args: PublishArgs) -> dict[str, Any]:
@@ -269,7 +299,13 @@ async def repos_publish(call: Call, args: PublishArgs) -> dict[str, Any]:
         raise ControlError("repos.publish: --force needs a stated reason (--reason)")
     try:
         req = await _service(call).request_publish(
-            call.caller, repo, args.branch, args.target, args.force, args.reason.strip()
+            call.caller,
+            repo,
+            args.branch,
+            args.target,
+            args.force,
+            args.reason.strip(),
+            expected_project=args.project,
         )
     except (ValueError, RepoConflict, GitError) as exc:
         raise _errors(exc, "repos.publish") from None
@@ -281,6 +317,9 @@ async def repos_publish(call: Call, args: PublishArgs) -> dict[str, Any]:
     return {
         "result": answer,
         "request": req.id,
+        **_route(repo),
+        "forge_project": req.forge_project,
+        "scope": req.scope,
         "source": req.source,
         "target": req.target,
         "commits": len(req.commits),
@@ -288,6 +327,34 @@ async def repos_publish(call: Call, args: PublishArgs) -> dict[str, Any]:
         "overwrites": len(req.overwrites),
         "error": req.error,
         "output": req.output,
+    }
+
+
+class DeleteBranchArgs(RepoRef):
+    branch: str = Field(max_length=200)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+@operation(
+    "repos.delete_branch",
+    "repos.publish",
+    "Request deletion of one fetched, unprotected forge branch. Always asks the user.",
+    DeleteBranchArgs,
+)
+async def delete_branch(call: Call, args: DeleteBranchArgs) -> dict[str, Any]:
+    repo = _find(call, args.repo, "forge")
+    try:
+        req = await _service(call).request_publish(
+            call.caller, repo, args.branch, args.branch, False, args.reason.strip(), delete=True
+        )
+    except (ValueError, RepoConflict, GitError) as exc:
+        raise _errors(exc, "repos.delete_branch") from None
+    return {
+        **_route(repo),
+        "request": req.id,
+        "target": req.target,
+        "sha": req.expected_sha,
+        "result": "waiting for the user",
     }
 
 
@@ -401,6 +468,12 @@ class PrArgs(Args):
 
 
 class PrOpenArgs(Args):
+    target_project: str | None = Field(
+        None,
+        min_length=1,
+        max_length=300,
+        description="one request only, owner/name on this forge (--target-project)",
+    )
     repo: str = Field(max_length=200, description="repo name")
     branch: str = Field(max_length=250, description="published branch on the forge")
     target: str | None = Field(None, max_length=250, description="default: the default branch")
@@ -477,6 +550,14 @@ async def _ask(call: Call, action: str, args: Any, **fields: Any) -> dict[str, A
     PrOpenArgs,
 )
 async def repos_pr_open(call: Call, args: PrOpenArgs) -> dict[str, Any]:
+    project = None
+    if args.target_project is not None:
+        if not call.caller.options.cross_project:
+            raise ControlDenied("this role cannot override the target project")
+        try:
+            project = ci.check_project(args.target_project)
+        except ci.CiError as exc:
+            raise ControlError(str(exc)) from None
     if args.branch.startswith("agents/"):
         raise ControlError(
             "repos.pr_open: publish the branch first and name it as it is on the forge"
@@ -484,7 +565,7 @@ async def repos_pr_open(call: Call, args: PrOpenArgs) -> dict[str, Any]:
     repo = _find(call, args.repo, "forge")
     return await _ask(
         call, "open", args, source=args.branch, target=args.target or repo.default_branch,
-        title=args.title, body=args.body, draft=args.draft,
+        title=args.title, body=args.body, draft=args.draft, target_project=project,
     )  # fmt: skip
 
 

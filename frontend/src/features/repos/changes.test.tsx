@@ -8,7 +8,7 @@ import type { ChangeRequest } from './types';
 
 const request = (id: string, more: Partial<ChangeRequest>): ChangeRequest => ({
   id, repo_id: 'r1', requested_by: 'a1', action: 'open', forge: 'github', account: 'me', project: 'up/lib',
-  source_project: 'me/lib', number: null, source: 'fix', target: 'dev', title: 'Fix it', body: 'Because.', draft: false,
+  host: 'github.com', target_override: false, source_project: 'me/lib', number: null, source: 'fix', target: 'dev', title: 'Fix it', body: 'Because.', draft: false,
   method: null, sha: 'abcdef1234567', before: null, reason: '', status: 'pending', error: null, url: '',
   created_at: '2026-12-10T11:00:00Z', attention: `item-${id}`, decided_at: null, project_fork_of: '', ...more,
 });

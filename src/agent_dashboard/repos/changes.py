@@ -16,6 +16,7 @@ import asyncio
 import logging
 from typing import Any
 
+from agent_dashboard.capabilities.registry import effective_capabilities
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.events import now_iso
 from agent_dashboard.graph.core import GraphError, NotFound
@@ -134,12 +135,19 @@ class RepoChanges:
         draft: bool = False,
         method: str | None = None,
         reason: str = "",
+        target_project: str | None = None,
     ) -> ChangeRequest:
         """Read the current state from the forge, keep it with the request and ask the user."""
 
         def read() -> ChangeRequest:
             forge, project, own = self._forge(repo)
+            if target_project is not None:
+                project = target_project
+            if action == "open" and project != own and not agent.options.cross_project:
+                raise CiError("opening across projects requires a cross-project role")
             req = ChangeRequest(
+                host=repo.destination[0],
+                target_override=target_project is not None,
                 id=new_id(),
                 repo_id=repo.id,
                 requested_by=agent.id,
@@ -276,6 +284,18 @@ class RepoChanges:
     def _send(self, repo: Repo, req: ChangeRequest) -> tuple[int | None, str]:
         """Blocking: check that everything is as the user saw it, then do it."""
         forge, project, own = self._forge(repo)
+        if repo.destination[0] != req.host:
+            raise CiError("forge host changed or unknown; ask again")
+        if req.target_override:
+            project = req.project
+        if req.action == "open" and (req.target_override or project != own):
+            agent = self.repos.services.graph.get_agent(req.requested_by)
+            if (
+                not agent.options.cross_project
+                or agent.project != repo.project_id
+                or "repos.pr" not in effective_capabilities(agent)
+            ):
+                raise CiError("cross-project permission was revoked")
         if (project, own) != (req.project, req.source_project):
             raise CiError("the repo's settings name another project now; ask again")
         account = forge.account_in_use(own)

@@ -17,6 +17,7 @@ preset, a group's skills, or any skill in the repository.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 from pathlib import Path
@@ -44,6 +45,13 @@ log = logging.getLogger(__name__)
 
 BUILTIN_SKILLS = resource("skills")
 BUILTIN_AUTHOR = "builtin"
+# Last bundled copies before the dashboard recorded installed digests. Preserve any
+# different, untracked copy on the first upgrade, even with only builtin history.
+LEGACY_BUILTINS = {
+    "repo-control": "f086490554458c04eb7149ed48e9b1858c1f9835b198a39b13050899575cb0d3",
+    "repo-workflow": "a3b5c7d95ba121cf8b1e4f450632facc52e4d73e912b5c4e42817bffcc32a13d",
+    "network-messaging": "c44bde04193a13c63e199f6e77f8bd783204645e0be2c519b3325fb6941ea9ae",
+}
 # Skills every agent gets, with or without a preset: without them it cannot use its channels.
 BASE_SKILLS = ["network-messaging"]
 # The skills that come with each role (PLAN.md 11.6), with the source name shown for them.
@@ -79,6 +87,13 @@ class SkillService:
 
     # ------------------------------------------------------------------ seeding
 
+    @staticmethod
+    def _digest(files: dict[str, bytes]) -> str:
+        digest = hashlib.sha256()
+        for path, data in sorted(files.items()):
+            digest.update(path.encode() + b"\0" + hashlib.sha256(data).digest())
+        return digest.hexdigest()
+
     def seed_builtins(self, source: Path = BUILTIN_SKILLS) -> list[str]:
         """Copy built-in skills into the repository. A built-in skill that nobody else has
         changed is refreshed when the project's copy changes; edited ones are left alone."""
@@ -91,13 +106,26 @@ class SkillService:
             name = directory.name
             try:
                 files = read_tree(directory)
+                # History tracks edits through the dashboard. A digest also catches edits
+                # made directly on disk since the last installation.
+                marker = self.store.root / ".history" / name / "builtin.sha256"
                 if not self.store.exists(name):
                     self.store.put(name, files, BUILTIN_AUTHOR, "built-in skill", "create")
                     seeded.append(name)
-                elif all(r.author == BUILTIN_AUTHOR for r in self.store.history(name)):
-                    if self.store.files(name) != files:
+                else:
+                    history = self.store.history(name)
+                    if not history or any(r.author != BUILTIN_AUTHOR for r in history):
+                        continue
+                    current = self.store.files(name)
+                    installed = marker.read_text() if marker.exists() else LEGACY_BUILTINS.get(name)
+                    if current != files and installed != self._digest(current):
+                        continue
+                    if current != files:
                         self.store.put(name, files, BUILTIN_AUTHOR, "built-in skill updated")
                         seeded.append(name)
+                fingerprint = self._digest(files)
+                if not marker.exists() or marker.read_text() != fingerprint:
+                    marker.write_text(fingerprint)
             except (SkillError, OSError) as exc:
                 log.warning("built-in skill %s not seeded: %s", name, exc)
         return seeded

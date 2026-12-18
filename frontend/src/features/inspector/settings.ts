@@ -67,7 +67,7 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
     capabilities: [
       { id: 'repos.manage', label: 'Read the repos of its level: fetch, CI, pull requests; sort handed-in branches' },
       { id: 'repos.configure', label: 'Dashboard internal: add, edit and remove the entries of the Repos view (branches, where pull requests go, the account). Nothing changes on GitHub or GitLab', optionOf: 'repos.manage' },
-      { id: 'repos.publish', label: 'Push branches to GitHub or GitLab. You approve each push', optionOf: 'repos.manage' },
+      { id: 'repos.publish', label: 'Request pushes and branch deletions. You can approve repeat fast-forwards per route', optionOf: 'repos.manage' },
       { id: 'repos.create', label: 'Create repositories on GitHub or GitLab with your token. You approve each one', optionOf: 'repos.manage' },
       { id: 'repos.archive', label: 'Archive or unarchive repositories on the forge. You approve each one', optionOf: 'repos.manage' },
       { id: 'repos.delete', label: 'Delete repositories on the forge for good. You approve each one', optionOf: 'repos.manage' },
