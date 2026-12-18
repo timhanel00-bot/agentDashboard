@@ -191,7 +191,10 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   scopes they are offered to. Offer one to the dashboard, a project, a group or a task, then open it
   for a task in the Bridge menu on its card. See [docs/compute-bridge.md](docs/compute-bridge.md).
 - **Open in Terminal.** A shell in a terok agent's workspace (node actions) or in a bridge's
-  container (Compute view).
+  container (Compute view). Sign-ins and the vault unlock open a terminal too: the one in
+  `AGENT_DASHBOARD_TERMINAL` (a name such as `kitty`, or a command prefix such as `tilix -e`),
+  else `$TERMINAL`, else the first one found (GNOME Terminal, Ptyxis, Console, Konsole, Xfce,
+  kitty, Ghostty, WezTerm, Alacritty, foot, xterm). Your login shell does not matter.
 - **Theme.** Light/dark switch in the top right.
 
 ## terok

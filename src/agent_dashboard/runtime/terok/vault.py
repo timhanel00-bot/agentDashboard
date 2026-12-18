@@ -17,8 +17,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
-import shutil
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
@@ -27,6 +25,7 @@ from agent_dashboard.events import now_iso
 from agent_dashboard.runtime.base import RuntimeFailure
 from agent_dashboard.runtime.terok.cli import find_terok_python, terok_command
 from agent_dashboard.runtime.terok.runtime import VAULT_LOCKED
+from agent_dashboard.runtime.terok.terminal import TerminalUnavailable, open_command_terminal
 
 log = logging.getLogger(__name__)
 
@@ -50,10 +49,6 @@ class VaultStatus(DomainModel):
     checked_at: str | None = None
     # Agents whose vault failure was just cleared: offer to start them again.
     cleared: list[str] = []
-
-
-class TerminalUnavailable(Exception):
-    """No terminal window can be opened; the message says why."""
 
 
 def terok_launcher() -> str | None:
@@ -88,7 +83,7 @@ async def read_vault_status() -> dict[str, Any]:
 
 
 async def open_unlock_terminal() -> None:
-    """Open a GNOME Terminal window running ``terok vault unlock`` (as the bridge does)."""
+    """Open a terminal window running ``terok vault unlock`` (as the bridge does)."""
     await open_terok_terminal(UNLOCK_COMMAND, "Unlock failed.", "vault", "unlock")
 
 
@@ -98,44 +93,6 @@ async def open_terok_terminal(title: str, failure: str, *args: str) -> None:
     if launcher is None:
         raise TerminalUnavailable("terok is not installed (no `terok` on PATH)")
     await open_command_terminal(title, failure, launcher, *args)
-
-
-async def open_command_terminal(title: str, failure: str, *command: str) -> None:
-    """Run a local command in an interactive desktop terminal."""
-    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-        raise TerminalUnavailable("the dashboard has no desktop display to open a terminal on")
-    terminal = shutil.which("gnome-terminal")
-    if terminal is None:
-        raise TerminalUnavailable("GNOME Terminal is not installed")
-    script = '"$@" || { printf "\\n%s Press Enter to close. " "$0"; read -r reply; }'
-    env = dict(os.environ)
-    # A dashboard can outlive the terminal tab it was started from (see the bridge).
-    for name in ("GNOME_TERMINAL_SCREEN", "GNOME_TERMINAL_SERVICE"):
-        env.pop(name, None)
-    proc = await asyncio.create_subprocess_exec(
-        terminal,
-        "--window",
-        "--title",
-        title,
-        "--",
-        "sh",
-        "-c",
-        script,
-        failure,
-        *command,
-        env=env,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.PIPE,
-    )
-    try:
-        _, err = await asyncio.wait_for(proc.communicate(), timeout=15)
-    except TimeoutError:
-        proc.kill()
-        raise TerminalUnavailable("GNOME Terminal did not respond") from None
-    if proc.returncode:
-        text = err.decode(errors="replace").strip()
-        raise TerminalUnavailable(text or "GNOME Terminal could not open a window")
 
 
 class VaultService:
