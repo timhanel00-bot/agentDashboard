@@ -3,6 +3,7 @@ import { CircleAlert, CircleHelp, FolderGit2, FolderKey, GitPullRequestArrow, Ke
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
+import { isSetupError, SetUpTerokButton, SignInButton } from '../../app/repair';
 import { isVaultError, UnlockVaultButton } from '../../app/vault';
 import { Button, EmptyState, ErrorText } from '../../ui';
 import { CleanupActions } from '../board/Cleanup';
@@ -29,6 +30,7 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   bridge: { icon: Server, label: 'Compute request' },
   folder: { icon: FolderKey, label: 'Cluster folder' },
   cleanup: { icon: Trash2, label: 'Task done' },
+  signin: { icon: KeyRound, label: 'Sign-in' },
 };
 
 export function relativeTime(iso: string, now = Date.now()): string {
@@ -123,6 +125,8 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
           <div className="ad-attention__summary">{item.summary}</div>
         )}
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
+        {isSetupError(item.summary) && <SetUpTerokButton />}
+        {item.kind === 'signin' && agent?.kind === 'agent' && <SignInButton agent={agent} />}
         {item.kind === 'option' && <OptionActions agentId={item.agent} summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
         {item.kind === 'folder' && <FolderRequestActions itemId={item.id} />}

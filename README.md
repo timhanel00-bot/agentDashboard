@@ -40,7 +40,12 @@ terok), or installs terok 0.10.1 for the dashboard when there is none. It runs `
 only when terok reports it is needed, so running containers are left alone, and checks that
 terok really runs. The dashboard runs terok exactly as your `terok` command does; when terok's
 setup does not fit (after a terok update, or when another terok install ran `terok setup`), it
-does not start and asks for `agentDashboard --setup`.
+does not start and asks for `agentDashboard --setup`. When that happens while the dashboard runs, the
+failed start offers **Set up terok**, which opens a terminal with `terok setup`.
+
+Claude Code, Codex and the other agent programs are part of the container images. **Dashboard settings
+→ Agent programs** builds the images with the newest releases. New agents use them; existing ones only
+if you tick that, because their containers are then made anew at the next start.
 
 **terok not on `PATH`** (e.g. in a conda or micromamba env): name its `terok` command once;
 setup saves it for later starts.
@@ -175,7 +180,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   slash commands the agent's CLI offers (Codex `/plan`, `/review`, Claude skills, ...); they go
   to the CLI unchanged. The side list
   shows the messages the agent received from peers. When an agent raises a blocker it lands in
-  Attention (top bar) until you resolve it.
+  Attention (top bar) until you resolve it. An expired sign-in of an agent's provider lands there
+  too, with a **Sign in** button, and so does a sign-in service of terok that did not start.
 - **Skills.** The Skills view edits the shared skill repository (with history). Assign skills
   to an agent or a group in the inspector's Skills tab. For standing rules, create a separate
   skill and assign it to the project in Skills. It reaches existing and future agents, including

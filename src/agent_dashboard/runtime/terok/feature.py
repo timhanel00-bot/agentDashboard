@@ -4,7 +4,8 @@ Set ``TEROK_PATH`` to the ``terok`` command (or ``TEROK_PYTHON`` to its interpre
 override discovery; an empty ``TEROK_PYTHON`` disables terok.
 
 Events: ``runtime.progress`` ``{agent, runtime, text}`` carries terok's progress lines while a
-long operation (create, start, stop, delete) runs; ``terok.vault`` the vault state (``vault.py``).
+long operation (create, start, stop, delete) runs; ``terok.vault`` the vault state (``vault.py``);
+``terok.update`` an update of the agent programs (``updates.py``).
 """
 
 from __future__ import annotations
@@ -18,9 +19,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from agent_dashboard import features as features_mod
+from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.runtime.base import RuntimeFailure
-from agent_dashboard.runtime.terok.cli import TerokCli, find_terok_python
+from agent_dashboard.runtime.terok.cli import TerokCli, find_terok_python, terok_command
 from agent_dashboard.runtime.terok.runtime import TerokRuntime
+from agent_dashboard.runtime.terok.updates import UpdateService, UpdateStatus
 from agent_dashboard.runtime.terok.vault import POLL_S as VAULT_POLL_S
 from agent_dashboard.runtime.terok.vault import (
     TerminalUnavailable,
@@ -32,6 +35,9 @@ from agent_dashboard.runtime.terok.vault import (
 from agent_dashboard.services import Services, ServicesDep
 
 log = logging.getLogger(__name__)
+SIGN_IN = "signin"  # the attention kind
+NO_VAULT = "terok's sign-in service did not start"
+
 router = APIRouter(tags=["runtimes"])
 NOT_INSTALLED = (
     "terok runtime unavailable: switched off (TEROK_PYTHON= or --fake), or not installed"
@@ -79,7 +85,59 @@ def register(services: Services) -> None:
     async def on_start_failed(agent_id: str, message: str) -> None:
         service.note_locked(message)
 
+    async def on_turn_result(agent_id: str, message: str) -> None:
+        """An expired sign-in stops every agent of the provider: say so where the user looks."""
+        agent = services.graph.get_agent(agent_id)
+        try:
+            attention = services.get("attention")
+        except LookupError:
+            return
+        if not message:
+            attention.resolve_for_agent(agent_id, SIGN_IN)
+        elif agent.runtime == "terok" and "authentication required" in message.lower():
+            attention.raise_item(
+                agent_id,
+                SIGN_IN,
+                f"The sign-in of {agent.agent_cli} is missing or has expired. Every agent that "
+                "uses it stops until you sign in again; then send the prompt once more.",
+            )
+
+    async def check_services(agent: AgentNode) -> None:
+        """terok only warns on its console when its sign-in service did not start; without it
+        the agent waits for an answer that never comes."""
+        runtime = _runtime(services)
+        if runtime is None:
+            return
+        try:
+            found = await runtime.missing_services(agent)
+            attention = services.get("attention")
+        except (RuntimeFailure, LookupError) as exc:
+            log.info("the services of %s were not checked: %s", agent.id, exc)
+            return
+        for item in attention.list(agent=agent.id):
+            if item.kind == "error" and item.summary.startswith(NO_VAULT):
+                attention.resolve(item.id)
+        if "vault" in (found.get("missing") or []):
+            why = f" {found['why']}" if found.get("why") else ""
+            more = f" (more in {found['log']})" if found.get("log") else ""
+            attention.raise_item(
+                agent.id,
+                "error",
+                f"{NO_VAULT}, so accounts and API keys that terok keeps do not work for this "
+                f"agent.{why}{more}",
+            )
+
+    async def on_started(agent: AgentNode) -> None:
+        if agent.runtime == "terok":
+            task = asyncio.create_task(check_services(agent))  # it may wait for the services
+            checks.add(task)
+            task.add_done_callback(checks.discard)
+
+    checks: set[asyncio.Task] = set()
+    services.sessions.on_started.append(on_started)
     services.sessions.on_start_failed.append(on_start_failed)
+    services.sessions.on_turn_result.append(on_turn_result)
+    services.provide("terok_updates", UpdateService(services))
     runtime = build_runtime(services)
     if runtime is None:
         log.info(NOT_INSTALLED)
@@ -128,6 +186,7 @@ async def poll_vault(services: Services) -> None:
 
 async def shutdown(services: Services) -> None:
     vault(services).stop()
+    services.get("terok_updates").stop()
 
 
 background_tasks = [refresh_projects, poll_vault]
@@ -149,6 +208,43 @@ async def vault_unlock(services: ServicesDep) -> VaultStatus:
     if _runtime(services) is None:
         raise HTTPException(400, "terok is not available")
     return await vault(services).unlock()
+
+
+@router.post("/api/runtimes/terok/setup", status_code=204)
+async def set_up_terok(services: ServicesDep) -> None:
+    """Open a terminal window running ``terok setup``, which repairs terok's own files (after a
+    terok update, or when another terok changed them)."""
+    if _runtime(services) is None:
+        raise HTTPException(400, "terok is not available")
+    try:
+        await open_terok_terminal("terok setup", "The setup failed.", "setup")
+    except TerminalUnavailable as exc:
+        raise HTTPException(
+            409, f"Could not open a terminal: {exc}. Run `{terok_command()} setup` in a terminal."
+        ) from exc
+
+
+class UpdateRequest(BaseModel):
+    # Existing tasks get a fresh container from the new image at their next start.
+    move: bool = False
+
+
+@router.get("/api/runtimes/terok/update", response_model=UpdateStatus)
+async def update_status(services: ServicesDep) -> UpdateStatus:
+    return services.get("terok_updates").current
+
+
+@router.post("/api/runtimes/terok/update", response_model=UpdateStatus, status_code=202)
+async def update_agent_programs(body: UpdateRequest, services: ServicesDep) -> UpdateStatus:
+    """Build the images of the dashboard's terok projects with the current releases of the agent
+    programs (Claude Code, Codex, ...); takes minutes and goes on in the background."""
+    runtime = _runtime(services)
+    if runtime is None:
+        raise HTTPException(400, "terok is not available")
+    try:
+        return services.get("terok_updates").start(runtime, body.move)
+    except RuntimeFailure as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 class ProviderAuthRequest(BaseModel):

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  blind,
   draft,
   fit,
   freeName,
@@ -27,6 +28,8 @@ const partition = (name: string, over: Partial<Partition>): Partition => ({
   idle: 0,
   mixed: 0,
   allocated: 10,
+  account: '',
+  allowed: true,
   kinds: [],
   shapes: [],
   ...over,
@@ -116,5 +119,20 @@ describe('job kinds', () => {
     const kinds = { kinds: [{ units: ['rosi'] }, { units: ['rosi', 'rosi.plain'] }] };
     expect(['rosi', 'rosi.plain', 'rosi.docs'].map((u) => laneRows(u, kinds))).toEqual([2, 1, 1]);
     expect([laneRows('rosi', { kinds: [] }), laneRows('rosi', null)]).toEqual([1, 1]);
+  });
+});
+
+describe('what a partition and an environment let a kind do', () => {
+  it('takes the account the partition asks for, and offers none that is closed to the user', () => {
+    expect(draft({ ...gpu, account: 'low' }, preset('gpu'), [], 'rosi')).toMatchObject({ partition: 'gpu-std', account: 'low' });
+    expect(fit(gpu, preset('gpu'))).toBe(2);
+    expect(fit({ ...gpu, allowed: false }, preset('gpu'))).toBe(0);
+  });
+
+  it('names the environments that hide the GPU of a GPU kind', () => {
+    const units = { 'rosi.plain': { gpus: [] }, 'rosi.cuda': { gpus: ['nvidia'] } };
+    const placedAt = ['rosi.plain', 'rosi.cuda', 'gone'];
+    expect(blind({ node_gpus: 4, units: placedAt }, units)).toEqual(['rosi.plain']);
+    expect(blind({ node_gpus: 0, units: placedAt }, units)).toEqual([]);
   });
 });

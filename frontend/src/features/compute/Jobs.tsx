@@ -3,14 +3,15 @@
  * private one in its task's), the sheet of one job, and starting and steering them from the unit.
  */
 import { Bot, Boxes, LogIn, Play, Plus, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { Schemas } from '../../api/types';
 import { Button, ErrorText, Spinner, TextInput, confirmAction } from '../../ui';
 import { unitColour } from '../bridge/units';
 import type { Model, Unit } from './derive';
 import { KindChip } from './KindChip';
 import { kindsOf, placedOn, sharedUnit, sizeWords, timeRange, type JobKind } from './kinds';
 import { jobState, memoryWords, parseMemory, refusal, taskColour, UNKNOWN_TEXT, type Job } from './slurm';
-import { cancelJob, openLogin, startSharedJob, useCompute, useNow } from './store';
+import { cancelJob, loadJobWhy, openLogin, startSharedJob, useCompute, useNow } from './store';
 
 export const active = (job: Job) => job.state !== 'terminal';
 
@@ -44,6 +45,33 @@ const REQUEST_WORDS: Record<string, (v: number | string) => string> = {
 export function requestWords(request: Record<string, number | string>): string {
   const parts = Object.entries(request).map(([k, v]) => REQUEST_WORDS[k]?.(v) ?? `${k} ${v}`);
   return parts.length ? parts.join(', ') : 'the defaults';
+}
+
+/** Why the job waits or never started, asked again every minute while it waits. */
+function Why({ job }: { job: Job }) {
+  const [why, setWhy] = useState<Schemas['JobWhy'] | null>(null);
+  const asks = job.state === 'pending' || (job.state === 'terminal' && job.reason.endsWith('prepare_failed'));
+  useEffect(() => {
+    setWhy(null);
+    if (!asks) return;
+    let gone = false;
+    const load = () => void loadJobWhy(job.id).then((w) => !gone && setWhy(w), () => undefined);
+    load();
+    const timer = job.state === 'pending' ? setInterval(load, 60_000) : undefined;
+    return () => {
+      gone = true;
+      clearInterval(timer);
+    };
+  }, [job.id, job.state, asks]);
+  if (!asks) return null;
+  if (!why?.text) return <div className="cx-sheet__note">{job.state === 'pending' ? 'Waiting in the queue of Slurm.' : 'Looking for the cause…'}</div>;
+  return (
+    <div className={`cx-sheet__note${why.fix ? ' cx-sheet__note--warn' : ''}`} role="status">
+      {why.text}
+      {why.fix && ` ${why.fix}`}
+      {why.estimated_start && ` Slurm expects to start it at ${new Date(why.estimated_start).toLocaleString()} or earlier.`}
+    </div>
+  );
 }
 
 export function JobSheet({ job, m }: { job: Job; m: Model }) {
@@ -104,11 +132,7 @@ export function JobSheet({ job, m }: { job: Job; m: Model }) {
           <span className="cx-job-state__dot" /> {state.text}
         </div>
         {job.state === 'submission_unknown' && <div className="cx-sheet__note cx-sheet__note--warn">{UNKNOWN_TEXT}</div>}
-        {job.state === 'pending' && (
-          <div className="cx-sheet__note">
-            Slurm starts it when it finds room{job.scheduler_state && job.scheduler_state !== 'PENDING' ? ` (${job.scheduler_state})` : ''}.
-          </div>
-        )}
+        <Why job={job} />
         <dl className="cx-facts">
           <dt>Slurm job</dt>
           <dd>{job.slurm_id ? <code>{job.slurm_id}</code> : '—'}</dd>

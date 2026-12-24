@@ -37,6 +37,8 @@ class FakeTerok:
         # member lists of the archives streamed into containers
         self.archives: list[list[tarfile.TarInfo]] = []
         self.fail: dict[str, str] = {}
+        # terok's own services that did not come up for a container.
+        self.supervision: dict[str, Any] = {"missing": [], "why": "", "log": ""}
         self.projects: dict[str, dict[str, Any]] = {}
         self.tasks: dict[tuple[str, str], dict[str, Any]] = {}
         for name in ("agent-dashboard-test", "new"):
@@ -90,6 +92,8 @@ class FakeTerok:
                 self.images.add(name)
                 image = f"tagged from {source}"
             return {**self.projects[name], "image": image}
+        if command == "supervision":
+            return self.supervision
         if command == "build-image":
             self.builds.append(args[0])
             self.images.add(args[0])

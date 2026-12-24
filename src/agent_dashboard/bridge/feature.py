@@ -46,6 +46,7 @@ from agent_dashboard.bridge.models import (
     GatewayFileText,
     JobKinds,
     JobKindsUpdate,
+    JobWhy,
     NewEnvironment,
     NewFolder,
     NewTarget,
@@ -366,6 +367,12 @@ async def start_shared_job(
 async def cancel_job(job_id: str, services: ServicesDep) -> None:
     """Cancel a Slurm job (scancel) of a multi-job unit."""
     await bridge(services).cancel_job(job_id)
+
+
+@router.get("/api/compute/jobs/{job_id}/why", response_model=JobWhy)
+async def job_why(job_id: str, services: ServicesDep) -> JobWhy:
+    """Why a job waits (asked in Slurm) or why it never started."""
+    return await bridge(services).job_why(job_id)
 
 
 @router.post("/api/bridges/{bridge_id}/connect", response_model=Bridge)

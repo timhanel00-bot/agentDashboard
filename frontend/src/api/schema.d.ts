@@ -1875,6 +1875,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/compute/jobs/{job_id}/why": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Why
+         * @description Why a job waits (asked in Slurm) or why it never started.
+         */
+        get: operations["job_why_api_compute_jobs__job_id__why_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/topology": {
         parameters: {
             query?: never;
@@ -3118,6 +3138,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runtimes/terok/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Up Terok
+         * @description Open a terminal window running ``terok setup``, which repairs terok's own files (after a
+         *     terok update, or when another terok changed them).
+         */
+        post: operations["set_up_terok_api_runtimes_terok_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runtimes/terok/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Update Status */
+        get: operations["update_status_api_runtimes_terok_update_get"];
+        put?: never;
+        /**
+         * Update Agent Programs
+         * @description Build the images of the dashboard's terok projects with the current releases of the agent
+         *     programs (Claude Code, Codex, ...); takes minutes and goes on in the background.
+         */
+        post: operations["update_agent_programs_api_runtimes_terok_update_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runtimes/terok/vault": {
         parameters: {
             query?: never;
@@ -4102,7 +4165,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "folder" | "cleanup";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "folder" | "cleanup" | "signin";
             /**
              * Project
              * @default
@@ -6522,6 +6585,29 @@ export interface components {
              */
             shared?: string;
         };
+        /**
+         * JobWhy
+         * @description Why a job waits or never started, as far as anyone can tell.
+         */
+        JobWhy: {
+            /** Estimated Start */
+            estimated_start: string | null;
+            /**
+             * Fix
+             * @default
+             */
+            fix: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
         /** JoinedRequest */
         JoinedRequest: {
             /** Agent */
@@ -7023,10 +7109,20 @@ export interface components {
          */
         Partition: {
             /**
+             * Account
+             * @default
+             */
+            account: string;
+            /**
              * Allocated
              * @default 0
              */
             allocated: number;
+            /**
+             * Allowed
+             * @default true
+             */
+            allowed: boolean;
             /**
              * Idle
              * @default 0
@@ -9352,13 +9448,31 @@ export interface components {
             /** Ts */
             ts: string;
         };
-        /** UpdateRequest */
-        UpdateRequest: {
+        /** UpdateStatus */
+        UpdateStatus: {
             /**
-             * Confirm
-             * @default false
+             * Detail
+             * @default
              */
-            confirm?: boolean;
+            detail: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Moved
+             * @default 0
+             */
+            moved: number;
+            /**
+             * Projects
+             * @default []
+             */
+            projects: string[];
+            /**
+             * State
+             * @default idle
+             * @enum {string}
+             */
+            state: "idle" | "running" | "done" | "failed";
         };
         /** UploadInfo */
         UploadInfo: {
@@ -9443,6 +9557,22 @@ export interface components {
             risks?: string[];
             /** Sha */
             sha?: string | null;
+        };
+        /** UpdateRequest */
+        agent_dashboard__bridge__models__UpdateRequest: {
+            /**
+             * Confirm
+             * @default false
+             */
+            confirm?: boolean;
+        };
+        /** UpdateRequest */
+        agent_dashboard__runtime__terok__feature__UpdateRequest: {
+            /**
+             * Move
+             * @default false
+             */
+            move?: boolean;
         };
     };
     responses: never;
@@ -11370,7 +11500,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateRequest"];
+                "application/json": components["schemas"]["agent_dashboard__bridge__models__UpdateRequest"];
             };
         };
         responses: {
@@ -12798,7 +12928,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateRequest"];
+                "application/json": components["schemas"]["agent_dashboard__bridge__models__UpdateRequest"];
             };
         };
         responses: {
@@ -12839,6 +12969,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_why_api_compute_jobs__job_id__why_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobWhy"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -15421,6 +15582,77 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_up_terok_api_runtimes_terok_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_status_api_runtimes_terok_update_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+        };
+    };
+    update_agent_programs_api_runtimes_terok_update_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["agent_dashboard__runtime__terok__feature__UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
             };
             /** @description Validation Error */
             422: {
