@@ -199,6 +199,9 @@ def test_the_login_factor_is_passed_once_and_a_later_one_is_the_users(net):
 
 
 def test_closing_gives_the_reason_and_spares_running_work(net):
+    net.gateway.slurm_on("hal")
+    net.call(net.gateway.reload)
+    net.bridge._info = None
     net.manage()
     net.open()
     with pytest.raises(ControlDenied, match="reason"):
@@ -404,8 +407,7 @@ def test_empty_rounds_are_skipped_by_the_timers_own_setting(net):
 
 
 def test_on_slurm_its_own_access_starts_no_job(net):
-    path = net.gateway.files.directory / "systems" / "hal.toml"
-    path.write_text(path.read_text() + '\n[targets.hal.slurm.sbatch]\npartition = "gpu"\n')
+    net.gateway.slurm_on("hal")
     net.call(net.gateway.reload)
     net.bridge._info = None
     net.bridge.registry.set_job_limit("hal", 2)
@@ -415,10 +417,10 @@ def test_on_slurm_its_own_access_starts_no_job(net):
     net.approve(net.requests()[0]["id"])
     net.settle()
     assert net.agent(net.R).bridge_targets == ["hal"]
-    assert [c[0] for c in net.gateway.calls if c[0] in ("open", "shared")] == ["open"]
-    assert net.gateway.clients_[net.client_of(net.R)]["job_limits"] == {"hal": 0}
+    assert [c[0] for c in net.gateway.calls if c[0] in ("connect", "shared")] == ["connect"]
+    assert net.gateway.clients_[net.client_of(net.R)]["access"] == {"hal": {"max-jobs": 0}}
     net.open()
-    assert net.gateway.clients_[net.client_of(net.T)]["job_limits"] == {"hal": 2}
+    assert net.gateway.clients_[net.client_of(net.T)]["access"] == {"hal": {"max-jobs": 2}}
 
 
 def test_the_base_alone_asks_every_time(net):

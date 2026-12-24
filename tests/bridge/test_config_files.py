@@ -41,8 +41,10 @@ def files(tmp_path):
     names = ["hal", "hal.key", "link", "hard"]
     include = [f"systems/{n}.toml" for n in names] + ["../other.toml", "operator.token"]
     files.config.write_text(
-        f"include = {include}\n\n[sessions]\n\n"
-        f'[clients.admin]\ntoken_hash = "{OPERATOR}"\ntargets = ["*"]\n'.replace("'", '"')
+        f"config-version = 2\ninclude = {include}\n\n[sessions]\n\n"
+        f'[clients.admin]\ntoken_hash = "{OPERATOR}"\nadmin = true\naccess = {{}}\n'.replace(
+            "'", '"'
+        )
     )
     return files
 
@@ -67,7 +69,7 @@ def test_only_configuration_files_open(files):
 
 def test_clients_stay_out_of_the_text_and_cannot_be_lost(files):
     record = ClientRecord("agentdash-a-hal-1", "a", "hal", "secret")
-    activate(files.config, record, "task", {"hal": 2})
+    activate(files.config, record, "task", 2)
     raw = files.config.read_text()
     view = config_files.view(raw)
     assert "agentdash-" not in view.text and OPERATOR not in view.text
@@ -163,7 +165,8 @@ def test_the_gateways_loader_decides(files, tmp_path, monkeypatch):
     # One relative and one absolute entry: both lead to the copy.
     for entry in ("systems/hal.toml", str(hal)):
         config = (
-            f'include = ["{entry}"]\n[clients.a]\ntoken_hash = "{OPERATOR}"\ntargets = ["hal"]\n'
+            f'config-version = 2\ninclude = ["{entry}"]\n'
+            f'[clients.a]\ntoken_hash = "{OPERATOR}"\naccess = {{ hal = {{}} }}\n'
         )
         files.config.write_text(config)
         assert setup.check_config(files, {}) == ""

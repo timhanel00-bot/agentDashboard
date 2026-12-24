@@ -1,7 +1,7 @@
 /**
  * "Where containers run" of a machine: on its login host, or in Slurm jobs. Slurm's settings are
  * grouped controls over the machine's own file; what the gateway would refuse is refused here,
- * at the control. Below them: what must be true before jobs work, and the preview.
+ * at the control. Below them: what must be true before jobs work. Sizes are the job kinds'.
  */
 import { Boxes, CheckCircle2, ChevronDown, CircleHelp, Info, Plus, Server, Trash2, XCircle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -9,23 +9,16 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { Button, ErrorText, Field, Select, Spinner, TextInput } from '../../ui';
 import { useBridge } from '../bridge/store';
 import { Choices, Group, Stepper } from './controls';
-import { NodeGraphic } from './NodeGraphic';
 import {
-  formatTime,
   MAPPING,
   mappedText,
   mappingBlock,
-  memoryWords,
-  MODES,
-  MULTI_MODES,
   optionsOf,
-  parseMemory,
-  parseTime,
   problems,
   refusal,
   rowProblem,
   rowsOf,
-  timeWords,
+  STAGE_OPTIONS,
   type MappingKey,
   type Row,
   type Settings,
@@ -36,41 +29,25 @@ import { loadSlurm, saveSlurm } from './store';
 import type { Unit } from './derive';
 import { loadedModule, withModule } from './status';
 import { EditConfig, SearchApptainer, Warning } from './Warning';
-import { WhatIf } from './WhatIf';
 
-/** The settings with the option rows beside them; partition and time have controls of their own. */
+/** The settings with the option rows beside them. */
 interface Draft {
   settings: Settings;
-  partition: string;
-  time: string;
   sbatch: Row[];
   srun: Row[];
 }
 
-const SITE_KEYS = ['partition', 'time'];
-
-function draftOf(settings: Settings): Draft {
-  const rows = rowsOf(settings.sbatch.options);
-  return {
-    settings,
-    partition: rows.find((r) => r.key === 'partition')?.value ?? '',
-    time: rows.find((r) => r.key === 'time')?.value ?? '',
-    sbatch: rows.filter((r) => !SITE_KEYS.includes(r.key)),
-    srun: rowsOf(settings.srun.options),
-  };
-}
-
-const siteRows = (d: Draft): Row[] => [
-  ...(d.partition.trim() ? [{ key: 'partition', value: d.partition.trim() }] : []),
-  ...(d.time.trim() ? [{ key: 'time', value: d.time.trim() }] : []),
-  ...d.sbatch,
-];
+const draftOf = (settings: Settings): Draft => ({
+  settings,
+  sbatch: rowsOf(settings.sbatch.options),
+  srun: rowsOf(settings.srun.options),
+});
 
 const settingsOf = (d: Draft): Settings => ({
   ...d.settings,
   // A line that is still empty is not one yet.
   bundle: { ...d.settings.bundle, provision_env: d.settings.bundle.provision_env.filter((l) => l.trim()) },
-  sbatch: { ...d.settings.sbatch, options: optionsOf(siteRows(d)) },
+  sbatch: { ...d.settings.sbatch, options: optionsOf(d.sbatch) },
   srun: { ...d.settings.srun, options: optionsOf(d.srun) },
 });
 
@@ -119,7 +96,7 @@ export function SlurmEditor({ machine, name, unit, setup = null }: { machine: st
 
   const before = config.settings;
   const dirty = !same(settings, before);
-  const wrong = settings.jobs ? problems(settings, { sbatch: siteRows(draft), srun: draft.srun }) : [];
+  const wrong = settings.jobs ? problems(settings, { sbatch: draft.sbatch, srun: draft.srun }) : [];
   const off = !config.editable || saving;
   const change = (next: Partial<Draft>) => {
     setSaved(false);
@@ -132,10 +109,7 @@ export function SlurmEditor({ machine, name, unit, setup = null }: { machine: st
     if (!draft) return;
     const next: Partial<Draft> = { settings: { ...draft.settings, jobs } };
     // A first Slurm set-up starts with what nearly every site wants.
-    if (jobs && !before.jobs && !siteRows(draft).length) {
-      next.time = '01:00:00';
-      next.sbatch = [{ key: 'ntasks-per-node', value: '1' }];
-    }
+    if (jobs && !before.jobs && !draft.sbatch.length) next.sbatch = [{ key: 'ntasks-per-node', value: '1' }];
     change(next);
   }
 
@@ -183,23 +157,10 @@ export function SlurmEditor({ machine, name, unit, setup = null }: { machine: st
           <div className="cx-sheet__note">{config.reason}</div>
         ))}
       {settings.jobs && !before.jobs && <Readiness config={config} />}
-      {settings.jobs && before.jobs && (
-        <div className="cx-slurm__preview">
-          <h3 className="cx-sheet__h">What Slurm gets</h3>
-          <div className="cx-sheet__note">
-            {dirty
-              ? 'Try a request. This is the saved configuration; save to see your changes here.'
-              : 'Try a request: the gateway renders what sbatch and srun would get.'}
-          </div>
-          <WhatIf unit={machine} settings={before} version={config} />
-        </div>
-      )}
       <AnimatePresence initial={false}>
         {settings.jobs && (
           <motion.div key="slurm" className="cx-slurm__body" {...OPEN}>
-            <Site draft={draft} change={change} set={set} off={off} />
-            <Node draft={draft} set={set} off={off} />
-            <Policy draft={draft} set={set} off={off} />
+            <Site draft={draft} change={change} off={off} />
             <Group
               title="Private jobs"
               text="Each task may submit jobs of its own, next to the shared one. The limit holds for every unit of this machine."
@@ -219,15 +180,14 @@ export function SlurmEditor({ machine, name, unit, setup = null }: { machine: st
                 </span>
               </div>
             </Group>
-            <Bundle draft={draft} set={set} off={off} />
+            <Folders draft={draft} set={set} off={off} problem={error && refusal(error).field === 'storage' ? refusal(error).message : ''} />
             <Advanced draft={draft} change={change} set={set} off={off} />
           </motion.div>
         )}
         {!settings.jobs && before.jobs && (
           <motion.div key="login" {...OPEN}>
             <div className="cx-sheet__note">
-              Saving takes the [slurm] tables (partition, account, time limit, options) out of {config.file}. The node, the request policy
-              and the bundle stay for later.
+              Saving takes the job kinds and the Slurm options out of {config.file}. The setup lines and the folders stay.
             </div>
           </motion.div>
         )}
@@ -256,7 +216,7 @@ export function SlurmEditor({ machine, name, unit, setup = null }: { machine: st
         )}
       </AnimatePresence>
       {saved && !dirty && <div className="cx-sheet__note cx-slurm__saved">Saved to {config.file}; the gateway runs with it.</div>}
-      <ErrorText error={error ? refusal(error).message : null} />
+      <ErrorText error={error && refusal(error).field !== 'storage' ? refusal(error).message : null} />
       {settings.jobs && before.jobs && <Readiness config={config} />}
     </div>
   );
@@ -268,117 +228,19 @@ const same = (edited: Settings, file: Settings) => JSON.stringify(edited) === JS
 type Part = { draft: Draft; set: (next: Partial<Settings>) => void; off: boolean };
 type RowPart = Part & { change: (next: Partial<Draft>) => void };
 
-function Site({ draft, change, set, off }: RowPart) {
-  const { settings } = draft;
+function Site({ draft, change, off }: Omit<RowPart, 'set'>) {
   return (
-    <Group title="Site" text="What your cluster wants of every job.">
-      <div className="cx-grid2">
-        <Field label="Partition" hint="Empty: the site's default queue.">
-          {(id) => (
-            <TextInput
-              id={id}
-              value={draft.partition}
-              placeholder="default"
-              disabled={off}
-              onChange={(e) => change({ partition: e.target.value })}
-            />
-          )}
-        </Field>
-        <Field label="Account" hint="The project the hours are billed to.">
-          {(id) => (
-            <TextInput
-              id={id}
-              value={settings.sbatch.account}
-              placeholder="none"
-              disabled={off}
-              onChange={(e) => set({ sbatch: { ...settings.sbatch, account: e.target.value.replace(/\s/g, '') } })}
-            />
-          )}
-        </Field>
-      </div>
-      <Duration text={draft.time} disabled={off} onChange={(time) => change({ time })} />
-      <Field
-        label="More sbatch options"
-        hint="For example qos, constraint or ntasks-per-node. An empty value is a plain flag; the same option twice gives both values."
-      >
+    <Group title="Every job" text="What your cluster wants of all jobs. Partition, account, QoS, time and size belong to the job kinds.">
+      <Field label="sbatch options" hint="For example constraint or ntasks-per-node. An empty value is a plain flag.">
         <Rows
           rows={draft.sbatch}
-          stage={settings.sbatch}
-          list={['ntasks-per-node', 'qos', 'constraint', 'job-name', 'exclude', 'nodelist', 'reservation', 'mail-type', 'signal', 'gres']}
+          stage={draft.settings.sbatch}
+          list={STAGE_OPTIONS}
           disabled={off}
           onChange={(sbatch) => change({ sbatch })}
         />
       </Field>
     </Group>
-  );
-}
-
-const TIMES = [
-  { minutes: 30, label: '30 min' },
-  { minutes: 60, label: '1 h' },
-  { minutes: 240, label: '4 h' },
-  { minutes: 720, label: '12 h' },
-  { minutes: 1440, label: '1 day' },
-  { minutes: 2880, label: '2 days' },
-];
-
-/** The time limit as days, hours and minutes, with the usual ones to click. */
-function Duration({ text, onChange, disabled }: { text: string; onChange: (text: string) => void; disabled: boolean }) {
-  const minutes = text ? parseTime(text) : null;
-  const odd = text !== '' && minutes === null;
-  const set = (m: number) => onChange(m > 0 ? formatTime(m) : '');
-  const part = (label: string, value: number, size: number) => (
-    <label className="cx-duration__part">
-      <input
-        inputMode="numeric"
-        aria-label={`Time limit: ${label}`}
-        value={minutes === null ? '' : value}
-        placeholder="–"
-        disabled={disabled}
-        onChange={(e) => {
-          const n = Number(e.target.value.replace(/\D/g, '') || 0);
-          set((minutes ?? 0) + (n - value) * size);
-        }}
-      />
-      {label}
-    </label>
-  );
-  const at = minutes ?? 0;
-  return (
-    <div className="cx-duration" role="group" aria-label="Time limit">
-      <span className="ad-field__label">Time limit</span>
-      <span className="cx-duration__parts">
-        {part('days', Math.floor(at / 1440), 1440)}
-        {part('h', Math.floor((at % 1440) / 60), 60)}
-        {part('min', at % 60, 1)}
-      </span>
-      <span className="cx-duration__presets">
-        {TIMES.map((t) => (
-          <button
-            key={t.minutes}
-            type="button"
-            className={minutes === t.minutes ? 'cx-chip cx-chip--on' : 'cx-chip'}
-            disabled={disabled}
-            onClick={() => set(t.minutes)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </span>
-      <span className="ad-field__hint">
-        {odd ? (
-          <>
-            The file has <code>{text}</code>; choosing a time replaces it.
-          </>
-        ) : minutes ? (
-          <>
-            Slurm ends the job after {timeWords(minutes)} (<code>--time={text}</code>).
-          </>
-        ) : (
-          'None: the partition’s default limit.'
-        )}
-      </span>
-    </div>
   );
 }
 
@@ -451,131 +313,34 @@ function Rows({
   );
 }
 
-function Node({ draft, set, off }: Part) {
-  const { node, allocation } = draft.settings;
-  const put = (next: Partial<typeof node>) => set({ node: { ...node, ...next } });
-  const memory = node.memory ? parseMemory(node.memory) : null;
-  return (
-    <Group
-      title="One compute node"
-      text="What Slurm can give out per node (scontrol show node). Requests are measured against it and fill it in the picture above."
-    >
-      <div className="cx-node-edit">
-        <NodeGraphic node={node} plan={null} />
-        <div className="cx-node-edit__fields">
-          <div className="cx-whatif__line">
-            <span className="cx-whatif__name">GPUs</span>
-            <Stepper
-              label="GPUs of a node"
-              value={node.gpus}
-              max={64}
-              start={4}
-              unset="none"
-              disabled={off}
-              onChange={(gpus) => put({ gpus })}
-            />
-          </div>
-          <div className="cx-whatif__line">
-            <span className="cx-whatif__name">CPUs</span>
-            <Stepper
-              label="CPUs of a node"
-              value={node.cpus}
-              start={64}
-              unset="not set"
-              disabled={off}
-              onChange={(cpus) => put({ cpus })}
-            />
-          </div>
-          <div className="cx-whatif__line">
-            <span className="cx-whatif__name">Memory</span>
-            <TextInput
-              aria-label="Memory of a node"
-              value={node.memory}
-              placeholder="384G"
-              disabled={off}
-              onChange={(e) => put({ memory: e.target.value.replace(/\s/g, '') })}
-            />
-            <span className="cx-sheet__note">{node.memory ? (memory === null ? 'like 384G or 378000M' : memoryWords(memory)) : ''}</span>
-          </div>
-          {!node.gpus && (
-            <div className="cx-whatif__line">
-              <span className="cx-whatif__name" title="For nodes without GPUs: a CPU share is measured against it">
-                Default CPUs
-              </span>
-              <Stepper
-                label="Default CPUs"
-                value={allocation.default_cpus}
-                start={node.cpus ?? 32}
-                unset="node’s"
-                disabled={off}
-                onChange={(n) => set({ allocation: { ...allocation, default_cpus: n } })}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-    </Group>
-  );
-}
-
-function Policy({ draft, set, off }: Part) {
-  const { allocation } = draft.settings;
-  const put = (next: Partial<typeof allocation>) => set({ allocation: { ...allocation, ...next } });
-  return (
-    <Group
-      title="What a job asks for"
-      text="A job without wishes of its own gets this. A request of yours or of a task can ask for more or less."
-    >
-      <span className="ad-field__label">On one node</span>
-      <Choices
-        label="Single-node mode"
-        items={MODES}
-        value={allocation.single_node ?? 'gpu-proportional'}
-        disabled={off}
-        onChange={(single_node) => put({ single_node })}
-      />
-      <span className="ad-field__label">On several nodes</span>
-      <span className="cx-sheet__note">
-        computeMCP previews jobs on several nodes but cannot run them yet; these two settings wait for it.
-      </span>
-      <Choices
-        label="Multi-node mode"
-        items={MULTI_MODES}
-        value={allocation.multi_node ?? 'full'}
-        disabled={off}
-        onChange={(m) => put({ multi_node: m as 'full' | 'exclusive' })}
-      />
-      <div className="cx-whatif__line">
-        <span className="cx-whatif__name">Most nodes per job</span>
-        <Stepper
-          label="Most nodes per job"
-          value={allocation.max_nodes}
-          start={2}
-          unset="no limit"
-          disabled={off}
-          onChange={(max_nodes) => put({ max_nodes })}
-        />
-      </div>
-    </Group>
-  );
-}
-
-function Bundle({ draft, set, off }: Part) {
-  const { bundle } = draft.settings;
+function Folders({ draft, set, off, problem }: Part & { problem: string }) {
+  const { bundle, storage } = draft.settings;
   return (
     <Group
       title="On the cluster"
-      text="The gateway copies a small helper there; it submits the jobs and starts the containers on the compute nodes."
+      text="Both folders must be on storage that login and compute nodes share, for example under /scratch."
     >
+      <Field label="Storage folder" hint="Images, job state and the home folders of the jobs (next to it). The full path; $HOME is looked up on the machine.">
+        {(id) => (
+          <TextInput
+            id={id}
+            value={storage}
+            placeholder="/scratch/me/computemcp"
+            disabled={off}
+            onChange={(e) => set({ storage: e.target.value.trim() })}
+          />
+        )}
+      </Field>
+      <ErrorText error={problem || null} />
       <Field
         label="Deploy directory"
-        hint="On storage that login and compute nodes share, for example under /scratch. Empty: <storage root>/bundle."
+        hint="For the gateway's small helper, which submits the jobs and starts the containers. Empty: <storage folder>/bundle."
       >
         {(id) => (
           <TextInput
             id={id}
             value={bundle.deploy_dir}
-            placeholder="<storage root>/bundle"
+            placeholder="<storage folder>/bundle"
             disabled={off}
             onChange={(e) => set({ bundle: { ...bundle, deploy_dir: e.target.value.trim() } })}
           />
@@ -686,13 +451,13 @@ function Advanced({ draft, change, set, off }: RowPart) {
       <AnimatePresence initial={false}>
         {open && (
           <motion.div className="cx-advanced__body" {...OPEN}>
-            <MapTable stage="sbatch" settings={settings} rows={siteRows(draft)} set={set} off={off} />
+            <MapTable stage="sbatch" settings={settings} rows={draft.sbatch} set={set} off={off} />
             <MapTable stage="srun" settings={settings} rows={draft.srun} set={set} off={off} />
-            <Field label="srun options" hint="For the step inside the job, for example cpu-bind or gpu-bind.">
+            <Field label="srun options" hint="For the step inside the job, for example cpu-bind.">
               <Rows
                 rows={draft.srun}
                 stage={settings.srun}
-                list={['cpu-bind', 'gpu-bind', 'ntasks-per-node', 'mpi', 'distribution']}
+                list={STAGE_OPTIONS}
                 disabled={off}
                 onChange={(srun) => change({ srun })}
               />

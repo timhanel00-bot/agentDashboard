@@ -14,6 +14,7 @@ whose id carries the dashboard's prefix is ever touched.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -22,6 +23,7 @@ import secrets
 import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 PREFIX = "agentdash-"
 _ID_OK = re.compile(r"[^A-Za-z0-9_.-]")
@@ -115,63 +117,93 @@ class ClientStore:
             self._save(records)
 
 
+def _inline(value: Any) -> str:
+    if isinstance(value, dict):
+        items = ", ".join(f"{json.dumps(str(k))} = {_inline(v)}" for k, v in value.items())
+        return f"{{ {items} }}" if items else "{}"
+    if isinstance(value, list):
+        return "[" + ", ".join(_inline(v) for v in value) + "]"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    return json.dumps(str(value), ensure_ascii=False)
+
+
 def activate(
-    config: Path, record: ClientRecord, label: str, job_limits: dict[str, int] | None = None
+    config: Path, record: ClientRecord, label: str, access: dict[str, Any] | None = None
 ) -> bool:
-    """Append ``record``'s client to ``config``; False when it is there already. Raises
-    ``OSError`` or ``ValueError`` and leaves the file alone when the result would be broken."""
+    """Append ``record``'s client to ``config``; False when it is there already. ``access``:
+    computeMCP's ``clients.<id>.access`` (none: all of the target the record names). Raises
+    ``OSError`` or ``ValueError`` and leaves the file alone when the result would be broken.
+
+    The access tree is one inline table: the client stays one block of lines, which ``revoke``
+    and the file editor (``config_files``) take out as a whole."""
     _check_id(record.client_id)
     text = config.read_text()
     if record.client_id in (tomllib.loads(text).get("clients") or {}):
         return False
     digest = hashlib.sha256(record.token.encode()).hexdigest()
+    wanted = {record.target: {}} if access is None else access
     lines = [
         f"[clients.{json.dumps(record.client_id)}]",
         f'token_hash = "sha256:{digest}"',
-        f"targets = [{json.dumps(record.target)}]",
         f"label = {json.dumps(label.replace(chr(127), ' '), ensure_ascii=False)}",
+        f"access = {_inline(wanted)}",
     ]
-    if job_limits:
-        limits = ", ".join(f"{json.dumps(k)} = {v}" for k, v in job_limits.items())
-        lines.append(f"job_limits = {{ {limits} }}")
     new = text.rstrip("\n") + "\n\n" + "\n".join(lines) + "\n"
     added = tomllib.loads(new)["clients"][record.client_id]
-    if added["targets"] != [record.target]:
+    if added["access"] != wanted:
         raise ValueError(f"{config} could not be edited safely")
     _write(config, new)
     return True
 
 
-def set_job_limits(config: Path, client: str, job_limits: dict[str, int]) -> bool:
-    """Set the ``job_limits`` of the dashboard's client ``client`` in ``config``. Returns whether
-    the file changed. Raises ``ValueError`` and leaves the file alone when the client is not
-    there or the result would be anything else."""
-    _check_id(client)
+def set_access(config: Path, changes: dict[str, dict[str, Any]]) -> str | None:
+    """Set the access tree of the dashboard's clients in ``config``: ``{client: access}``.
+    Clients the file does not have are skipped. Returns the old text when the file changed, else
+    None. Raises ``ValueError`` and leaves the file alone when the result would be anything
+    else."""
     text = config.read_text()
     before = tomllib.loads(text)
-    if client not in (before.get("clients") or {}):
-        raise ValueError(f"{client} is not in {config}")
-    if before["clients"][client].get("job_limits") == job_limits:
-        return False
+    expected = copy.deepcopy(before)
     lines = text.splitlines()
-    headers = {f"[clients.{client}]", f'[clients."{client}"]'}
-    start = next(i for i, line in enumerate(lines) if line.strip() in headers)
-    end = next((i for i in range(start + 1, len(lines)) if _HEADER.match(lines[i])), len(lines))
-    body = [
-        line for line in lines[start + 1 : end] if line.split("=", 1)[0].strip() != "job_limits"
-    ]
-    tail = len(body)
-    while tail and not body[tail - 1].strip():
-        tail -= 1
-    limits = ", ".join(f"{json.dumps(k)} = {int(v)}" for k, v in job_limits.items())
-    body[tail:tail] = [f"job_limits = {{ {limits} }}"]
-    new = "\n".join([*lines[: start + 1], *body, *lines[end:]]) + "\n"
-    expected = before
-    expected["clients"][client]["job_limits"] = dict(job_limits)
-    if tomllib.loads(new) != expected:
+    for client, tree in changes.items():
+        _check_id(client)
+        if client not in (before.get("clients") or {}):
+            continue
+        headers = {f"[clients.{client}]", f'[clients."{client}"]'}
+        start = next((i for i, line in enumerate(lines) if line.strip() in headers), None)
+        if start is None:
+            raise ValueError(f"{client} has no table of its own in {config}")
+        end = next((i for i in range(start + 1, len(lines)) if _HEADER.match(lines[i])), len(lines))
+        body = [line for line in lines[start + 1 : end] if _name(line) != "access"]
+        tail = len(body)
+        while tail and not body[tail - 1].strip():
+            tail -= 1
+        body[tail:tail] = [f"access = {_inline(tree)}"]
+        lines[start + 1 : end] = body
+        expected["clients"][client]["access"] = copy.deepcopy(tree)
+    if expected == before:
+        return None
+    new = "\n".join(lines) + "\n"
+    try:
+        safe = tomllib.loads(new) == expected
+    except ValueError:
+        safe = False
+    if not safe:
         raise ValueError(f"{config} could not be edited safely")
     _write(config, new)
-    return True
+    return text
+
+
+def _name(line: str) -> str:
+    return line.split("=", 1)[0].strip()
+
+
+def restore(config: Path, text: str) -> None:
+    """Put back the text ``set_access`` returned."""
+    _write(config, text)
 
 
 def _check_id(client: str) -> None:

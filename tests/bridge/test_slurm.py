@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from agent_dashboard.bridge import slurm
 from agent_dashboard.bridge.gateway import GatewayError, GatewayFiles, parse_targets
 from agent_dashboard.bridge.host_setup import HostSetup, SetupError
-from agent_dashboard.bridge.models import SlurmSettings
+from agent_dashboard.bridge.models import Partitions, SlurmSettings
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.store import new_id
 
@@ -32,20 +32,16 @@ image = "docker://ubuntu:24.04"
 
 [targets.rosi.environments.cuda]
 image = "docker://nvidia/cuda:13.0.0-devel-ubuntu24.04"
+idle_stop = 600
 """
-CONFIG = 'include = ["systems/rosi.toml"]\n\n[server]\nport = 2222\n'
+CONFIG = 'config-version = 2\ninclude = ["systems/rosi.toml"]\n\n[server]\nport = 2222\n'
 
 SITE = {
     "jobs": True,
-    "node": {"cpus": 24, "gpus": 4, "memory": "378000M"},
-    "allocation": {"single_node": "gpu-proportional", "multi_node": "exclusive", "max_nodes": 2},
     "sbatch": {
-        "account": "proj-42",
         "options": [
-            {"key": "partition", "value": "gpu"},
-            {"key": "time", "value": "01:00:00"},
             {"key": "ntasks-per-node", "value": 1},
-            {"key": "constraint", "value": ["a100", "ib"]},
+            {"key": "constraint", "value": "a100"},
         ],
         "mapping": {"gpus-per-node": "gres", "cpus-per-node": "cpus-per-task"},
     },
@@ -68,7 +64,7 @@ def machine(tmp_path):
     return HostSetup(tmp_path / "state"), files, path
 
 
-def test_slurm_tables_round_trip(machine):
+def test_slurm_goes_on_without_a_job_kind_and_off_again(machine):
     setup, files, path = machine
     settings = SlurmSettings.model_validate(SITE)
     old = setup.set_slurm(files, "rosi", settings)
@@ -78,51 +74,37 @@ def test_slurm_tables_round_trip(machine):
     # New tables sit before the environments; the comments of [bundle] stay.
     assert text.index("[targets.rosi.slurm.sbatch]") < text.index("[targets.rosi.environments")
     assert "# auto-deploy = true" in text
-    raw = tomllib.loads(text)["targets"]["rosi"]
+    parsed = tomllib.loads(text)
+    raw = parsed["targets"]["rosi"]
     assert raw["slurm"]["sbatch"] == {
-        "account": "proj-42",
-        "partition": "gpu",
-        "time": "01:00:00",
         "ntasks-per-node": 1,
-        "constraint": ["a100", "ib"],
+        "constraint": "a100",
         "mapping": {"gpus-per-node": "gres", "cpus-per-node": "cpus-per-task"},
     }
     assert raw["bundle"]["source"] == "computemcp-container"
-    # The environment is a multi-job target of its own, like its machine.
-    targets = parse_targets(tomllib.loads(text))
-    assert targets["rosi"].multijob and targets["rosi.cuda"].multijob
-    assert slurm.read(raw, 2) == settings.model_copy(update={"job_limit": 2})
-
-    # Change some, back to the login host: the Slurm tables go, node and request stay.
-    settings.node.memory = "384000"
-    setup.set_slurm(files, "rosi", settings.model_copy(update={"jobs": False}))
-    raw = tomllib.loads(path.read_text())["targets"]["rosi"]
-    assert "slurm" not in raw and raw["node"]["memory"] == 384000
-    assert "[targets.rosi.slurm" not in path.read_text()
-
-
-def test_hand_written_tables_keep_their_spelling(machine):
-    setup, files, path = machine
-    hand = MACHINE.replace(
-        "[targets.rosi.environments.cuda]",
-        '[targets.rosi.allocation]\ndefault-gpus = 8  # inert, kept\nsingle-node = "full"\n\n'
-        '[targets.rosi.slurm.sbatch]\n# the site\'s queue\npartition = "old"\n\n'
-        '[targets.rosi.slurm.sbatch-map]\nnodes = "nodes"\n\n[targets.rosi.environments.cuda]',
-    )
-    path.write_text(hand)
-    settings = slurm.read(tomllib.loads(hand)["targets"]["rosi"], 1)
-    assert settings.jobs and settings.sbatch.mapping == {"nodes": "nodes"}
-    settings.sbatch.options[0].value = "gpu"
-    settings.sbatch.mapping["gpus-per-node"] = "gpus-per-node"
-    setup.set_slurm(files, "rosi", settings)
-    text = path.read_text()
-    assert '# the site\'s queue\npartition = "gpu"' in text
-    assert "default-gpus = 8  # inert, kept" in text
-    assert "[targets.rosi.slurm.sbatch.mapping]" not in text
-    assert tomllib.loads(text)["targets"]["rosi"]["slurm"]["sbatch-map"] == {
-        "nodes": "nodes",
-        "gpus-per-node": "gpus-per-node",
+    # Nothing can run by accident: the only queue is a partition name.
+    assert raw["queues"] == {slurm.STUB: {"partition": "none"}}
+    assert raw["slurm"]["resource-pool"] == "rosi" and "rosi" in parsed["resource_pools"]
+    # A container that lives as long as its job has no idle stop.
+    assert raw["environments"]["cuda"] == {"image": "docker://nvidia/cuda:13.0.0-devel-ubuntu24.04"}
+    # Both units are one target of the gateway.
+    units = parse_targets(parsed)
+    assert {u: (c.multijob, c.gateway_target, c.environment) for u, c in units.items()} == {
+        "rosi": (True, "rosi", "default"),
+        "rosi.cuda": (True, "rosi", "cuda"),
     }
+    assert units["rosi"].home == "/scratch/me/computemcp-homes/rosi"
+    want = settings.model_copy(update={"job_limit": 2, "storage": "/scratch/me/computemcp"})
+    assert slurm.read(raw, 2) == want
+    # Saving the same again changes nothing.
+    setup.set_slurm(files, "rosi", settings)
+    assert path.read_text() == text
+
+    setup.set_slurm(files, "rosi", settings.model_copy(update={"jobs": False}))
+    parsed = tomllib.loads(path.read_text())
+    assert not {"slurm", "queues", "node", "allocation"} & set(parsed["targets"]["rosi"])
+    assert "resource_pools" not in parsed and "[targets.rosi.slurm" not in path.read_text()
+    assert parse_targets(parsed)["rosi.cuda"].gateway_target == "rosi.cuda"
 
 
 def test_what_the_gateway_would_refuse_is_refused(machine):
@@ -133,13 +115,16 @@ def test_what_the_gateway_would_refuse_is_refused(machine):
     tasks = {**SITE, "sbatch": {"options": [], "mapping": {"cpus-per-node": "cpus-per-task"}}}
     with pytest.raises(ValidationError, match="ntasks-per-node = 1"):
         SlurmSettings.model_validate(tasks)
-    with pytest.raises(ValidationError, match="cannot be a manual option"):
-        SlurmSettings.model_validate({**SITE, "srun": {"options": [{"key": "Wrap", "value": "x"}]}})
-    with pytest.raises(ValidationError, match="at least one sbatch setting"):
-        SlurmSettings.model_validate({"jobs": True})
+    for key, why in (("wrap", "passes on"), ("partition", "job kinds"), ("time", "job kinds")):
+        with pytest.raises(ValidationError, match=why):
+            SlurmSettings.model_validate({"srun": {"options": [{"key": key, "value": "x"}]}})
+    # The name the machine's own container has in its jobs.
+    path.write_text(MACHINE.replace("environments.cuda", "environments.default"))
+    with pytest.raises(SetupError, match="'default'"):
+        setup.set_slurm(files, "rosi", SlurmSettings.model_validate(SITE))
     # A table written inline is not edited: the file stays as it is.
     inline = MACHINE.replace(
-        "interactive_auth = true", "interactive_auth = true\nnode = { cpus = 8 }"
+        "interactive_auth = true", "interactive_auth = true\nslurm = { resource-pool = 'x' }"
     )
     path.write_text(inline)
     with pytest.raises(SetupError, match="could not be edited safely"):
@@ -156,16 +141,17 @@ def test_written_settings_load_in_computemcp(machine, tmp_path):
     (tmp_path / "container_key.pub").write_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI test\n")
     path.write_text(MACHINE.replace("~/.config/computeMCP-gateway/container_key", str(key)))
     files.config.write_text(
-        CONFIG + '\n[clients.admin]\ntoken_hash = "sha256:' + "0" * 64 + '"\ntargets = ["*"]\n'
+        CONFIG + '\n[clients.admin]\ntoken_hash = "sha256:' + "0" * 64 + '"\nadmin = true\n'
+        "access = {}\n"
     )
-    setup.set_slurm(files, "rosi", SlurmSettings.model_validate(SITE))
-    loaded = cm_config.load_config(files.config)
-    assert (
-        loaded.targets["rosi"].slurm is not None and loaded.targets["rosi.cuda"].slurm is not None
-    )
+    for site in (SITE, {"jobs": True}):
+        setup.set_slurm(files, "rosi", SlurmSettings.model_validate(site))
+        assert set(cm_config.load_config(files.config).targets) == {"rosi"}
+        setup.set_slurm(files, "rosi", SlurmSettings.model_validate({**site, "jobs": False}))
+        assert set(cm_config.load_config(files.config).targets) == {"rosi", "rosi.cuda"}
 
 
-def test_settings_jobs_and_limits_through_the_api(client, tmp_path):
+def test_settings_and_limits_through_the_api(client, tmp_path):
     from tests.bridge.test_environments import make_env
 
     services, gateway, bridge = make_env(client, tmp_path)
@@ -178,81 +164,65 @@ def test_settings_jobs_and_limits_through_the_api(client, tmp_path):
 
     got = client.get("/api/bridges/hal/slurm").json()
     assert got["editable"] and got["settings"]["jobs"] is False
-    # The gateway's state root needs no storage shared with the cluster any more.
-    assert "state_root" not in {c["id"] for c in got["checks"]}
     # A client that exists before the switch gets the new limit as well.
     assert client.post(f"/api/agents/{node.id}/bridge/hal/open").status_code == 200
     (cid,) = gateway.enrolled()
-
-    body = {**SITE, "node": {"cpus": 24, "gpus": 4, "memory": ""}, "job_limit": 3}
-    body["bundle"] = {"deploy_dir": "", "provision_env": []}
-    # Open now: the gateway keeps a connected route across a reload, so it goes first, with the
-    # old settings still in force, and the user is asked.
+    body = {**SITE, "job_limit": 3, "bundle": {"deploy_dir": "", "provision_env": []}}
     path = gateway.files.directory / "systems" / "hal.toml"
     before = path.read_text()
+
+    # The storage folder needs its full path, which only the machine knows.
+    home = Partitions(problem="no login")
+
+    async def read(files, cfg):
+        return home
+
+    bridge.read_cluster = read
+    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json=body)
+    assert r.status_code == 409 and r.json()["detail"]["field"] == "storage"
+    assert path.read_text() == before and not any(c[0] == "stop" for c in gateway.calls)
+    home = Partitions(home="/home/me")
+
+    # Open now: the gateway keeps a connected route across a reload, so it goes first, with the
+    # old settings still in force, and the user is asked.
     r = client.put("/api/bridges/hal/slurm", json=body)
     assert r.status_code == 409 and r.json()["detail"]["needs_confirm"]
-    assert "bench" in r.json()["detail"]["message"] and path.read_text() == before
+    message = r.json()["detail"]["message"]
+    assert "bench" in message and "new home folders" in message and path.read_text() == before
     r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json=body)
     assert r.status_code == 200, r.text
     last = [c[0] for c in gateway.calls if c[0] in ("stop", "reload")]
     assert last[last.index("stop") :][:2] == ["stop", "reload"]
-    assert r.json()["settings"]["sbatch"]["account"] == "proj-42"
+    assert r.json()["settings"]["storage"] == "/home/me/computemcp"
+    assert next(c for c in r.json()["checks"] if c["id"] == "kinds")["state"] == "missing"
     clients = tomllib.loads(gateway.files.config.read_text())["clients"]
-    assert clients[cid]["job_limits"] == {"hal": 3}
+    assert clients[cid]["access"] == {"hal": {"max-jobs": 3}}
     unit = next(u for u in client.get("/api/bridges").json() if u["id"] == "hal")
     assert unit["jobs"] is True
-
-    r = client.post("/api/bridges/hal/preview", json={"gpus_per_node": 2})
-    assert r.status_code == 200, r.text
-    assert "--account=proj-42" in r.json()["sbatch"] and r.json()["plan"]["gpus_per_node"] == 2
-    r = client.post("/api/bridges/hal/preview", json={"nodes": 3})
-    assert r.status_code == 409 and r.json()["detail"]["field"] == "nodes"
-    # A request the gateway refuses, or its helper on the cluster would, is not submitted.
-    for request in ({"gpus_per_node": 9}, {"nodes": 2}):
-        r = client.post("/api/bridges/hal/shared", json={"request": request})
-        assert r.status_code == 409 and r.json()["detail"]["field"] == next(iter(request))
-    assert not any(c[0] == "shared" for c in gateway.calls)
-
-    r = client.post("/api/bridges/hal/shared", json={"request": {"gpus_per_node": 1}})
-    assert r.status_code == 200, r.text
-    job = r.json()["job"]
-    assert (job["kind"], job["state"], job["request"]) == (
-        "shared",
-        "pending",
-        {"gpus-per-node": 1},
+    # Without a job kind nothing starts.
+    r = client.post("/api/bridges/hal/shared", json={})
+    assert r.status_code == 409 and "does not run in" in r.text
+    # What belongs to a container that stays up is refused.
+    r = client.post(
+        "/api/bridges/hal/environments", json={"name": "u", "image": "x", "idle_stop": 60}
     )
-    gateway.jobs_.append(
-        {
-            "job_id": "job-own",
-            "target": "hal",
-            "kind": "own",
-            "state": "submission_unknown",
-            "owner": cid,
-            "created_at": 1767261600.0,
-        }
-    )
-    jobs = client.get("/api/compute/topology").json()["jobs"]
-    assert [(j["kind"], j["task"], j["task_name"]) for j in jobs] == [
-        ("shared", "", ""),
-        ("private", node.id, "bench"),
-    ]
-    r = client.post("/api/compute/jobs/job-own/cancel")
-    assert r.status_code == 409 and "cannot be cancelled" in r.text
-    assert client.post(f"/api/compute/jobs/{job['id']}/cancel").status_code == 204
-    assert gateway.jobs_[0]["state"] == "stopping"
+    assert r.status_code == 409 and "as long as their job" in r.text
+    r = client.post("/api/bridges/hal/environments", json={"name": "default", "image": "x"})
+    assert r.status_code == 409 and "own container" in r.text
 
-    # The gateway refuses: the file is put back.
-    before = path.read_text()
+    # The gateway refuses: both files are put back.
+    texts = path.read_text(), gateway.files.config.read_text()
     real = gateway.reload
 
     async def refuse():
         raise GatewayError(400, "no")
 
     gateway.reload = refuse
-    back = {**body, "jobs": False}
-    r = client.put("/api/bridges/hal/slurm", json=back)
-    assert r.status_code == 409 and "2 Slurm jobs of it go on" in r.text
-    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json=back)
-    assert r.status_code == 409 and path.read_text() == before
+    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json={**body, "jobs": False})
+    assert r.status_code == 409 and "nothing was changed" in r.text
+    assert (path.read_text(), gateway.files.config.read_text()) == texts
     gateway.reload = real
+    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json={**body, "jobs": False})
+    assert r.status_code == 200, r.text
+    clients = tomllib.loads(gateway.files.config.read_text())["clients"]
+    assert all(c["access"] == {"hal": {}} for k, c in clients.items() if k == cid)

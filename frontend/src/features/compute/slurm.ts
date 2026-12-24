@@ -1,6 +1,6 @@
 /**
  * A machine's Slurm settings as the sheet edits them (pure): option rows and the values the
- * gateway's file holds, how a stage renders (computeMCP 11), the conflicts it refuses, Slurm's
+ * gateway's file holds, how a stage renders (computeMCP's rules), the conflicts it refuses, Slurm's
  * time and memory formats, and the colour of a task's jobs.
  */
 import type { Schemas } from '../../api/types';
@@ -15,7 +15,6 @@ export type Preview = Schemas['SlurmPreview'];
 export type Plan = Schemas['SlurmPlan'];
 export type Job = Schemas['SlurmJob'];
 export type Request = Schemas['AllocationRequest'];
-export type Mode = NonNullable<Request['mode']>;
 
 /** One editable option: `value` '' is a bare flag (`--key`). */
 export interface Row {
@@ -23,8 +22,31 @@ export interface Row {
   value: string;
 }
 
-/** Owned by the gateway's helper, or keys of their own in a stage table. */
-export const RESERVED = ['parsable', 'quiet', 'wrap', 'account', 'mapping'];
+/** What the gateway passes on for a whole machine. */
+export const STAGE_OPTIONS = [
+  'constraint',
+  'cpu-bind',
+  'cpus-per-gpu',
+  'cpus-per-task',
+  'exclusive',
+  'gpus',
+  'gpus-per-node',
+  'gpus-per-task',
+  'gres',
+  'mem',
+  'mem-per-cpu',
+  'mem-per-gpu',
+  'mincpus',
+  'nodes',
+  'ntasks',
+  'ntasks-per-core',
+  'ntasks-per-node',
+  'temporary-disk',
+  'threads-per-core',
+  'tmp',
+];
+/** What the job kinds set. */
+const KIND_OPTIONS = ['partition', 'account', 'qos', 'time'];
 
 /** The calculated fields, what each can be passed as, and what sbatch gets without a mapping. */
 export const MAPPING: { key: MappingKey; label: string; values: string[]; fallback: string }[] = [
@@ -45,71 +67,37 @@ export function mappedText(key: MappingKey, value: string): string {
 
 /** Manual options of the same stage that a mapping of the field conflicts with. */
 export const CONFLICTS: Partial<Record<MappingKey, string[]>> = {
-  nodes: ['nodes', 'n'],
+  nodes: ['nodes'],
   'gpus-per-node': ['gres', 'gpus', 'gpus-per-task', 'gpus-per-node'],
-  'memory-per-node': ['mem', 'mem-per-cpu'],
+  'memory-per-node': ['mem', 'mem-per-cpu', 'mem-per-gpu'],
   exclusive: ['exclusive'],
 };
 
-export const MODES: { value: Mode; label: string; text: string }[] = [
-  { value: 'gpu-proportional', label: 'GPU share', text: 'Ask for GPUs; CPUs and memory follow in proportion to the node.' },
-  { value: 'cpu-proportional', label: 'CPU share', text: 'Ask for CPUs; memory follows in proportion. For CPU-only nodes.' },
-  { value: 'full', label: 'Whole node', text: 'All CPUs, GPUs and memory of the node.' },
-  { value: 'exclusive', label: 'Exclusive', text: 'The whole node, and nobody else’s job on it (--exclusive).' },
-];
+/** The rows of a stage's options. */
+export const rowsOf = (options: Option[]): Row[] =>
+  options.filter((o) => o.value !== false).map(({ key, value }) => ({ key, value: value === true ? '' : String(value) }));
 
-export const MULTI_MODES = MODES.filter((m) => m.value === 'full' || m.value === 'exclusive');
-
-const OPTION = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
-/** The rows of a stage's options: one row per value of a list. */
-export function rowsOf(options: Option[]): Row[] {
-  const rows: Row[] = [];
-  for (const { key, value } of options) {
-    if (value === false) continue;
-    const items = Array.isArray(value) ? value : [value];
-    for (const item of items) rows.push({ key, value: item === true ? '' : String(item) });
-  }
-  return rows;
-}
-
-/** The options of rows, as the file holds them: rows of one key make a list, whole numbers
- * stay numbers, an empty value is a flag. Rows without a key are left out. */
+/** The options of rows, as the file holds them: whole numbers stay numbers, an empty value is a
+ * flag. Rows without a key are left out. */
 export function optionsOf(rows: Row[]): Option[] {
-  const values = new Map<string, (string | number)[]>();
-  for (const row of rows) {
-    const key = row.key.trim();
-    if (!key) continue;
-    const text = row.value.trim();
-    const value = /^-?\d{1,15}$/.test(text) ? Number(text) : text;
-    values.set(key, [...(values.get(key) ?? []), value]);
-  }
-  return [...values].map(([key, items]) => {
-    if (items.length > 1) return { key, value: items };
-    return { key, value: items[0] === '' ? true : items[0] };
-  });
+  return rows
+    .filter((row) => row.key.trim())
+    .map((row) => {
+      const text = row.value.trim();
+      return { key: row.key.trim(), value: text === '' ? true : /^-?\d{1,15}$/.test(text) ? Number(text) : text };
+    });
 }
 
-/** What a stage's manual part renders to: `--account` first, then the options in order. */
-export function renderOptions(stage: Pick<Stage, 'account' | 'options'>): string[] {
-  const out = stage.account ? [`--account=${stage.account}`] : [];
-  for (const { key, value } of stage.options) {
-    if (value === false) continue;
-    if (value === true) out.push(`--${key}`);
-    else if (Array.isArray(value)) out.push(...value.map((v) => `--${key}=${v}`));
-    else out.push(String(value) === '' ? `--${key}` : `--${key}=${value}`);
-  }
-  return out;
-}
+/** Whether the request made this argument, not the settings or the kind. */
+export const isCalculated = (arg: string) => /^--(nodes|gres=gpu|gpus-per-node|cpus-per-task|mem|exclusive)\b/.test(arg);
 
 /** Why a row cannot stay as it is ('' when it can). */
 export function rowProblem(row: Row, stage: Pick<Stage, 'mapping'>): string {
   const key = row.key.trim();
   if (!key) return row.value.trim() ? 'Give the option a name.' : '';
   if (key.startsWith('-')) return 'Without the leading dashes.';
-  if (!OPTION.test(key)) return 'Letters, digits, - and _ only.';
-  if (RESERVED.includes(key.toLowerCase()))
-    return key.toLowerCase() === 'account' ? 'The account has a field of its own.' : 'The gateway sets this one itself.';
+  if (KIND_OPTIONS.includes(key)) return 'Each job kind has its own: set it in the panel of the kind.';
+  if (!STAGE_OPTIONS.includes(key)) return 'The gateway does not pass this one on.';
   for (const [field, names] of Object.entries(CONFLICTS)) {
     if (names?.includes(key) && stage.mapping[field as MappingKey])
       return `Conflicts with passing ${MAPPING.find((m) => m.key === field)?.label.toLowerCase()} as --${stage.mapping[field as MappingKey]} (advanced).`;
@@ -138,18 +126,13 @@ export function problems(settings: Settings, rows: { sbatch: Row[]; srun: Row[] 
       const problem = rowProblem(row, settings[stage]);
       if (problem) out.push(`${stage} --${row.key || '?'}: ${problem}`);
     }
+    const keys = rows[stage].map((row) => row.key.trim()).filter(Boolean);
+    const twice = keys.find((key, i) => keys.indexOf(key) !== i);
+    if (twice) out.push(`${stage} --${twice}: Listed twice.`);
     // The rows above name their conflicts with a mapping; what is left is one task per node.
     const block = settings[stage].mapping['cpus-per-node'] ? mappingBlock('cpus-per-node', rows[stage]) : '';
     if (block) out.push(`${stage}: CPUs as --cpus-per-task. ${block}`);
   }
-  if (
-    settings.jobs &&
-    !settings.sbatch.account &&
-    !settings.srun.account &&
-    !rows.sbatch.some((r) => r.key.trim()) &&
-    !rows.srun.some((r) => r.key.trim())
-  )
-    out.push('Slurm jobs need at least one sbatch setting, for example a time limit.');
   return out;
 }
 

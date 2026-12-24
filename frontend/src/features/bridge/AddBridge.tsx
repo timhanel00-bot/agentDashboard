@@ -17,15 +17,6 @@ const RUNTIMES = [
   { value: 'apptainer', label: 'Apptainer' },
 ];
 
-const TIMES = [
-  { value: '00:30:00', label: '30 minutes' },
-  { value: '01:00:00', label: '1 hour' },
-  { value: '04:00:00', label: '4 hours' },
-  { value: '12:00:00', label: '12 hours' },
-  { value: '1-00:00:00', label: '1 day' },
-  { value: '2-00:00:00', label: '2 days' },
-];
-
 const EMPTY_MANUAL = { hostname: '', port: '22', user: '', identity_file: '', proxy_jump: '' };
 
 /**
@@ -63,9 +54,7 @@ export function AddBridge({
   const [key, setKey] = useState(info.container_key);
   const [secondFactor, setSecondFactor] = useState(false);
   const [hostKey, setHostKey] = useState('');
-  // A Slurm cluster starts with its site settings; the rest is in the machine's settings.
   const [slurm, setSlurm] = useState(false);
-  const [site, setSite] = useState({ partition: '', account: '', time: '01:00:00' });
 
   async function readConfig(on: boolean) {
     setError(null);
@@ -90,7 +79,7 @@ export function AddBridge({
       second_factor: secondFactor,
       container_key: key,
       host_key_sha256: hostKey,
-      slurm: slurm ? site : null,
+      slurm,
       limits: info.limits && runtime === 'docker' && !slurm ? limits : null,
     };
     const { port, ...fields } = manual;
@@ -220,20 +209,9 @@ export function AddBridge({
       />
       {slurm && (
         <div className="ad-bridge__slurm">
-          <Field label="Partition" hint="Empty: the site's default queue.">
-            {(id) => <TextInput id={id} value={site.partition} placeholder="default" disabled={busy} onChange={(e) => setSite({ ...site, partition: e.target.value.trim() })} />}
-          </Field>
-          <Field label="Account" hint="The project the hours are billed to, if your site asks for one.">
-            {(id) => <TextInput id={id} value={site.account} placeholder="none" disabled={busy} onChange={(e) => setSite({ ...site, account: e.target.value.trim() })} />}
-          </Field>
-          <Field label="Time limit per job" hint="Slurm ends the job after it.">
-            {(id) => (
-              <Select id={id} options={TIMES} value={site.time} disabled={busy} onChange={(e) => setSite({ ...site, time: e.target.value })} />
-            )}
-          </Field>
           <div className="ad-bridge__note">
-            Node sizes, options and everything else: the machine&apos;s settings afterwards. The storage folder must be on storage that login and compute nodes share, and
-            the gateway&apos;s state folder must be at the same path on the cluster (the settings list what is needed).
+            Partition, account, time and size come next: drag a job kind onto the machine, and pick from the partitions it has. The storage folder must be
+            on storage that login and compute nodes share. If the login asks for a one-time code, give its full path instead of $HOME.
           </div>
         </div>
       )}

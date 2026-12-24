@@ -22,7 +22,9 @@ def files(tmp_path, monkeypatch) -> GatewayFiles:
     (tmp_path / "user" / ".ssh").mkdir(parents=True)
     files = GatewayFiles(tmp_path / "gateway")
     files.directory.mkdir()
-    files.config.write_text("[server]\nport = 2222\n\n[ssh]\n\n[clients.admin]\ntargets = ['*']\n")
+    files.config.write_text(
+        "config-version = 2\n[server]\nport = 2222\n\n[ssh]\n\n[clients.admin]\nadmin = true\n"
+    )
     return files
 
 

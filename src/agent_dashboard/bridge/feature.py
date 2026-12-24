@@ -37,9 +37,12 @@ from agent_dashboard.bridge.models import (
     GatewayFileEdit,
     GatewayFileResult,
     GatewayFileText,
+    JobKinds,
+    JobKindsUpdate,
     NewEnvironment,
     NewTarget,
     OfferRequest,
+    Partitions,
     ProjectBridgeRequest,
     ProjectBridgeResult,
     RuntimeSearch,
@@ -275,6 +278,27 @@ async def save_slurm_settings(
     connected machine between the login host and Slurm jobs answers 409 with
     ``needs_confirm`` first."""
     return await bridge(services).set_slurm(machine, body, confirm)
+
+
+@router.get("/api/bridges/{machine}/job-kinds", response_model=JobKinds)
+async def job_kinds(machine: str, services: ServicesDep) -> JobKinds:
+    """The machine's job kinds: a partition each, with the size a job starts with and the most
+    it may ask for, and the units whose jobs may be of that kind."""
+    return await bridge(services).job_kinds(machine)
+
+
+@router.put("/api/bridges/{machine}/job-kinds", response_model=JobKinds)
+async def save_job_kinds(machine: str, body: JobKindsUpdate, services: ServicesDep) -> JobKinds:
+    """Write them into the machine's own file and grant every client the kinds of its unit;
+    refused (409), with both files as they were, when the gateway does not take the result."""
+    return await bridge(services).set_job_kinds(machine, body)
+
+
+@router.get("/api/bridges/{machine}/partitions", response_model=Partitions)
+async def partitions(machine: str, services: ServicesDep) -> Partitions:
+    """The cluster's partitions with their nodes, asked on its login host over SSH (up to a
+    minute)."""
+    return await bridge(services).partitions(machine)
 
 
 @router.post("/api/bridges/{machine}/apptainer", response_model=RuntimeSearch)

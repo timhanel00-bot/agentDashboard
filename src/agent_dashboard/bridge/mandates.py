@@ -425,7 +425,7 @@ class Mandates:
             if self.bridge.machine_of_unit(u) == mandate.machine
         ):
             # A unit offered to the agent itself meanwhile gives it the jobs of every task.
-            await self.bridge._apply_job_limits(mandate.machine, configs)
+            await self.bridge.refresh_access(mandate.machine)
 
     # ------------------------------------------------------------------ opening
 

@@ -256,8 +256,7 @@ def test_reason_is_clipped():
 
 
 def test_on_a_slurm_machine_open_shows_the_jobs_and_create_is_the_users(net):
-    path = net.gateway.files.directory / "systems" / "hal.toml"
-    path.write_text(path.read_text() + '\n[targets.hal.slurm.sbatch]\npartition = "gpu"\n')
+    net.gateway.slurm_on("hal")
     net.call(net.gateway.reload)
     net.bridge._info = None
     net.bridge.registry.set_job_limit("hal", 2)

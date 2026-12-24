@@ -17,6 +17,8 @@ import { Hub } from './Hub';
 import { cablePath, layout as computeLayout, type CableLayout, type Point } from './layout';
 import { Rack } from './Machine';
 import { ScopeBox, TaskPill } from './ScopeBox';
+import type { KindPreset } from './kinds';
+import { KindGhost } from './KindShelf';
 import { CartridgeGhost, Shelf, type Cartridge } from './Shelf';
 import { Sheet } from './Sheet';
 import { blockOf } from './status';
@@ -43,13 +45,26 @@ type Drag =
       over: string | null;
       moved: boolean;
       start: Point;
+    }
+  | {
+      kind: 'job-kind';
+      preset: KindPreset;
+      client: Point;
+      over: string | null;
+      moved: boolean;
+      start: Point;
     };
 
-/** The innermost drop target under the pointer (`data-drop` on boxes, pills, slots). */
-function dropAt(x: number, y: number): string | null {
+/** The innermost drop target under the pointer (`data-drop` on boxes, pills, slots, modules)
+ * that takes what is dragged: a job kind goes onto a unit, everything else past it. */
+function dropAt(x: number, y: number, units = false): string | null {
   for (const el of document.elementsFromPoint(x, y)) {
-    const drop = (el as HTMLElement).closest?.('[data-drop]')?.getAttribute('data-drop');
-    if (drop) return drop;
+    let at = (el as HTMLElement).closest?.('[data-drop]') ?? null;
+    while (at) {
+      const drop = at.getAttribute('data-drop') ?? '';
+      if (drop && drop.startsWith('unit:') === units) return drop;
+      at = at.parentElement?.closest('[data-drop]') ?? null;
+    }
   }
   return null;
 }
@@ -159,6 +174,13 @@ export function ComputeMap({ topology }: { topology: Topology }) {
     });
   };
 
+  const onPickKind = (preset: KindPreset, e: ReactPointerEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const start = { x: e.clientX, y: e.clientY };
+    setDrag({ kind: 'job-kind', preset, client: start, over: null, moved: false, start });
+  };
+
   // While something is dragged: follow the pointer, and finish on release.
   const dragging = drag !== null;
   const latest = useRef(drag);
@@ -169,7 +191,8 @@ export function ComputeMap({ topology }: { topology: Topology }) {
       const now = latest.current;
       if (!now) return;
       const moved = now.moved || Math.hypot(e.clientX - now.start.x, e.clientY - now.start.y) > 4;
-      const over = dropAt(e.clientX, e.clientY);
+      const over = dropAt(e.clientX, e.clientY, now.kind === 'job-kind');
+      if (now.kind === 'job-kind') useCompute.getState().setKindOver(moved ? (over?.slice(5) ?? '') : null);
       if (now.kind === 'cable') setDrag({ ...now, at: toStage(e.clientX, e.clientY), over, moved });
       else
         setDrag({
@@ -182,9 +205,14 @@ export function ComputeMap({ topology }: { topology: Topology }) {
     const up = (e: PointerEvent) => {
       const done = latest.current;
       setDrag(null);
-      if (done) void finish(done, dropAt(e.clientX, e.clientY));
+      useCompute.getState().setKindOver(null);
+      if (done) void finish(done, dropAt(e.clientX, e.clientY, done.kind === 'job-kind'));
     };
-    const cancel = (e: KeyboardEvent) => e.key === 'Escape' && setDrag(null);
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setDrag(null);
+      useCompute.getState().setKindOver(null);
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('keydown', cancel);
@@ -220,6 +248,23 @@ export function ComputeMap({ topology }: { topology: Topology }) {
       }
       if (over?.startsWith('rack:')) place(over.slice(5));
       else if (over === 'machine' && topology.gateway.available) store.select({ kind: 'add-machine', id: 'new', image });
+      return;
+    }
+    if (done.kind === 'job-kind') {
+      // A click: the selected environment; a drop: the one under the pointer.
+      const chosen = store.selection?.kind === 'unit' ? store.selection.id : null;
+      const id = done.moved ? (over?.slice(5) ?? null) : chosen;
+      const target = id ? m.units[id] : null;
+      if (!target) {
+        if (!done.moved) setNotice('Drag the job kind onto an environment of a machine that runs its containers in Slurm jobs.');
+        return;
+      }
+      if (!target.jobs || !target.configured) {
+        store.refuse(target.parent ?? target.id);
+        setNotice(`${target.name} runs its container on the login host. Job kinds are for machines that run them in Slurm jobs (the machine's Slurm settings).`);
+        return;
+      }
+      store.select({ kind: 'new-kind', id: target.id, preset: done.preset.id });
       return;
     }
     const unit = m.units[done.unit];
@@ -275,7 +320,10 @@ export function ComputeMap({ topology }: { topology: Topology }) {
   const dimMachine = (machine: string) => focus !== null && !focus.machines.has(machine);
 
   return (
-    <div className={`cx-map${dragging ? ' cx-map--dragging' : ''}${selection ? ' cx-map--sheet' : ''}`} ref={map}>
+    <div
+      className={`cx-map${dragging ? ' cx-map--dragging' : ''}${drag?.kind === 'job-kind' && drag.moved ? ' cx-map--kind-drag' : ''}${selection ? ' cx-map--sheet' : ''}`}
+      ref={map}
+    >
       <div className="cx-scroll">
         <div className="cx-stage" ref={stage} style={{ width: layout.width, height: layout.height }}>
           <div className="cx-zone" style={{ left: layout.columns.hub }}>
@@ -368,8 +416,15 @@ export function ComputeMap({ topology }: { topology: Topology }) {
           )}
         </div>
       </div>
-      <Shelf empty={!m.groups.length} away={form !== null} onPick={onPick} />
+      <Shelf
+        empty={!m.groups.length}
+        away={form !== null}
+        kinds={topology.units.some((u) => u.jobs && u.configured)}
+        onPick={onPick}
+        onPickKind={onPickKind}
+      />
       {drag?.kind === 'image' && drag.moved && <CartridgeGhost image={drag.image} x={drag.client.x} y={drag.client.y} />}
+      {drag?.kind === 'job-kind' && drag.moved && <KindGhost preset={drag.preset} x={drag.client.x} y={drag.client.y} />}
       <AnimatePresence>
         {notice && (
           <motion.div

@@ -157,9 +157,9 @@ def test_create_open_and_remove_an_environment(client, tmp_path):
     r = client.post(f"/api/agents/{node.id}/bridge/hal.rocm/open")
     assert r.status_code == 200, r.text
     (cid,) = gateway.enrolled()
-    assert tomllib.loads(gateway.files.config.read_text())["clients"][cid]["targets"] == [
-        "hal.rocm"
-    ]
+    assert tomllib.loads(gateway.files.config.read_text())["clients"][cid]["access"] == {
+        "hal.rocm": {}
+    }
     names = [s["name"] for s in asyncio.run(bridge.mcp_servers(node))]
     assert names == ["compute-hal", "compute-hal-rocm"]
 

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   formatTime,
+  isCalculated,
   mappingBlock,
   optionsOf,
   parseMemory,
   parseTime,
   problems,
   refusal,
-  renderOptions,
   rowProblem,
   rowsOf,
   type Settings,
@@ -15,57 +15,49 @@ import {
 
 const settings: Settings = {
   jobs: true,
-  node: { cpus: 24, gpus: 4, memory: '378000M' },
-  allocation: { single_node: 'gpu-proportional', multi_node: 'exclusive', max_nodes: 2, default_cpus: null },
   sbatch: {
-    account: 'proj-42',
     options: [
-      { key: 'partition', value: 'gpu' },
       { key: 'ntasks-per-node', value: 1 },
-      { key: 'constraint', value: ['a100', 'ib'] },
-      { key: 'requeue', value: true },
+      { key: 'constraint', value: 'a100' },
+      { key: 'exclusive', value: true },
     ],
     mapping: { 'gpus-per-node': 'gres' },
   },
-  srun: { account: '', options: [], mapping: {} },
+  srun: { options: [], mapping: {} },
   bundle: { deploy_dir: '', provision_env: [] },
+  storage: '/scratch/me/computemcp',
   job_limit: 1,
 };
 
 describe('option rows', () => {
-  it('turn into the file’s values and back, and render as computeMCP does', () => {
+  it('turn into the file’s values and back', () => {
     const rows = rowsOf(settings.sbatch.options);
     expect(rows).toEqual([
-      { key: 'partition', value: 'gpu' },
       { key: 'ntasks-per-node', value: '1' },
       { key: 'constraint', value: 'a100' },
-      { key: 'constraint', value: 'ib' },
-      { key: 'requeue', value: '' },
+      { key: 'exclusive', value: '' },
     ]);
     expect(optionsOf([...rows, { key: ' ', value: 'dropped' }])).toEqual(settings.sbatch.options);
-    expect(renderOptions(settings.sbatch)).toEqual([
-      '--account=proj-42',
-      '--partition=gpu',
-      '--ntasks-per-node=1',
-      '--constraint=a100',
-      '--constraint=ib',
-      '--requeue',
-    ]);
+  });
+
+  it('tells what the request made from what is set', () => {
+    const args = ['--partition=gpu', '--time=60', '--gres=gpu:2', '--cpus-per-task=12', '--mem=95000M', '--cpu-bind=none'];
+    expect(args.filter(isCalculated)).toEqual(['--gres=gpu:2', '--cpus-per-task=12', '--mem=95000M']);
   });
 
   it('say what the gateway would refuse', () => {
     const stage = settings.sbatch;
     expect(rowProblem({ key: 'gres', value: 'gpu:2' }, stage)).toContain('--gres');
     expect(rowProblem({ key: 'gres', value: 'gpu:2' }, { mapping: {} })).toBe('');
-    expect(rowProblem({ key: 'Wrap', value: 'x' }, stage)).toContain('gateway');
+    expect(rowProblem({ key: 'wrap', value: 'x' }, stage)).toContain('gateway');
+    expect(rowProblem({ key: 'partition', value: 'x' }, stage)).toContain('job kind');
     expect(rowProblem({ key: '--time', value: '1' }, stage)).toContain('dashes');
     expect(mappingBlock('cpus-per-node', rowsOf(stage.options))).toBe('');
     expect(mappingBlock('cpus-per-node', [])).toContain('ntasks-per-node = 1');
     expect(mappingBlock('memory-per-node', [{ key: 'mem-per-cpu', value: '2G' }])).toContain('--mem-per-cpu');
     expect(problems(settings, { sbatch: rowsOf(stage.options), srun: [] })).toEqual([]);
-    expect(problems({ ...settings, sbatch: { account: '', options: [], mapping: {} } }, { sbatch: [], srun: [] })[0]).toContain(
-      'at least one',
-    );
+    const twice = [...rowsOf(stage.options), { key: 'constraint', value: 'ib' }];
+    expect(problems(settings, { sbatch: twice, srun: [] })).toEqual(['sbatch --constraint: Listed twice.']);
   });
 });
 

@@ -1,6 +1,6 @@
-# A Slurm cluster with Apptainer, a second factor at login and multi-job support (computeMCP
-# 0.2.0): one shared job plus private jobs per client. The dashboard gives every agent's
-# client one private job (job_limits) by default; the machine settings change that.
+# A Slurm cluster with Apptainer and a second factor at login: one shared job plus private jobs
+# per client. A job names a queue and an environment of the target; the dashboard calls a queue
+# a job kind and grants each agent's client the kinds placed on its environment.
 # The gateway's state root stays on the gateway host; the cluster keeps job state under the
 # container's storage root.
 [targets.rosi]
@@ -20,23 +20,15 @@ source = "computemcp-slurm"
 deploy-dir = "/REPLACE/shared/dir/computemcp/bundle"
 provision-env = ["export PATH=/REPLACE/apptainer/bin:$PATH"]
 
-[targets.rosi.node]
-cpus = 24
-gpus = 4
-memory = "378000M"
-
-[targets.rosi.allocation]
-single-node = "gpu-proportional"
-multi-node = "exclusive"
-max-nodes = 2
+[targets.rosi.slurm]
+resource-pool = "rosi"
+default-queue = "gpu"
+shared-queue = "gpu"
 
 [targets.rosi.slurm.sbatch]
-partition = "REPLACE_PARTITION"
-account = "REPLACE_ACCOUNT"
-time = "01:00:00"
 ntasks-per-node = 1
 
-[targets.rosi.slurm.sbatch-map]
+[targets.rosi.slurm.sbatch.mapping]
 nodes = "nodes"
 gpus-per-node = "gres"
 cpus-per-node = "cpus-per-task"
@@ -46,9 +38,34 @@ exclusive = "exclusive"
 ntasks-per-node = 1
 cpu-bind = "none"
 
-[targets.rosi.slurm.srun-map]
+[targets.rosi.slurm.srun.mapping]
 nodes = "nodes"
 cpus-per-node = "cpus-per-task"
+
+# One queue: a partition, the size of its nodes and what a job may ask for.
+[targets.rosi.queues.gpu]
+partition = "REPLACE_PARTITION"
+account = "REPLACE_ACCOUNT"
+use-site-qos = true
+default-time = "01:00:00"
+default-environment = "default"
+environments = { default = {} }
+
+[targets.rosi.queues.gpu.limits]
+nodes = 1
+time = "08:00:00"
+gpus-per-node = 1
+cpus-per-node = 6
+mem-per-node = "94500M"
+
+[targets.rosi.queues.gpu.node]
+cpus = 24
+gpus = 4
+memory = "378000M"
+
+[targets.rosi.queues.gpu.allocation]
+single-node = "gpu-proportional"
+max-nodes = 1
 
 [targets.rosi.container]
 runtime = "apptainer"
