@@ -138,3 +138,36 @@ def test_the_converted_configuration_loads_in_computemcp(old):
     migrate.save(old, migrate.convert(old, {"rosi": "/home/me"}))
     loaded = cm_config.load_config(old.config)
     assert set(loaded.targets) == {"hal", "hal.cuda", "rosi"} and len(loaded.clients) == 3
+
+
+def test_nothing_new_is_written_before_the_update(client, tmp_path):
+    from tests.bridge.test_environments import make_env
+
+    from agent_dashboard.domain.graph import AgentNode
+    from agent_dashboard.store import new_id
+
+    services, gateway, bridge = make_env(client, tmp_path)
+    agents = [AgentNode(id=new_id(), name=n, runtime="terok") for n in ("early", "late")]
+    for node in agents:
+        services.graph.mutate(lambda s, node=node: s.add_node(node))
+    offers = bridge.offers()
+    offers.set("hal", "dashboard", True)
+    bridge.registry.save(offers)
+    assert client.post(f"/api/agents/{agents[0].id}/bridge/hal/open").status_code == 200
+    (early,) = gateway.enrolled()
+
+    config = gateway.files.config
+    config.write_text(config.read_text().replace("config-version = 2\n", ""))
+    machine = gateway.files.directory / "systems" / "hal.toml"
+    before = config.read_text(), machine.read_text()
+    calls = len(gateway.calls)
+    r = client.post(f"/api/agents/{agents[1].id}/bridge/hal/open")
+    assert r.status_code == 409 and "Update computeMCP" in r.text
+    assert client.post(f"/api/agents/{agents[0].id}/bridge/hal/open").status_code == 200
+    body = {"jobs": True, "storage": "/scratch/me/computemcp"}
+    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json=body)
+    assert r.status_code == 409 and "Update computeMCP" in r.text
+    client.portal.call(bridge.refresh_access, "hal")
+    assert (config.read_text(), machine.read_text()) == before
+    assert list(gateway.enrolled()) == [early]
+    assert ("reload",) not in gateway.calls[calls:]

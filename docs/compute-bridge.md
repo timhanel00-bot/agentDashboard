@@ -610,6 +610,7 @@ service. The restart stops the containers the gateway runs, and every open bridg
 again. The button also shows when the installed version differs from the pin.
 
 **From an older configuration.** computeMCP now reads only configurations with `config-version = 2`.
+Until the update, open bridges go on, and the dashboard adds no task and changes no Slurm settings.
 The update converts the old files, checks the result with the new version and saves it only when that
 accepts it; each old file is kept as `<name>.before-v2`. Tokens stay valid. Two things change:
 `docker-args` goes, because computeMCP does not have it, and a Slurm machine starts without a job

@@ -269,6 +269,12 @@ class AgentTrack:
     refreshed: float = 0.0
 
 
+UPDATE_FIRST = (
+    "The computeMCP gateway still has its configuration in the old format. Press Update "
+    "computeMCP on the gateway card first."
+)
+
+
 class BridgeService:
     def __init__(self, services: Services) -> None:
         self.services = services
@@ -1091,6 +1097,8 @@ class BridgeService:
         """Change the machine's own file with ``write`` (which returns its old text), give every
         task's client the access that goes with it, and reload the gateway. Both files get their
         old text back when the gateway refuses the result. The caller holds the config lock."""
+        if await asyncio.to_thread(self._old_format):
+            raise HTTPException(409, UPDATE_FIRST)
         files = self.gateway.files
         try:
             old = await asyncio.to_thread(write)
@@ -1113,9 +1121,19 @@ class BridgeService:
             raise HTTPException(409, f"{what}: {why}; nothing was changed.") from exc
         await self._target_info(refresh=True)
 
+    def _old_format(self) -> bool:
+        """Whether the gateway's files are from before ``config-version = 2``: nothing in the new
+        format may be written into them, the gateway that runs would refuse it."""
+        try:
+            return migrate.needed(self.gateway.files)
+        except (OSError, ValueError):
+            return False  # what reads or writes them next says what is wrong
+
     async def refresh_access(self, machine: str) -> None:
         """Give every task's client on the machine what it may use now."""
         files = self.gateway.files
+        if await asyncio.to_thread(self._old_format):
+            return  # the update gives them their access in the new format
         try:
             access = await asyncio.to_thread(self._machine_access, machine)
             if await asyncio.to_thread(set_access, files.config, access) is not None:
@@ -2304,6 +2322,8 @@ class BridgeService:
             if record.client_id in await self.gateway.clients():
                 self.store.set_active(record.client_id, True)
                 return False
+            if await asyncio.to_thread(self._old_format):
+                raise GatewayError(0, UPDATE_FIRST)
             # Marked first: whatever fails below, a later close cleans up.
             self.store.set_active(record.client_id, True)
             try:
@@ -2453,6 +2473,8 @@ class BridgeService:
         self.services.graph.get_agent(agent_id)  # 404 when unknown
         if not self.offers().offered(target, node_scope(agent_id)):
             raise HTTPException(409, f"{target} is not offered to this task")
+        if not self._active(agent_id, target) and await asyncio.to_thread(self._old_format):
+            raise HTTPException(409, UPDATE_FIRST)
         status = await self.refresh(agent_id, keep_open=False)
         if status.status in ("not_installed", "no_targets", "not_terok", "no_runtime"):
             raise HTTPException(409, {"message": status.detail, "status": status.status})
