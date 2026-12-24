@@ -444,18 +444,36 @@ class TerokRuntime(AgentRuntime):
                 self._bridge_specs()  # fail now, not at the first start
             return False, []  # provisioning applies the switch
         changed = await self._apply_bridge(target, enabled)
+        return changed, self._mark_tasks(target) if changed else []
+
+    def _mark_tasks(self, target: str) -> list[str]:
+        """Give every task of a terok project a fresh container at its next start; their
+        agents' ids."""
         marked: list[str] = []
-        if changed:
-            for path in sorted((self.root / "tasks").glob("*.json")):
-                try:
-                    state = json.loads(path.read_text())
-                except (OSError, json.JSONDecodeError):
-                    continue
-                if state.get("project") == target:
-                    state["recreate"] = True
-                    self._save_state(path.stem, state)
-                    marked.append(path.stem)
-        return changed, marked
+        for path in sorted((self.root / "tasks").glob("*.json")):
+            try:
+                state = json.loads(path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            if state.get("project") == target:
+                state["recreate"] = True
+                self._save_state(path.stem, state)
+                marked.append(path.stem)
+        return marked
+
+    async def build_image(self, target: str, refresh: bool, progress: Any) -> None:
+        """Build the image of a project the dashboard provisioned; ``refresh`` fetches the
+        current releases of the agent programs."""
+        args = [target, "1"] if refresh else [target]
+        try:
+            async with self._lock(f"image:{target}"):
+                await self._require_cli().call("build-image", *args, progress=progress)
+        except TerokError as exc:
+            raise RuntimeFailure(explain_terok_error("build-image", str(exc))) from exc
+
+    def move_tasks(self, target: str) -> int:
+        """Existing tasks of a terok project use its newest image from their next start on."""
+        return len(self._mark_tasks(target))
 
     def mark_recreate(self, agent: AgentNode) -> None:
         """Give the agent's task a fresh container at its next start (changed mounts)."""
@@ -604,6 +622,10 @@ class TerokRuntime(AgentRuntime):
             self._save_state(agent.id, state)
         else:
             await self._start(agent, state)
+
+    async def missing_services(self, agent: AgentNode) -> dict[str, Any]:
+        """terok's own services that did not come up for the agent's container, and why."""
+        return await self._call(agent, "supervision", self._state(agent)["container"]) or {}
 
     async def _rebuild_and_recreate(self, agent: AgentNode, state: dict[str, Any]) -> None:
         """The project's images predate this terok (no task-input protocol label): build

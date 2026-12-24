@@ -130,3 +130,78 @@ def test_a_terminal_opens_in_the_agents_workspace(app, client, fake_terok, monke
     assert command[-2:] == ("bash", "-l")
     other = add_agent(app.state.services, "Other", runtime="fake")
     assert client.post(f"/api/agents/{other.id}/open-terminal").status_code == 409
+
+
+def test_terok_setup_opens_in_a_terminal(app, client, fake_terok, monkeypatch):
+    install(app, fake_terok)
+    launched = []
+
+    async def open_terminal(title, failure, *args):
+        launched.append(args)
+
+    monkeypatch.setattr(feature, "open_terok_terminal", open_terminal)
+    assert client.post("/api/runtimes/terok/setup").status_code == 204
+    assert launched == [("setup",)]
+
+    async def no_terminal(title, failure, *args):
+        raise TerminalUnavailable("no display")
+
+    monkeypatch.setattr(feature, "open_terok_terminal", no_terminal)
+    r = client.post("/api/runtimes/terok/setup")
+    assert r.status_code == 409 and "setup` in a terminal" in r.text
+
+
+async def test_an_expired_sign_in_needs_attention_until_a_turn_works(services):
+    agent = add_agent(services, "worker")
+    services.graph.update_agent(agent.id, runtime="terok")
+    attention = services.get("attention")
+
+    async def turn(message):
+        for hook in services.sessions.on_turn_result:
+            await hook(agent.id, message)
+        return [i.kind for i in attention.list(agent=agent.id)]
+
+    assert await turn("some other error") == []
+    assert await turn("Authentication required") == ["signin"]
+    assert await turn("Authentication required") == ["signin"]
+    assert await turn("") == []
+
+
+async def test_agent_programs_are_updated_in_every_image(app, client, fake_terok):
+    runtime = install(app, fake_terok, adopt=None)
+    services = app.state.services
+    url = "/api/runtimes/terok/update"
+    r = client.post(url, json={})
+    assert r.status_code == 409 and "No project has a container image" in r.text
+    agent = add_agent(services, "worker", runtime="terok")
+    assert client.post(f"/api/agents/{agent.id}/start").status_code == 200
+    fake_terok.calls.clear()
+    target = services.projects.binding(services.projects.default_id()).target
+    assert client.post(url, json={}).json()["state"] == "running"
+    wait_until(lambda: client.get(url).json()["state"] == "done")
+    assert [c for c in fake_terok.calls if c[0] == "build-image"] == [("build-image", target, "1")]
+    state = lambda: runtime._state(services.graph.get_agent(agent.id))  # noqa: E731
+    assert client.get(url).json()["moved"] == 0 and not state()["recreate"]
+    client.post(url, json={"move": True})
+    wait_until(lambda: client.get(url).json()["state"] == "done")
+    assert client.get(url).json()["moved"] == 1 and state()["recreate"]
+    fake_terok.fail["build-image"] = "no network"
+    client.post(url, json={})
+    wait_until(lambda: client.get(url).json()["state"] == "failed")
+    assert "no network" in client.get(url).json()["detail"]
+
+
+def test_a_missing_sign_in_service_needs_attention(app, client, fake_terok):
+    install(app, fake_terok)
+    services = app.state.services
+    agent = add_agent(services, "worker", runtime="terok")
+    shown = lambda: [i.summary for i in services.get("attention").list(agent=agent.id)]  # noqa: E731
+    why = "PermissionError: [Errno 13] Permission denied: '/x/idna'"
+    fake_terok.supervision = {"missing": ["vault"], "why": why, "log": "/x/c.log"}
+    assert client.post(f"/api/agents/{agent.id}/start").status_code == 200
+    wait_until(lambda: shown())
+    (text,) = shown()
+    assert text.startswith(feature.NO_VAULT) and why in text and "/x/c.log" in text
+    fake_terok.supervision = {"missing": []}
+    assert client.post(f"/api/agents/{agent.id}/restart").status_code == 200
+    wait_until(lambda: not shown())

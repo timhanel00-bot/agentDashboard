@@ -15,6 +15,9 @@ from agent_dashboard.bridge.models import JobKindsUpdate, NodeShape, Partition, 
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.store import new_id
 
+# The tests' fixture replaces it: no test logs in anywhere.
+REAL_PATH = cluster.real_path
+
 MACHINE = """[targets.rosi]
 ssh_targets = ["rosi"]
 client_key = "~/.config/computeMCP-gateway/container_key"
@@ -252,6 +255,12 @@ m row gpu-std|up|2-00:00:00|1|idle|48|380000|gpu:a100:4(S:0-1),tmp:100
 m row gpu-std|up|2-00:00:00|1|down*|48|760000|gpu:a100:8
 m row debug|up|30:00|2|idle~|8|16000|(null)
 m row long|down|infinite|1|allocated|64|512000|(null)
+m rule gpu-std AllowGroups=ALL AllowAccounts=proj,low AllowQos=ALL
+m rule debug AllowAccounts=other QoS=N/A
+m rule long AllowAccounts=ALL DenyAccounts=casus
+m account casus
+m account low
+m default casus
 m row $(reboot)|up|infinite|1|idle|8|8|x
 x row evil|up|infinite|1|idle|8|8000|(null)
 m done
@@ -273,6 +282,12 @@ def test_partitions_count_only_behind_the_mark():
         NodeShape(cpus=48, gpus=8, gpu_type="a100", memory_mib=760000, count=1),
     ]
     assert not long.up and long.time_limit is None and long.allocated == 1
+    # Which account a job must name: one the partition takes, none, or there is no such account.
+    assert [(p.account, p.allowed) for p in (gpu, debug, long)] == [
+        ("low", True),
+        ("", False),
+        ("low", True),
+    ]
     assert cluster.parse("banner\n", "m") is None
     failed = cluster.parse("m home /home/me\nm failed\n", "m")
     assert failed.home == "/home/me" and "sinfo" in failed.problem
@@ -284,6 +299,13 @@ async def test_the_lookup_script_runs_and_reads_sinfo(tmp_path, monkeypatch):
     tool.parent.mkdir()
     tool.write_text("#!/bin/sh\necho '@gpu|up|1:00:00|2|idle|8|64000|gpu:2'\necho noise\n")
     tool.chmod(0o755)
+    for name, line in {
+        "scontrol": "PartitionName=gpu AllowAccounts=low",
+        "sacctmgr": "low",
+    }.items():
+        other = tool.with_name(name)
+        other.write_text(f"#!/bin/sh\necho '{line}'\n")
+        other.chmod(0o755)
     (tmp_path / ".bash_profile").write_text(f"export PATH={tool.parent}:$PATH\necho hello\n")
 
     async def here(argv, stdin, timeout):
@@ -296,10 +318,99 @@ async def test_the_lookup_script_runs_and_reads_sinfo(tmp_path, monkeypatch):
     got = await cluster.read(GatewayFiles(tmp_path), TargetConfig("rosi", host="rosi"), here)
     assert got.problem == "" and got.home == str(tmp_path)
     (gpu,) = got.partitions
+    assert gpu.allowed and gpu.account == ""  # the default account is let in
     assert (gpu.name, gpu.time_limit, gpu.idle, gpu.shapes[0].gpus) == ("gpu", 60, 2, 2)
     # A login that needs a code is not tried.
     cfg = TargetConfig("rosi", host="rosi", interactive_auth=True)
     assert "one-time code" in (await cluster.read(GatewayFiles(tmp_path), cfg, None)).problem
+
+
+async def test_folders_are_found_without_links(tmp_path, monkeypatch):
+    """computeMCP refuses a storage folder behind a link, as ``/home`` is on some clusters."""
+    from agent_dashboard.bridge.runtime_search import run
+
+    (tmp_path / "data" / "me").mkdir(parents=True)
+    (tmp_path / "home").symlink_to(tmp_path / "data")
+    (tmp_path / "config.toml").write_text("")
+    monkeypatch.setenv("HOME", str(tmp_path / "home" / "me"))
+    files, cfg = GatewayFiles(tmp_path), TargetConfig("rosi", host="rosi")
+
+    async def here(argv, stdin, timeout):
+        return await run(["bash", "-s"], stdin, timeout)
+
+    assert (await cluster.read(files, cfg, here)).home == str(tmp_path / "data" / "me")
+    folder = f"{tmp_path}/home/me/not/yet"
+    assert await REAL_PATH(files, cfg, folder, here) == f"{tmp_path}/data/me/not/yet"
+    assert await REAL_PATH(files, cfg, "/a/$(id)", here) == ""
+
+
+async def test_why_a_job_waits_or_never_started(client, tmp_path):
+    from tests.bridge.test_environments import make_env
+
+    _services, gateway, bridge = make_env(client, tmp_path)
+
+    async def read(files, cfg):
+        return Partitions(partitions=[Partition(name="gpu-std", account="low")], home="/home/me")
+
+    async def real(files, cfg, path):
+        return path if path.startswith("/data/") else f"/data{path}"
+
+    bridge.read_cluster = read
+    body = {"jobs": True, "storage": "/home/me/c"}
+    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json=body)
+    assert r.json()["settings"]["storage"] == "/home/me/c"
+    kinds = {"kinds": [{**GPU, "units": ["hal"], "default_unit": "hal"}], "default": "gpu"}
+    assert client.put("/api/bridges/hal/job-kinds", json=kinds).is_success
+    bridge.real_path = real
+    job = {"job_id": "j", "target": "hal", "environment": "default", "queue": "gpu"}
+    gateway.jobs_.append({**job, "state": "pending"})
+
+    def why():
+        r = client.get("/api/compute/jobs/j/why")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    assert "busy" in why()["text"] and why()["fix"] == ""
+    start = "2026-12-25T04:27:15Z"
+    gateway.diagnosis = {"reason": "PartitionConfig", "estimated_start": start}
+    got = why()
+    assert got["reason"] == "PartitionConfig" and got["estimated_start"] == start
+    assert "set the account low in the job kind gpu" in got["fix"]
+    gateway.diagnosis = {"unavailable": True}
+    assert "while the login is open" in why()["text"]
+    # Preparing it on the login host failed: the storage folder is behind a link.
+    gateway.jobs_[0] |= {
+        "state": "terminal",
+        "terminal_reason": "scheduler_rejected: prepare_failed",
+    }
+    assert "/data/home/me/c" in why()["fix"]
+    # Saved again, the folder is written as it really is.
+    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json=body)
+    assert r.json()["settings"]["storage"] == "/data/home/me/c"
+    assert "writable" in why()["fix"]
+    assert client.get("/api/compute/jobs/gone/why").status_code == 404
+
+
+async def test_an_environment_of_a_slurm_machine_can_be_changed(client, tmp_path):
+    """The panel sends an idle stop with every change; computeMCP refuses the key there."""
+    from tests.bridge.test_environments import make_env
+
+    _services, gateway, bridge = make_env(client, tmp_path)
+
+    async def read(files, cfg):
+        return Partitions(home="/home/me")
+
+    bridge.read_cluster = read
+    new = {"name": "cpu", "image": "ubuntu:24.04"}
+    assert client.post("/api/bridges/hal/environments", json=new).status_code == 201
+    r = client.put("/api/bridges/hal/slurm", params={"confirm": True}, json={"jobs": True})
+    assert r.status_code == 200, r.text
+    body = {"image": None, "gpus": ["nvidia"], "idle_stop": 0}
+    r = client.patch("/api/bridges/hal.cpu/environment", json=body)
+    assert r.status_code == 200, r.text
+    raw = tomllib.loads((gateway.files.directory / "systems" / "hal.toml").read_text())
+    env = raw["targets"]["hal"]["environments"]["cpu"]
+    assert env["gpus"] == ["nvidia"] and "idle_stop" not in env
 
 
 def test_job_kinds_through_the_api(client, tmp_path):
