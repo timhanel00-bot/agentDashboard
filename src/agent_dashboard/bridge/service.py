@@ -128,6 +128,7 @@ from agent_dashboard.runtime.registry import UnknownRuntime
 from agent_dashboard.services import Services
 
 if TYPE_CHECKING:
+    from agent_dashboard.bridge.folders import Folders
     from agent_dashboard.bridge.mandates import Mandates
     from agent_dashboard.bridge.requests import BridgeRequests
 
@@ -300,6 +301,8 @@ class BridgeService:
         # time (set by the feature).
         self.requests: BridgeRequests
         self.mandates: Mandates
+        # Folders of Slurm clusters agents ask for (set by the feature).
+        self.folders: Folders
         # What the running gateway started with, once it was changed here: the settings that
         # differ from it wait for a restart.
         self._started_with: dict[str, Any] | None = None
@@ -1728,6 +1731,11 @@ class BridgeService:
         configs = self._configs()
         machines = [c for c in configs.values() if c.multijob and not c.environment_of]
         kinds = [await asyncio.to_thread(self._read_kinds, c, configs) for c in machines]
+        try:
+            folders = await self.folders.shared() if info.available else []
+        except GatewayError as exc:  # a computeMCP that knows none
+            log.debug("folders: %s", exc)
+            folders = []
         return ComputeTopology(
             gateway=await self.targets(),
             units=units,
@@ -1736,6 +1744,8 @@ class BridgeService:
             jobs=jobs,
             job_kinds=kinds,
             mandates=self.mandates.shown(),
+            folder_requests=self.folders.pending(),
+            folders=folders,
         )
 
     # ------------------------------------------------------------------ registry
@@ -2572,6 +2582,7 @@ class BridgeService:
             if failed is not None:
                 raise failed
             self.store.set_active(record.client_id, False)
+        await self.folders.closed(record.client_id)
         log.info("closed %s", record.client_id)
 
     async def _withdraw(self, record: ClientRecord) -> GatewayError | None:
@@ -2713,10 +2724,12 @@ class BridgeService:
 
     async def instructions(self, agent: AgentNode) -> str | None:
         """What an agent must know about the bridges it sees but may not be able to use, whom it
-        asks for them, and for holders of ``bridges.spawn`` what their options allow."""
+        asks for them, for holders of ``bridges.spawn`` what their options allow, and what it may
+        do about folders of a cluster."""
         held = effective_capabilities(agent)
         spawn = SPAWN_CAPABILITY in held
-        if agent.runtime != "terok" and not spawn:
+        decides = "folders.approve" in held
+        if agent.runtime != "terok" and not spawn and not decides:
             return None
         _, configs = await self._target_info()
         names = self.registry.names()
@@ -2743,7 +2756,7 @@ class BridgeService:
                 others.append(server_name(b))
             else:
                 managers.setdefault(manager.name, []).append(server_name(b))
-        if not lines and not spawn:
+        if not lines and not spawn and not decides:
             return None
         text = "## Compute bridges"
         if lines:
@@ -2767,6 +2780,10 @@ class BridgeService:
             )
         if slurm_units:
             text += instructions.SLURM
+            approver = self.folders.approver_of(agent)
+            text += instructions.for_folders(
+                "folders.request" in held, approver.name if approver else ""
+            )
         if shared:
             text += (
                 "\n\nThe environments of one machine are separate containers on the same host: "
@@ -2778,6 +2795,8 @@ class BridgeService:
             text += instructions.for_holder(
                 "bridges.manage" in held, "bridges.inspect" in held, machines
             )
+        if decides:
+            text += instructions.FOLDERS_DECIDE
         return text
 
     def _job_words(self, cfg: TargetConfig, configs: dict[str, TargetConfig]) -> str:
@@ -2906,6 +2925,7 @@ class BridgeService:
 
     async def poll_once(self) -> None:
         await self.reconcile()
+        await self.folders.sync()
         for agent in self.services.graph.agents():
             if agent.runtime != "terok" or agent.state not in LIVE_STATES:
                 continue

@@ -80,6 +80,8 @@ export function topology(): Topology {
     jobs: [],
     job_kinds: [],
     mandates: [],
+    folder_requests: [],
+    folders: [],
     entries: [
       { unit: 'hal', scope: 'dashboard', offered: true },
       { unit: 'hal', scope: 'node:g', offered: false },

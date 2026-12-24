@@ -14,6 +14,7 @@ import { OpenTasks } from '../bridge/OpenTasks';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GpuNote } from '../bridge/GpuNote';
 import { GatewaySheet } from './GatewaySheet';
+import { Folders } from './Folders';
 import { JobSheet, UnitJobs } from './Jobs';
 import { Mandates } from './Mandates';
 import { SlurmEditor } from './SlurmEditor';
@@ -564,6 +565,7 @@ function MachineSheet({ id, m, setup }: { id: string; m: Model; setup: object | 
           )}
           {managers}
           {machine && machine.configured && <MachineKinds machine={id} m={m} />}
+          {machine?.jobs && <Folders m={m} machine={id} />}
           {machine && machine.configured && (
             <Section title="Where containers run">
               <SlurmEditor machine={id} name={name} setup={setup} unit={machine} />
@@ -645,6 +647,7 @@ function TaskSheet({ id, m }: { id: string; m: Model }) {
         <BridgeFoldout node={node} inSettings />
       </Section>
       <Mandates mandates={m.topology.mandates.filter((x) => x.agent === id)} on="task" m={m} />
+      <Folders m={m} agent={id} />
     </>
   );
 }

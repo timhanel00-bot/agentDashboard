@@ -97,7 +97,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
     open: [],
     ...over,
   });
-  if (scenario === 'first') return { gateway: { ...gateway, targets: [] }, units: [], scopes, entries: [], jobs: [], mandates: [] as unknown[] };
+  if (scenario === 'first') return { gateway: { ...gateway, targets: [] }, units: [], scopes, entries: [], jobs: [], mandates: [] as unknown[], folder_requests: [] as Record<string, unknown>[], folders: [] as Record<string, unknown>[] };
   const units = [
     unit({
       id: 'hal',
@@ -179,7 +179,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
       { unit: 'hal', scope: 'dashboard', offered: true },
       { unit: 'rosi', scope: A, offered: true },
     ];
-    return { gateway: { ...gateway, environments: false, limits: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries, jobs: [], mandates: [] as unknown[] };
+    return { gateway: { ...gateway, environments: false, limits: false, can_update: true, targets: ['hal'] }, units: old, scopes, entries: oldEntries, jobs: [], mandates: [] as unknown[], folder_requests: [] as Record<string, unknown>[], folders: [] as Record<string, unknown>[] };
   }
   const entries = [
     { unit: 'hal', scope: 'dashboard', offered: true },
@@ -238,7 +238,7 @@ function fixture(projectA: string, scenario: Scenario = 'new') {
   }
   if (scenario === 'slurm')
     set('rosi', { apptainer: { ...search, source: 'module', version: '1.3.4', lines: load, written: true, modules: ['apptainer/1.3.4', 'apptainer/1.2.5'] } });
-  return { gateway: scenario === 'nolimits' ? { ...gateway, limits: false, can_update: true } : gateway, units, scopes, entries, jobs, job_kinds, mandates: [] as unknown[] };
+  return { gateway: scenario === 'nolimits' ? { ...gateway, limits: false, can_update: true } : gateway, units, scopes, entries, jobs, job_kinds, mandates: [] as unknown[], folder_requests: [] as Record<string, unknown>[], folders: [] as Record<string, unknown>[] };
 }
 
 const kind = (over: Record<string, unknown>) => ({ account: '', qos: '', job_limit: null, start_time: '01:00:00', max_time: '08:00:00', ...over });
@@ -981,4 +981,83 @@ test('job kinds are dragged onto the environments of a Slurm machine and tuned i
   await page.getByRole('button', { name: 'toggle theme' }).click();
   await page.waitForTimeout(300);
   if (shot('kinds-dark')) await page.screenshot({ path: shot('kinds-dark') });
+});
+
+test('a folder of the cluster is asked for, approved in Attention, given and taken back', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1680, height: 1050 });
+  await page.emulateMedia({ colorScheme: 'light' });
+  const projectA = (await (await request.get('/api/projects')).json())[0].id as string;
+  const topology = fixture(projectA, 'kinds');
+  const rosi = topology.units.find((u) => u.id === 'rosi')! as unknown as { open: Record<string, unknown>[] };
+  rosi.open = [{ agent: 't5', name: 'crawler', project: 'Solver', state: 'Open', active: true, by_mandate: false }];
+  const asked = {
+    id: 'dreq_1', project: projectA, agent: 't5', agent_name: 'crawler', unit: 'rosi', unit_name: 'Rosi cluster', machine: 'rosi', client: 'c',
+    path: '/project/plasma/results', access: 'rw', reason: 'The run writes 40 GB of fields, too much for the home folder.', state: 'pending',
+    created_at: new Date().toISOString(), decided_at: null, decided_by: '', decided_by_name: '', note: '', approved_path: '', approved_access: null as string | null,
+    handle: '', grant: '', attention: 'i1',
+  };
+  const folder = (id: string, path: string, access: string, by: string) => ({
+    id, handle: 'data_1', agent: 't5', agent_name: 'crawler', unit: 'rosi', unit_name: 'Rosi cluster', machine: 'rosi', path, mount_path: path, access,
+    approved_at: null, approved_by: by === 'the user' ? 'user' : 'planner', approved_by_name: by,
+  });
+  topology.folder_requests.push(asked);
+  topology.folders.push(folder('dgrant_1', '/project/plasma/input', 'ro', 'planner'));
+  const waiting = () => topology.folder_requests.length > 0;
+  await page.route('**/api/compute/topology', (route) => route.fulfill({ json: topology }));
+  await page.route('**/api/bridge/targets*', (route) => route.fulfill({ json: topology.gateway }));
+  await page.route('**/api/bridges', (route) => route.fulfill({ json: topology.units }));
+  await page.route('**/api/attention?*', (route) =>
+    route.fulfill({
+      json: waiting()
+        ? [{ id: 'i1', agent: 't5', kind: 'folder', project: projectA, summary: `crawler asks to read and write the folder ${asked.path} on Rosi cluster, in its Slurm jobs there. Reason, in the agent's words: “${asked.reason}”`, created_at: asked.created_at, resolved_at: null }]
+        : [],
+    }),
+  );
+  await page.route('**/api/compute/folders/requests?*', (route) => route.fulfill({ json: topology.folder_requests }));
+  await page.route('**/api/compute/folders/requests/dreq_1/approve', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ access: 'ro' });
+    topology.folder_requests.pop();
+    topology.folders.push(folder('dgrant_2', asked.path, 'ro', 'the user'));
+    return route.fulfill({ json: { ...asked, state: 'approved', approved_path: asked.path, approved_access: 'ro', grant: 'dgrant_2' } });
+  });
+  await page.route('**/api/compute/folders', (route) => {
+    const body = route.request().postDataJSON() as { path: string; access: string };
+    topology.folders.push(folder('dgrant_3', body.path, body.access, 'the user'));
+    return route.fulfill({ status: 201, json: topology.folders.at(-1) });
+  });
+  await page.route('**/api/compute/folders/dgrant_1/revoke', (route) => {
+    topology.folders.splice(0, 1);
+    return route.fulfill({ json: { running: 0 } });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Compute', exact: true }).click();
+  const banner = page.getByRole('region', { name: 'Requests of agents' });
+  await expect(banner).toContainText('An agent asks');
+  await page.getByRole('button', { name: 'Machine Rosi cluster' }).click();
+  const folders = page.getByRole('region', { name: 'Folders on the cluster' });
+  await folders.scrollIntoViewIfNeeded();
+  await expect(folders.getByRole('group', { name: `crawler asks for ${asked.path}` })).toContainText('read and write');
+  await expect(folders.getByRole('group', { name: 'crawler has /project/plasma/input' })).toContainText('approved by planner');
+  if (shot('folders')) await page.screenshot({ path: shot('folders') });
+  await banner.getByRole('button', { name: 'Show it' }).click();
+  await expect(page.getByText('Cluster folder')).toBeVisible();
+  if (shot('folders-attention')) await page.screenshot({ path: shot('folders-attention') });
+  await page.locator('.ad-attention').getByRole('button', { name: 'Read only' }).click();
+  await expect(banner).toBeHidden();
+  await page.keyboard.press('Escape');
+
+  await page.reload();
+  await page.getByRole('button', { name: 'Compute', exact: true }).click();
+  await page.getByRole('button', { name: 'Machine Rosi cluster' }).click();
+  await expect(folders.getByRole('group', { name: `crawler has ${asked.path}` })).toContainText('approved by you');
+  await folders.getByText('Give a folder').click();
+  await folders.getByLabel('Folder on the cluster').fill('/scratch/shared');
+  await folders.getByLabel('May write there').check();
+  if (shot('folders-give')) await page.screenshot({ path: shot('folders-give') });
+  await folders.getByRole('button', { name: 'Give', exact: true }).click();
+  await expect(folders.getByRole('group', { name: 'crawler has /scratch/shared' })).toContainText('read and write');
+  await folders.getByRole('group', { name: 'crawler has /project/plasma/input' }).getByRole('button', { name: 'Revoke' }).click();
+  await page.getByRole('button', { name: 'Take it back' }).click();
+  await expect(folders.getByRole('group', { name: 'crawler has /project/plasma/input' })).toBeHidden();
 });

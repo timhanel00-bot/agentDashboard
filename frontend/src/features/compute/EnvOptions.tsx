@@ -96,7 +96,7 @@ export function MoreOptions({
         hint={
           bad
             ? 'Use an absolute path without spaces, such as /data/me/home.'
-            : 'Empty: a folder of its own. A given one is shared with everything else that uses it.'
+            : 'Empty: a folder of its own. A given one is shared with everything else that uses it, and lies outside the storage folder.'
         }
       >
         {(id) => (

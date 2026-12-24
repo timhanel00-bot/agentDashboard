@@ -101,6 +101,14 @@ CAPABILITIES: dict[str, str] = {
         "Own access to every environment offered in your scope, on machines you have approval "
         "for. Has an effect only together with bridges.manage."
     ),
+    "folders.request": (
+        "Ask for folders of a Slurm cluster for your jobs there; the user or an agent holding "
+        "folders.approve decides on each."
+    ),
+    "folders.approve": (
+        "Approve or deny the folder requests of other agents in your scope and take folders away "
+        "again; never your own requests. Only the user grants it."
+    ),
 }
 
 # Options and the capability each one widens (module docstring).
@@ -118,6 +126,7 @@ OPTION_OF: dict[str, str] = {
     "repos.merge": "repos.manage",
     "bridges.manage": "bridges.spawn",
     "bridges.inspect": "bridges.spawn",
+    "folders.approve": "folders.request",
 }
 
 # Capabilities that work only together with another one. Unlike an option, any agent may hand
@@ -127,7 +136,14 @@ REQUIRES: dict[str, str] = {"tasks.observe": "transcripts.read"}
 
 # Capabilities that only the user grants (module docstring).
 USER_GRANTED: frozenset[str] = frozenset(
-    {"bridges.spawn", "bridges.manage", "bridges.inspect", "tasks.command", "presets.configure"}
+    {
+        "bridges.spawn",
+        "bridges.manage",
+        "bridges.inspect",
+        "folders.approve",
+        "tasks.command",
+        "presets.configure",
+    }
 )
 
 

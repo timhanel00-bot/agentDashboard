@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useDashboard } from '../../app/store';
 import { Button, ErrorText, Spinner } from '../../ui';
 import { usePendingCount } from '../bridge/BridgeRequests';
+import { useFolderCount } from '../bridge/FolderRequests';
 import type { Gateway } from './derive';
 import { duration } from './status';
 import { useCompute, useNow } from './store';
@@ -97,9 +98,10 @@ export function UpdateBanner({ gateway, machines }: { gateway: Gateway | null; m
   );
 }
 
-/** On top of the Map and the List while agents' requests for bridges wait for the user. */
+/** On top of the Map and the List while agents' requests for bridges and folders wait for the user. */
 export function RequestsBanner() {
-  const count = usePendingCount();
+  const bridges = usePendingCount();
+  const count = bridges + useFolderCount();
   return (
     <AnimatePresence initial={false}>
       {count > 0 && (
@@ -118,7 +120,9 @@ export function RequestsBanner() {
               <strong>
                 {count === 1 ? 'An agent asks' : `${count} requests of agents ask`} for compute.
               </strong>{' '}
-              Nothing is opened, added or removed until you approve: your approval is the second factor.
+              {bridges
+                ? 'Nothing is opened, shared, added or removed until you approve: your approval is the second factor.'
+                : 'No folder is shared before it is approved.'}
             </div>
             <Button size="sm" variant="primary" onClick={() => useDashboard.getState().openView('attention')}>
               Show {count === 1 ? 'it' : 'them'}

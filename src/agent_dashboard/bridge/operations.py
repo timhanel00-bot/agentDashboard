@@ -6,18 +6,31 @@
 ``bridges.open`` acts at once (``mandates.py``), and ``bridges.usage`` shows who uses what.
 ``bridges.close`` needs no approval and stays with the other operations
 (``capabilities/operations.py``). ``bridges.request`` is for agents without any capability whose
-bridges another agent manages.
+bridges another agent manages. The ``folders.*`` operations are about folders of Slurm clusters
+(``folders.py``); an agent asks for one with a tool of its compute server.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from fastapi import HTTPException
 from pydantic import Field, ValidationError
 
+from agent_dashboard.bridge.folders import APPROVE as DECIDE
+from agent_dashboard.bridge.folders import REQUEST as ASK
+from agent_dashboard.bridge.folders import Folders
+from agent_dashboard.bridge.gateway import GatewayError
 from agent_dashboard.bridge.mandates import MANAGE, has_use
-from agent_dashboard.bridge.models import EnvironmentSpec, GpuKind, NewEnvironment
-from agent_dashboard.bridge.requests import CAPABILITY, MAX_PENDING, BridgeRequests, Refused
+from agent_dashboard.bridge.models import EnvironmentSpec, FolderAccess, GpuKind, NewEnvironment
+from agent_dashboard.bridge.requests import (
+    CAPABILITY,
+    MAX_PENDING,
+    BridgeRequests,
+    Refused,
+    RequestConflict,
+    detail_of,
+)
 from agent_dashboard.bridge.usage import NOTE
 from agent_dashboard.capabilities.operations import (
     Args,
@@ -26,9 +39,13 @@ from agent_dashboard.capabilities.operations import (
     find_agent,
     operation,
 )
-from agent_dashboard.capabilities.registry import ControlDenied, ControlError
+from agent_dashboard.capabilities.registry import (
+    ControlDenied,
+    ControlError,
+    effective_capabilities,
+)
 from agent_dashboard.domain.graph import AgentNode
-from agent_dashboard.graph.core import GraphState
+from agent_dashboard.graph.core import GraphState, NotFound
 
 WAITING = (
     "The user was asked and decides; you get a [bridges] message with the outcome. Do not raise "
@@ -374,3 +391,140 @@ async def bridges_request(call: Call, args: RequestArgs) -> dict[str, Any]:
             "cannot wait, tell the user (anet blocker)."
         )
     return {**done, "note": note}
+
+
+# ---------------------------------------------------------------------- folders of a cluster
+
+
+def _folders(call: Call) -> Folders:
+    return call.service("bridge").folders
+
+
+async def _folder_op(op: str, work: Any) -> Any:
+    try:
+        return await work
+    except Refused as exc:
+        raise ControlDenied(f"{op}: {exc}") from None
+    except HTTPException as exc:
+        raise ControlError(f"{op}: {detail_of(exc)}") from None
+    except (NotFound, RequestConflict) as exc:
+        raise ControlError(f"{op}: {exc}") from None
+
+
+@operation(
+    "folders.list",
+    ASK,
+    "The cluster folders you have and your requests that wait; with folders.approve also those of "
+    "the agents in your scope.",
+    NoArgs,
+)
+async def folders_list(call: Call, args: NoArgs) -> dict[str, Any]:
+    folders, me = _folders(call), call.caller
+    await folders.sync()
+    seen = {me.id}
+    if DECIDE in effective_capabilities(me):
+        served = call.service("bridge").mandates.serves(me, call.services.graph.load())
+        seen |= {a.id for a in served}
+    try:
+        have, note = await folders.shared(), ""
+    except GatewayError as exc:
+        have, note = [], exc.message
+    result: dict[str, Any] = {
+        "waiting": [
+            {
+                "request": r.id,
+                "agent": r.agent_name,
+                "yours": r.agent == me.id,
+                "bridge": r.unit,
+                "path": r.path,
+                "access": r.access,
+                "reason": r.reason,
+                "since": r.created_at,
+            }
+            for r in folders.pending()
+            if r.agent in seen
+        ],
+        "folders": [
+            {
+                "folder": f.id,
+                "handle": f.handle,
+                "agent": f.agent_name,
+                "bridge": f.unit,
+                "path": f.path,
+                "in_the_job": f.mount_path,
+                "access": f.access,
+                "approved_by": f.approved_by_name,
+            }
+            for f in have
+            if f.agent in seen
+        ],
+    }
+    return {**result, "gateway": note} if note else result
+
+
+class ApproveFolderArgs(Args):
+    request: str = Field(min_length=1, max_length=100, description="request id (folders.list)")
+    access: FolderAccess | None = Field(
+        None, description="ro: only reading, although writing was asked for; null: as asked"
+    )
+
+
+@operation(
+    "folders.approve",
+    DECIDE,
+    "Give another agent in your scope the cluster folder it asked for.",
+    ApproveFolderArgs,
+)
+async def folders_approve(call: Call, args: ApproveFolderArgs) -> dict[str, Any]:
+    work = _folders(call).approve(args.request, args.access, call.caller)
+    req = await _folder_op("folders.approve", work)
+    result = {
+        "result": "approved",
+        "agent": req.agent_name,
+        "path": req.approved_path,
+        "access": req.approved_access,
+        "folder": req.grant,
+    }
+    if req.approved_path != req.path:
+        result["note"] = (
+            f"{req.path} leads to {req.approved_path} on the cluster: that is what the agent has "
+            "now. Take it back with folders.revoke if that is not what you meant."
+        )
+    return result
+
+
+class DenyFolderArgs(Args):
+    request: str = Field(min_length=1, max_length=100, description="request id (folders.list)")
+    reason: str = Field(min_length=1, max_length=2000, description="why; the agent reads it")
+
+
+@operation(
+    "folders.deny",
+    DECIDE,
+    "Refuse the request of another agent in your scope for a cluster folder.",
+    DenyFolderArgs,
+)
+async def folders_deny(call: Call, args: DenyFolderArgs) -> dict[str, Any]:
+    work = _folders(call).deny(args.request, args.reason, call.caller)
+    req = await _folder_op("folders.deny", work)
+    return {"result": "denied", "agent": req.agent_name, "path": req.path}
+
+
+class RevokeFolderArgs(Args):
+    folder: str = Field(min_length=1, max_length=100, description="folder id (folders.list)")
+    reason: str = Field(min_length=1, max_length=2000, description="why; the agent reads it")
+
+
+@operation(
+    "folders.revoke",
+    DECIDE,
+    "Take a cluster folder back from an agent in your scope, or give up your own.",
+    RevokeFolderArgs,
+)
+async def folders_revoke(call: Call, args: RevokeFolderArgs) -> dict[str, Any]:
+    work = _folders(call).revoke(args.folder, args.reason, call.caller)
+    done = await _folder_op("folders.revoke", work)
+    result: dict[str, Any] = {"result": "revoked"}
+    if done.running:
+        result["note"] = f"{done.running} running job(s) keep the folder until they end."
+    return result

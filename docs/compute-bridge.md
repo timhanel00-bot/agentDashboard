@@ -598,6 +598,39 @@ The kinds are computeMCP queues. Which kinds a task may submit, and in which env
 `access` of its client in `config.toml`. The dashboard writes both files and reloads the gateway
 once; when the gateway refuses, both are put back.
 
+### Folders of the cluster
+
+A job sees its own home folder and nothing else of the cluster. An agent can be given more folders,
+one by one, to read or to read and write. Two capabilities (agent settings, Capabilities, group
+**Compute**) say what an agent may do about them; both are off until ticked:
+
+| Ticks | What the agent does |
+|---|---|
+| `folders.request` | It asks for a folder, with a reason. Without the tick its request is refused at once. |
+| and `folders.approve` | It also approves, denies and revokes the folders of the **other agents in its scope**, without you. Only you can tick it; no agent hands it out. |
+
+- **Asking.** The agent uses the tool `computeMCP_data_request` of its compute server. The request
+  becomes an item in **Attention** and is listed on the machine in the Compute view. The nearest
+  agent above the asking one that may approve gets a message as well.
+- **Deciding.** You, or that agent, whoever is first: the decision takes the item away. You can give
+  only reading when writing was asked for; nobody can give more than was asked for.
+- **Own requests.** An agent never decides on its own request, also with `folders.approve`. It goes
+  to you or to another agent that may.
+- **The login must be open** at that moment, because the gateway looks at the folder first. If it is
+  not, the request goes on waiting.
+- **Links.** When the folder is a symbolic link, the agent gets the folder it leads to. You are asked
+  whether to keep that; an approving agent is told.
+- **Giving without being asked.** The machine's settings have **Give a folder** for a task that has
+  the bridge open; that task needs no tick.
+- **The end.** A folder is the agent's until you or an approving agent revoke it, or its bridge
+  closes. It survives a restart of the session and of the gateway. A job that runs with it keeps it
+  until the job ends; the dashboard says how many do.
+
+Everything there happens with the rights of your cluster account, so an agent that may write in a
+folder may also delete in it. The gateway refuses system folders, its own ones and whole home
+folders. Folders work only on machines that run Slurm jobs. On a Docker or Apptainer host an
+environment has one home folder, which you may choose under **Advanced**.
+
 ## Updating the gateway
 
 The dashboard needs computeMCP's main branch, pinned by commit in

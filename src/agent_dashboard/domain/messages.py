@@ -25,6 +25,7 @@ AttentionKind = Literal[
     "option",
     "fanout",
     "bridge",
+    "folder",
     "cleanup",
 ]
 

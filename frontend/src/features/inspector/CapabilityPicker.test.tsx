@@ -14,7 +14,7 @@ describe('capability options', () => {
       ['Presets 0 of 1 on', false],
       ['Skills 1 of 2 on', true],
       ['Repositories 0 of 12 on', false],
-      ['Compute 0 of 3 on', false],
+      ['Compute 0 of 5 on', false],
     ]);
     expect(screen.getByRole('checkbox', { name: /attention\.manage/ }).closest('details')).toBeNull();
     // Unticking the last box keeps the group open; a role that grants some opens theirs.
@@ -25,7 +25,7 @@ describe('capability options', () => {
       ['Presets 0 of 1 on', false],
       ['Skills 0 of 2 on', true],
       ['Repositories 0 of 12 on', false],
-      ['Compute 0 of 3 on', false],
+      ['Compute 0 of 5 on', false],
     ]);
   });
 
@@ -52,7 +52,7 @@ describe('capability options', () => {
     const onChange = vi.fn();
     const { container } = render(<CapabilityPicker value={[]} role="manager" onChange={onChange} />);
     const box = screen.getByRole('checkbox', { name: /bridges\.spawn/ }) as HTMLInputElement;
-    expect(box.closest('details')?.querySelector('summary')?.textContent).toBe('Compute 0 of 3 on');
+    expect(box.closest('details')?.querySelector('summary')?.textContent).toBe('Compute 0 of 5 on');
     // Not part of any role: off for a manager too, and the user may tick it on any agent.
     expect([box.checked, box.disabled]).toEqual([false, false]);
     expect(container.textContent).toMatch(/No tick below: asks you for every request/);

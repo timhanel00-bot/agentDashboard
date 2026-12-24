@@ -513,6 +513,9 @@ class ComputeTopology(DomainModel):
     job_kinds: list[JobKinds] = Field(default_factory=list)
     # Who manages the bridges of which machine: the current mandates and the last ended ones.
     mandates: list[BridgeMandate] = Field(default_factory=list)
+    # Folders of Slurm clusters that agents asked for (those that wait) and those they have.
+    folder_requests: list[FolderRequest] = Field(default_factory=list)
+    folders: list[Folder] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------- Slurm (computeMCP 11)
@@ -1099,6 +1102,94 @@ class BridgeApproval(DomainModel):
     """The user's approval; ``factor`` goes once to the gateway's login and is never stored."""
 
     factor: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+# ---------------------------------------------------------------------- folders of a cluster
+
+FolderAccess = Literal["ro", "rw"]
+# An absolute path as computeMCP takes it; the gateway checks the folder itself.
+_FOLDER = r"^/[^\x00-\x1f\x7f]*$"
+
+
+class FolderRequest(DomainModel):
+    """An agent's request for a folder of a Slurm cluster (computeMCP's data requests). The
+    gateway keeps the request and what follows from it; this is who asked, for the user and the
+    agents that decide, and who decided."""
+
+    id: str
+    project: str
+    agent: str
+    agent_name: str = ""
+    # The unit whose jobs would see it, and its machine.
+    unit: str
+    unit_name: str = ""
+    machine: str
+    client: str
+    path: str
+    access: FolderAccess
+    # The agent's own words, clipped.
+    reason: str = ""
+    # ``ended``: nobody decided, the bridge closed or the agent is gone.
+    state: Literal["pending", "approved", "denied", "cancelled", "ended"] = "pending"
+    created_at: str
+    decided_at: str | None = None
+    # ``user`` or the agent that decided.
+    decided_by: str = ""
+    decided_by_name: str = ""
+    # Why it was denied, or ended.
+    note: str = ""
+    # Approved: the folder without symbolic links, and what the agent may do there.
+    approved_path: str = ""
+    approved_access: FolderAccess | None = None
+    handle: str = ""
+    grant: str = ""
+    attention: str | None = None
+
+
+class Folder(DomainModel):
+    """A folder of a cluster an agent may name in its jobs (computeMCP's data grants). It ends
+    when it is revoked or the agent's bridge closes."""
+
+    id: str
+    handle: str = ""
+    agent: str
+    agent_name: str = ""
+    unit: str
+    unit_name: str = ""
+    machine: str
+    path: str
+    # Where the jobs see it.
+    mount_path: str = ""
+    access: FolderAccess
+    approved_at: str | None = None
+    # ``user`` or the agent that approved it.
+    approved_by: str = ""
+    approved_by_name: str = ""
+
+
+class FolderApproval(DomainModel):
+    """``access``: ``ro`` gives reading only although writing was asked for; null: as asked."""
+
+    access: FolderAccess | None = None
+
+
+class FolderDenial(DomainModel):
+    reason: str = Field(default="", max_length=600)
+
+
+class NewFolder(DomainModel):
+    """A folder the user gives an agent that has the bridge open."""
+
+    agent: str = Field(min_length=1, max_length=200)
+    unit: str = Field(min_length=1, max_length=80)
+    path: str = Field(min_length=2, max_length=1000, pattern=_FOLDER)
+    access: FolderAccess = "ro"
+
+
+class FolderRevoked(DomainModel):
+    """What ``revoke`` could not end: jobs that run keep the folder until they are over."""
+
+    running: int = 0
 
 
 ComputeTopology.model_rebuild()

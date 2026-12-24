@@ -84,6 +84,8 @@ def test_every_operation_has_a_case():
     repos |= {"tasks.restart"}
     # The other bridges.* operations need a gateway; tests/bridge/test_requests covers them.
     repos |= {op for op in OPERATIONS if op.startswith("bridges.")}
+    # So do the folders.* operations; tests/bridge/test_folders covers them.
+    repos |= {op for op in OPERATIONS if op.startswith("folders.")}
     # The board.* operations need task items; tests/board covers them.
     repos |= {op for op in OPERATIONS if op.startswith("board.")}
     # The presets.* operations write presets; tests/presets/test_operations covers them.

@@ -103,6 +103,17 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
         userGranted: true,
         onlyWith: 'bridges.manage',
       },
+      {
+        id: 'folders.request',
+        label: 'Ask for folders of a Slurm cluster for its jobs. Each request comes to you in Attention',
+      },
+      {
+        id: 'folders.approve',
+        label:
+          'Approve, deny and revoke the folders other agents in its scope ask for, without you. Its own requests still go to you or another such agent',
+        optionOf: 'folders.request',
+        userGranted: true,
+      },
     ],
   },
 ];

@@ -1,6 +1,7 @@
 """Bridge API (PLAN.md 7.2 and 8), the state poller that publishes ``bridge.state``, and the
 requests of agents holding ``bridges.spawn`` (``requests.py``, event ``bridges.requests``
-``{project, id}``) with the mandates some of them ask for (``mandates.py``)."""
+``{project, id}``) with the mandates some of them ask for (``mandates.py``), and their requests for
+folders of Slurm clusters (``folders.py``, event ``folders.requests`` ``{project, id}``)."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from agent_dashboard.bridge import (
     operations,  # noqa: F401 - registers the control operations
     relay,
 )
+from agent_dashboard.bridge.folders import Folders
 from agent_dashboard.bridge.mandates import Mandates
 from agent_dashboard.bridge.models import (
     AgentBridge,
@@ -33,6 +35,11 @@ from agent_dashboard.bridge.models import (
     EnvironmentChange,
     EnvironmentChanged,
     FactorRequest,
+    Folder,
+    FolderApproval,
+    FolderDenial,
+    FolderRequest,
+    FolderRevoked,
     GatewayConfig,
     GatewayFileEdit,
     GatewayFileResult,
@@ -40,6 +47,7 @@ from agent_dashboard.bridge.models import (
     JobKinds,
     JobKindsUpdate,
     NewEnvironment,
+    NewFolder,
     NewTarget,
     OfferRequest,
     Partitions,
@@ -58,7 +66,7 @@ from agent_dashboard.bridge.models import (
     StopRequest,
     UpdateRequest,
 )
-from agent_dashboard.bridge.requests import BridgeRequests, RequestConflict
+from agent_dashboard.bridge.requests import BridgeRequests, Refused, RequestConflict
 from agent_dashboard.bridge.service import POLL_S, BridgeService
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.runtime.terok.vault import TerminalUnavailable, open_command_terminal
@@ -77,6 +85,7 @@ def register(services: Services) -> None:
     service = BridgeService(services)
     service.requests = BridgeRequests(services, service)
     service.mandates = Mandates(services, service)
+    service.folders = Folders(services, service)
     services.provide("bridge", service)
 
     async def on_started(agent: AgentNode) -> None:
@@ -98,11 +107,27 @@ def register(services: Services) -> None:
         pending.add(task)
         task.add_done_callback(pending.discard)
 
+    service.folders.soon = soon
+
     parents: dict[str, tuple] = {}
 
     def place_of(data: dict[str, Any]) -> tuple:
         held = [c for c in data.get("capabilities") or [] if c.startswith("bridges.")]
         return (data.get("parent"), data.get("project"), *sorted(held))
+
+    folder_rights: dict[str, set[str]] = {}
+
+    def on_folder_rights(event) -> None:
+        """An agent whose capabilities for folders changed reads what it may do now."""
+        data = event.data if isinstance(event.data, dict) else {}
+        node_id = str(data.get("id", ""))
+        if event.type == "node.deleted":
+            folder_rights.pop(node_id, None)
+            return
+        held = {c for c in data.get("capabilities") or [] if c.startswith("folders.")}
+        if folder_rights.get(node_id, held) != held and services.sessions.is_running(node_id):
+            soon(lambda: services.sessions.reinstall_instructions(node_id))
+        folder_rights[node_id] = held
 
     def on_node(event) -> None:
         """Moved and deleted nodes may lose bridges or a mandate, and so may agents whose
@@ -128,10 +153,16 @@ def register(services: Services) -> None:
     services.sessions.on_stopped.append(on_stopped)
     services.sessions.instruction_providers.append(service.instructions)
     for node in services.graph.load().nodes.values():
-        parents[node.id] = place_of(node.model_dump(include={"parent", "project", "capabilities"}))
+        data = node.model_dump(include={"parent", "project", "capabilities"})
+        parents[node.id] = place_of(data)
+        folder_rights[node.id] = {
+            c for c in data.get("capabilities") or [] if c.startswith("folders.")
+        }
     for kind in ("node.created", "node.updated", "node.deleted"):
         services.bus.subscribe(kind, on_node)
+        services.bus.subscribe(kind, on_folder_rights)
     services.bus.subscribe("session.event", lambda event: service.mandates.use.on_event(event))
+    services.bus.subscribe("session.event", lambda event: service.folders.on_event(event))
     services.extras.setdefault("wake_skip", []).append(
         lambda agent: service.mandates.nothing_to_do(agent)
     )
@@ -509,3 +540,50 @@ async def revoke_mandate(mandate_id: str, services: ServicesDep) -> BridgeMandat
     """End the user's approval that an agent manages the bridges of a machine. Its own access
     closes; the bridges it opened for other agents stay open."""
     return await bridge(services).mandates.revoke(mandate_id)
+
+
+# ---------------------------------------------------------------------- folders of a cluster
+
+
+@router.get("/api/compute/folders/requests", response_model=list[FolderRequest])
+async def list_folder_requests(
+    services: ServicesDep, project: str | None = None
+) -> list[FolderRequest]:
+    """The requests of agents for folders of a Slurm cluster that wait, newest first."""
+    if project:
+        project = services.projects.resolve(project)
+    return bridge(services).folders.pending(project)
+
+
+@router.post("/api/compute/folders/requests/{request_id}/approve", response_model=FolderRequest)
+async def approve_folder_request(
+    request_id: str, body: FolderApproval, services: ServicesDep
+) -> FolderRequest:
+    """The user gives the folder, as asked or only to read. 409 when the request no longer waits,
+    or when the gateway cannot look at the folder (then it goes on waiting)."""
+    try:
+        return await bridge(services).folders.approve(request_id, body.access)
+    except (Refused, RequestConflict) as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/api/compute/folders/requests/{request_id}/deny", response_model=FolderRequest)
+async def deny_folder_request(
+    request_id: str, body: FolderDenial, services: ServicesDep
+) -> FolderRequest:
+    try:
+        return await bridge(services).folders.deny(request_id, body.reason)
+    except (Refused, RequestConflict) as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/api/compute/folders", response_model=Folder, status_code=201)
+async def share_folder(body: NewFolder, services: ServicesDep) -> Folder:
+    """The user gives an agent that has the bridge open a folder it did not ask for."""
+    return await bridge(services).folders.share(body)
+
+
+@router.post("/api/compute/folders/{folder_id}/revoke", response_model=FolderRevoked)
+async def revoke_folder(folder_id: str, services: ServicesDep) -> FolderRevoked:
+    """Take a folder back; ``running``: the jobs that keep it until they end."""
+    return await bridge(services).folders.revoke(folder_id)
