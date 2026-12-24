@@ -22,6 +22,16 @@ and do not ask again; a `[bridges]` message brings the outcome. A rejected reque
 again without new facts. Close bridges when the work is done, and ask to remove environments
 that were made for work that is over."""
 
+SLURM = """
+
+A server marked "Slurm jobs" is a cluster: nothing runs there without a job. Start one with
+`computeMCP_job_start`, naming the target, environment and queue given above, and wait until it is
+ready; the limits are the most one job may ask for. A queue marked with the shared job has one job
+all tasks use together: join it for small things instead of starting your own. The home folder
+belongs to one queue and environment, so files of one do not appear in another. Stop your job when
+the work is done: it holds the nodes until its time is over. "No queue yet" means the user has not
+said what may run there; ask for it instead of trying."""
+
 SPAWN = f"""
 
 ### Asking the host for bridges (`bridges.spawn`)

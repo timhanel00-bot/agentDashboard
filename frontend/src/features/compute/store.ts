@@ -6,6 +6,7 @@ import type { Schemas } from '../../api/types';
 import { confirmed } from '../../app/confirmed';
 import { noteUnits, useBridge } from '../bridge/store';
 import type { Hover, Topology } from './derive';
+import type { JobKinds, JobKindsUpdate } from './kinds';
 import type { Job, Preview, Request, Settings, SlurmConfig } from './slurm';
 
 export type Mode = 'map' | 'list';
@@ -27,6 +28,10 @@ export type Selection =
   | { kind: 'job'; id: string }
   /** The gateway's own settings and its files. */
   | { kind: 'gateway'; id: string }
+  /** One job kind of a machine (`id`: `<machine>/<name>`). */
+  | { kind: 'job-kind'; id: string; machine: string; name: string }
+  /** A job kind for a unit (`id`): place one the machine has, or make one from a preset. */
+  | { kind: 'new-kind'; id: string; preset: string }
   /** The form for a new machine, with the image dropped on "+ machine". */
   | { kind: 'add-machine'; id: string; image: string };
 
@@ -63,6 +68,9 @@ interface ComputeStore {
   update: UpdateState;
   /** The what-if request per unit: the preview shows it, "Start shared job" sends it. */
   whatIf: Record<string, Request>;
+  /** A job kind is dragged: the unit under it ('': none); null when none is dragged. */
+  kindOver: string | null;
+  setKindOver(unit: string | null): void;
   load(): Promise<void>;
   setMode(mode: Mode): void;
   setLayers(layers: Layers): void;
@@ -105,6 +113,10 @@ export const useCompute = create<ComputeStore>()((set, get) => ({
   shake: null,
   update: { phase: 'idle', since: 0, error: null },
   whatIf: {},
+  kindOver: null,
+  setKindOver(unit) {
+    if (get().kindOver !== unit) set({ kindOver: unit });
+  },
   async load() {
     // One request at a time; a change meanwhile loads once more afterwards.
     if (loading) {
@@ -325,8 +337,8 @@ export async function openLogin(id: string, factor?: string) {
   return unit;
 }
 
-export async function startSharedJob(id: string, request: Request, factor?: string): Promise<{ job: Job | null; note: string }> {
-  const result = await unwrap(api.POST('/api/bridges/{bridge_id}/shared', { ...unitPath(id), body: { request, factor: factor || null } }));
+export async function startSharedJob(id: string, factor?: string): Promise<{ job: Job | null; note: string }> {
+  const result = await unwrap(api.POST('/api/bridges/{bridge_id}/shared', { ...unitPath(id), body: { factor: factor || null } }));
   bump();
   return { job: result.job ?? null, note: result.note ?? '' };
 }
@@ -334,4 +346,19 @@ export async function startSharedJob(id: string, request: Request, factor?: stri
 export async function cancelJob(id: string) {
   await unwrap(api.POST('/api/compute/jobs/{job_id}/cancel', { params: { path: { job_id: id } } }));
   bump();
+}
+
+// ------------------------------------------------------------------------------- job kinds
+
+/** Write the machine's job kinds and who may submit which; the gateway reloads. */
+export async function saveJobKinds(machine: string, body: JobKindsUpdate): Promise<JobKinds> {
+  const kinds = await unwrap(api.PUT('/api/bridges/{machine}/job-kinds', { ...machinePath(machine), body }));
+  bump();
+  await useCompute.getState().load();
+  return kinds;
+}
+
+/** The machine's partitions, read on its login host (up to half a minute). */
+export function loadPartitions(machine: string) {
+  return unwrap(api.GET('/api/bridges/{machine}/partitions', machinePath(machine)));
 }

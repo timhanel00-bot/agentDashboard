@@ -396,15 +396,6 @@ class ManualHost(DomainModel):
     )
 
 
-class SlurmStart(DomainModel):
-    """The few site settings a new Slurm cluster starts with."""
-
-    partition: str = Field(default="", max_length=100, pattern=r"^[A-Za-z0-9_.,-]*$")
-    account: str = Field(default="", max_length=100, pattern=r"^[^\s]*$")
-    # Slurm's time format: minutes, [D-]HH:MM[:SS] and the like.
-    time: str = Field(default="", max_length=20, pattern=r"^$|^(\d+-)?\d+(:\d{1,2}){0,2}$")
-
-
 class NewTarget(DomainModel):
     """A new bridge: the gateway logs in to the host (``ssh_host``, a name from the user's SSH
     configuration, or ``manual``) and builds its container there, or with ``slurm`` in Slurm
@@ -435,7 +426,7 @@ class NewTarget(DomainModel):
     # The user agreed to restart the gateway, which the first manual host needs.
     restart_gateway: bool = False
     # A Slurm cluster: its containers run in Slurm jobs; the rest is set in its settings.
-    slurm: SlurmStart | None = None
+    slurm: bool = False
     # What its default container may use (Docker).
     limits: ContainerLimits | None = None
 
@@ -518,6 +509,8 @@ class ComputeTopology(DomainModel):
     entries: list[OfferEntry] = Field(default_factory=list)
     # The jobs of every multi-job Slurm unit: the active ones and those that ended lately.
     jobs: list[SlurmJob] = Field(default_factory=list)
+    # The job kinds of every machine that runs its containers in Slurm jobs.
+    job_kinds: list[JobKinds] = Field(default_factory=list)
     # Who manages the bridges of which machine: the current mandates and the last ended ones.
     mandates: list[BridgeMandate] = Field(default_factory=list)
 
@@ -541,31 +534,54 @@ MAPPING_CONFLICTS: dict[str, tuple[str, ...]] = {
     "memory-per-node": ("mem", "mem-per-cpu"),
     "exclusive": ("exclusive",),
 }
-# Owned by the gateway's helper, or keys of their own in a stage table.
-RESERVED_OPTIONS = ("parsable", "quiet", "wrap", "account", "mapping")
+# The options computeMCP takes for the jobs of a machine. Partition, account, QOS and time are a
+# job kind's; the job's name and output are the gateway's.
+STAGE_OPTIONS = (
+    "constraint",
+    "cpu-bind",
+    "cpus-per-gpu",
+    "cpus-per-task",
+    "exclusive",
+    "gpus",
+    "gpus-per-node",
+    "gpus-per-task",
+    "gres",
+    "mem",
+    "mem-per-cpu",
+    "mem-per-gpu",
+    "mincpus",
+    "nodes",
+    "ntasks",
+    "ntasks-per-core",
+    "ntasks-per-node",
+    "temporary-disk",
+    "threads-per-core",
+    "tmp",
+)
+KIND_OPTIONS = ("partition", "account", "qos", "time")
 _OPTION = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 _MEMORY = r"^$|^[0-9]+(?:[KMGTkmgt]i?B?)?$"
 _REMOTE_DIR = r"^$|^(/|~/|\$HOME/)[A-Za-z0-9_./${}-]*$"
-OptionValue = StrictBool | StrictInt | StrictStr | list[StrictInt | StrictStr]
+OptionValue = StrictBool | StrictInt | StrictStr
 
 
 def _no_breaks(value: object) -> bool:
-    items = value if isinstance(value, list) else [value]
-    return not any(isinstance(i, str) and any(c in i for c in "\n\r\0") for i in items)
+    return not (isinstance(value, str) and any(c in value for c in "\n\r\0"))
 
 
 class SlurmOption(DomainModel):
     """One manual option of a stage, without the leading ``--``. A string or number renders as
-    ``--key=value`` (an empty string as ``--key``), true as ``--key``, false not at all, a list
-    as one ``--key=item`` per item."""
+    ``--key=value`` (an empty string as ``--key``), true as ``--key``, false not at all."""
 
     key: str = Field(pattern=_OPTION)
     value: OptionValue
 
     @model_validator(mode="after")
     def _check(self) -> SlurmOption:
-        if self.key.lower() in RESERVED_OPTIONS:
-            raise ValueError(f"'{self.key}' cannot be a manual option")
+        if self.key in KIND_OPTIONS:
+            raise ValueError(f"'{self.key}' is set by the job kinds, not for the whole machine")
+        if self.key not in STAGE_OPTIONS:
+            raise ValueError(f"'{self.key}' is not an option the gateway passes on")
         if not _no_breaks(self.value):
             raise ValueError(f"the value of '{self.key}' has a line break")
         return self
@@ -574,8 +590,6 @@ class SlurmOption(DomainModel):
 class SlurmStage(DomainModel):
     """What ``sbatch`` (or ``srun`` inside the job) receives besides the calculated request."""
 
-    # Rendered first as --account=...; "" for none.
-    account: str = Field(default="", max_length=200, pattern=r"^[^\s]*$")
     options: list[SlurmOption] = Field(default_factory=list)
     # Calculated field -> the Slurm option it is passed as; a field without an entry gets the
     # default emission in sbatch and nothing in srun.
@@ -586,7 +600,7 @@ class SlurmStage(DomainModel):
         out = []
         keys = [o.key for o in self.options]
         if len(set(keys)) != len(keys):
-            out.append(f"{stage}: an option is listed twice; give it a list of values instead")
+            out.append(f"{stage}: an option is listed twice")
         for field_, value in self.mapping.items():
             if value not in MAPPING_VALUES[field_]:
                 out.append(f"{stage}: '{field_}' cannot be passed as '{value}'")
@@ -606,25 +620,6 @@ class SlurmStage(DomainModel):
         return out
 
 
-class SlurmNode(DomainModel):
-    """One compute node as Slurm allocates it; null: not described."""
-
-    cpus: int | None = Field(default=None, ge=1, le=100_000)
-    gpus: int | None = Field(default=None, ge=1, le=1_000)
-    # Slurm memory units (K, M, G, T, optional i and B); a bare number is MiB.
-    memory: str = Field(default="", max_length=20, pattern=_MEMORY)
-
-
-class SlurmAllocation(DomainModel):
-    """How a request becomes an allocation (computeMCP 10); null: computeMCP's default."""
-
-    single_node: AllocationMode | None = None
-    multi_node: Literal["full", "exclusive"] | None = None
-    max_nodes: int | None = Field(default=None, ge=1, le=10_000)
-    # The full-node CPU count of a system whose node has no GPUs and no CPU count.
-    default_cpus: int | None = Field(default=None, ge=1, le=100_000)
-
-
 class SlurmBundle(DomainModel):
     """Where the gateway deploys its helper on the cluster, and lines run before the runtime."""
 
@@ -641,28 +636,174 @@ class SlurmBundle(DomainModel):
 
 
 class SlurmSettings(DomainModel):
-    """Where a machine's containers run and, for Slurm jobs, the site settings."""
+    """Where a machine's containers run and, for Slurm jobs, what holds for all of them. The
+    sizes of the jobs are the job kinds."""
 
     # True: in Slurm jobs (shared job and private jobs); false: on the login host.
     jobs: bool = False
-    node: SlurmNode = Field(default_factory=SlurmNode)
-    allocation: SlurmAllocation = Field(default_factory=SlurmAllocation)
     sbatch: SlurmStage = Field(default_factory=SlurmStage)
     srun: SlurmStage = Field(default_factory=SlurmStage)
     bundle: SlurmBundle = Field(default_factory=SlurmBundle)
+    # The folder of images and container files on the machine ("" leaves it as it is). Slurm
+    # needs a full path; "$HOME/..." is looked up on the machine when it can be.
+    storage: str = Field(default="", max_length=500, pattern=_REMOTE_DIR)
     # Private jobs each task may hold on each unit of the machine (0: only the shared job).
     job_limit: int = Field(default=1, ge=0, le=16)
 
     @model_validator(mode="after")
     def _rules(self) -> SlurmSettings:
         problems = [*self.sbatch.problems("sbatch"), *self.srun.problems("srun")]
-        stages = (self.sbatch, self.srun)
-        if self.jobs and not any(s.account or s.options or s.mapping for s in stages):
-            # computeMCP takes an empty [slurm] for none: the containers would stay on the login.
-            problems.append("Slurm jobs need at least one sbatch setting, for example a time limit")
         if problems:
             raise ValueError("; ".join(problems))
         return self
+
+
+_KIND = r"^[a-z0-9][a-z0-9-]{0,30}$"
+_NAME = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$"
+_TIME = r"^(\d+-)?\d+(:\d{1,2}){0,2}$"
+
+
+class JobKind(DomainModel):
+    """One kind of job a machine's environments can run: a Slurm partition with the size of a
+    job and the most it may ask for (a computeMCP queue profile).
+
+    computeMCP fixes what a job starts with: a kind with GPUs starts with one GPU and its share
+    of the node's CPUs and memory, and may ask for up to ``max_gpus``; a kind without GPUs
+    starts with all of ``node_cpus`` and ``node_memory_mib``, so these name the slice of a real
+    node a job gets, and a task may ask for less."""
+
+    name: str = Field(pattern=_KIND)
+    partition: str = Field(pattern=_NAME)
+    # '': the site's default (``use-site-account`` / ``use-site-qos``).
+    account: str = Field(default="", max_length=100, pattern=r"^$|" + _NAME[1:])
+    qos: str = Field(default="", max_length=100, pattern=r"^$|" + _NAME[1:])
+    # With GPUs: one node of the partition. Without: what one job gets.
+    node_cpus: int = Field(ge=1, le=100_000)
+    node_gpus: int = Field(default=0, ge=0, le=1_000)
+    node_memory_mib: int = Field(ge=1, le=100_000_000)
+    # The most one job may ask for.
+    max_cpus: int = Field(ge=1, le=100_000)
+    max_gpus: int = Field(default=0, ge=0, le=1_000)
+    max_memory_mib: int = Field(ge=1, le=100_000_000)
+    start_time: str = Field(default="01:00:00", max_length=20, pattern=_TIME)
+    max_time: str = Field(default="04:00:00", max_length=20, pattern=_TIME)
+    # The units (the machine or its environments) whose jobs may be of this kind: at least one.
+    units: list[str] = Field(min_length=1, max_length=100)
+    # The unit of a job that names none ('': the first). The shared job runs in it.
+    default_unit: str = Field(default="", max_length=100)
+    # Private jobs of this kind one task may hold at a time (null: the machine's limit).
+    job_limit: int | None = Field(default=None, ge=0, le=16)
+
+    @model_validator(mode="after")
+    def _fits(self) -> JobKind:
+        problems = []
+        for what, most, node in (
+            ("CPUs", self.max_cpus, self.node_cpus),
+            ("GPUs", self.max_gpus, self.node_gpus),
+            ("memory", self.max_memory_mib, self.node_memory_mib),
+        ):
+            if most > node:
+                problems.append(f"at most {most} {what} is more than a node has")
+        if self.node_gpus and not self.max_gpus:
+            problems.append("a kind on nodes with GPUs gives a job at least one GPU")
+        elif self.node_gpus:
+            # One GPU's share is what a job starts with.
+            if self.node_cpus // self.node_gpus > self.max_cpus:
+                problems.append("one GPU's share of the CPUs is more than a job may have")
+            if self.node_memory_mib // self.node_gpus > self.max_memory_mib:
+                problems.append("one GPU's share of the memory is more than a job may have")
+            if self.node_cpus < self.node_gpus:
+                problems.append("a node needs at least one CPU per GPU")
+        elif (self.max_cpus, self.max_memory_mib) != (self.node_cpus, self.node_memory_mib):
+            problems.append("a job without GPUs starts with all the CPUs and memory of its kind")
+        if self.default_unit and self.default_unit not in self.units:
+            problems.append(f"{self.default_unit} does not run this kind")
+        if minutes(self.start_time) > minutes(self.max_time):
+            problems.append("it starts with more time than it may have")
+        if minutes(self.start_time) < 1:
+            problems.append("a job needs at least a minute")
+        if problems:
+            raise ValueError(f"{self.name}: " + "; ".join(problems))
+        return self
+
+
+def minutes(text: str) -> int:
+    """A Slurm time (``D-HH:MM:SS``, ``HH:MM:SS``, ``MM:SS`` or minutes) in whole minutes."""
+    days, _, rest = text.rpartition("-")
+    parts = [int(p) for p in rest.split(":")]
+    if len(parts) == 1:
+        total = parts[0]
+    elif len(parts) == 2:
+        total = parts[0] + (1 if parts[1] else 0)
+    else:
+        total = parts[0] * 60 + parts[1] + (1 if parts[2] else 0)
+    return int(days or 0) * 1440 + total
+
+
+class JobKindsUpdate(DomainModel):
+    """The job kinds of a machine as the user sets them."""
+
+    kinds: list[JobKind] = Field(default_factory=list, max_length=32)
+    # The kind of a job that names none, and the kind of the shared job ('': no shared job).
+    default: str = Field(default="", pattern=r"^$|" + _KIND[1:])
+    shared: str = Field(default="", pattern=r"^$|" + _KIND[1:])
+    # Jobs of the machine that may be queued or running at once, over all tasks.
+    max_jobs: int = Field(default=8, ge=1, le=1000)
+
+    @model_validator(mode="after")
+    def _known(self) -> JobKindsUpdate:
+        names = [k.name for k in self.kinds]
+        if len(set(names)) != len(names):
+            raise ValueError("two job kinds have the same name")
+        for label, value in (("default", self.default), ("shared job's", self.shared)):
+            if value and value not in names:
+                raise ValueError(f"the {label} kind {value} is not one of the job kinds")
+        if self.kinds and not self.default:
+            raise ValueError("one job kind must be the default")
+        return self
+
+
+class JobKinds(JobKindsUpdate):
+    """A machine's job kinds with what the dashboard can do about them."""
+
+    machine: str
+    editable: bool = False
+    reason: str = ""
+    # The machine and its environments, in the order of the map.
+    units: list[str] = Field(default_factory=list)
+
+
+class NodeShape(DomainModel):
+    cpus: int = 0
+    gpus: int = 0
+    gpu_type: str = ""
+    memory_mib: int = 0
+    count: int = 0
+
+
+class Partition(DomainModel):
+    """One Slurm partition as the cluster reports it now."""
+
+    name: str
+    up: bool = True
+    # Minutes; null: no limit.
+    time_limit: int | None = None
+    nodes: int = 0
+    idle: int = 0
+    mixed: int = 0
+    allocated: int = 0
+    shapes: list[NodeShape] = Field(default_factory=list)
+    # The job kinds of the machine that use it.
+    kinds: list[str] = Field(default_factory=list)
+
+
+class Partitions(DomainModel):
+    partitions: list[Partition] = Field(default_factory=list)
+    # Why there are none: the machine cannot be asked, or it has no Slurm.
+    problem: str = ""
+    # The home directory on the machine, "" when it is not known.
+    home: str = ""
+    observed: str | None = None
 
 
 class SlurmCheck(DomainModel):
@@ -684,7 +825,6 @@ class SlurmConfig(DomainModel):
     editable: bool = False
     reason: str = ""
     file: str = ""
-    # The allocation table's default-gpus (inert in computeMCP) and other keys kept as written.
     checks: list[SlurmCheck] = Field(default_factory=list)
 
 
@@ -696,10 +836,12 @@ class AllocationRequest(DomainModel):
     cpus_per_node: int | None = Field(default=None, ge=1, le=100_000)
     mem_per_node: str | None = Field(default=None, max_length=20, pattern=_MEMORY)
     mode: AllocationMode | None = None
+    # The job kind to ask for (null: the machine's default, or the shared job's for that one).
+    job_kind: str | None = Field(default=None, pattern=_KIND)
 
     def overrides(self) -> dict[str, int | str]:
         out: dict[str, int | str] = {}
-        for key, value in self.model_dump().items():
+        for key, value in self.model_dump(exclude={"job_kind"}).items():
             if value not in (None, ""):
                 out[key.replace("_", "-")] = value
         return out
@@ -751,10 +893,13 @@ class SlurmJob(DomainModel):
     task_name: str = ""
     owner: str = ""
     request: dict[str, int | str] = Field(default_factory=dict)
+    # The machine's job kind it was submitted as ('' on a machine without kinds).
+    job_kind: str = ""
 
 
 class SharedJobRequest(DomainModel):
-    request: AllocationRequest = Field(default_factory=AllocationRequest)
+    """The shared job has the size of the machine's shared kind; only the login may need more."""
+
     factor: str | None = Field(default=None, min_length=1, max_length=256)
 
 

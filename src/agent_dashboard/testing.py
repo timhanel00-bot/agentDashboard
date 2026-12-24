@@ -117,9 +117,9 @@ class FakeComputeGateway:
         self.files.directory.mkdir(parents=True, exist_ok=True)
         self.files.operator_token.write_text("admin-token\n")
         targets = {"hal": {}, "rosi": {}} if targets is None else targets
-        lines = ["[server]", "port = 2222", ""]
+        lines = ["config-version = 2", "", "[server]", "port = 2222", ""]
         if own_files:
-            lines[:0] = [f"include = [{', '.join(f'"systems/{n}.toml"' for n in targets)}]", ""]
+            lines[1:1] = [f"include = [{', '.join(f'"systems/{n}.toml"' for n in targets)}]", ""]
             (self.files.directory / "systems").mkdir(exist_ok=True)
         for name, extra in targets.items():
             block = [f"[targets.{name}]", f'ssh_targets = ["{name}"]']
@@ -189,9 +189,39 @@ class FakeComputeGateway:
         self._check()
         return {k: dict(v) for k, v in self.clients_.items()}
 
-    async def jobs(self, target: str) -> list[dict]:
+    async def jobs(self, unit: str) -> list[dict]:
+        """Of a Slurm unit only, as ``GatewayClient.jobs``: a job names the gateway's target and
+        its environment (none: the machine's own container)."""
         self._check()
-        return [dict(j) for j in self.jobs_ if j["target"] == target]
+        cfg = self._units()[unit]
+        return [
+            dict(j)
+            for j in self.jobs_
+            if cfg.multijob
+            and j["target"] == cfg.gateway_target
+            and j.get("environment", "default") == cfg.environment
+        ]
+
+    async def jobs_of(self, client_id: str) -> list[dict]:
+        self._check()
+        return [dict(j) for j in self.jobs_ if j.get("owner") == client_id]
+
+    def slurm_on(self, machine: str) -> None:
+        """Turn Slurm jobs on in the machine's own file, as its settings page does."""
+        from agent_dashboard.bridge.host_setup import HostSetup
+        from agent_dashboard.bridge.models import SlurmSettings
+
+        settings = SlurmSettings(jobs=True, storage="/scratch/me/computemcp")
+        HostSetup(self.files.directory).set_slurm(self.files, machine, settings)
+
+    def _set_route(self, unit: str, **values: Any) -> None:
+        """A route changes; the units of a Slurm machine share its one login."""
+        self.routes[unit].update(values)
+        units = self._units()
+        cfg = units.get(unit)  # None: gone from the configuration, not yet from the gateway
+        for name, other in units.items():
+            if cfg and cfg.multijob and other.gateway_target == cfg.gateway_target:
+                self.routes[name].update(values)
 
     async def connect(self, target: str, factor: str | None = None) -> dict:
         """One login per machine: an environment joins a connected sibling without a factor."""
@@ -209,17 +239,17 @@ class FakeComputeGateway:
         if cfg.interactive_auth and not joined and factor != self.factor_ok:
             raise GatewayError(503, f"{target} requires a second factor")
         if self.connect_error:
-            self.routes[target].update(state="failed", last_error=self.connect_error)
+            self._set_route(target, state="failed", last_error=self.connect_error)
             raise GatewayError(502, self.connect_error)
-        self.routes[target].update(
-            state="connected", last_error=None, connected_since="2026-01-01T10:00:00+00:00"
+        self._set_route(
+            target, state="connected", last_error=None, connected_since="2026-01-01T10:00:00+00:00"
         )
         return dict(self.routes[target])
 
     async def stop(self, target: str) -> dict:
         self._check()
         self.calls.append(("stop", target))
-        self.routes[target].update(state="disconnected", connected_since=None)
+        self._set_route(target, state="disconnected", connected_since=None)
         return dict(self.routes[target])
 
     async def close_sessions(self, client_id: str) -> None:
@@ -247,89 +277,78 @@ class FakeComputeGateway:
         cfg = self._units()[target]
         return _load_merged(self.files.config)["targets"][cfg.environment_of or target]
 
-    async def open(self, target: str, factor: str | None = None) -> dict:
-        self._check()
-        self.calls.append(("open", target, factor))
-        return await self.connect(target, factor)
+    def _queue(self, unit: str, name: str | None) -> tuple[str, dict]:
+        from agent_dashboard.bridge.gateway import GatewayError
 
-    async def preview(self, target: str, overrides: dict) -> dict:
-        """A small stand-in for computeMCP's renderer: manual options, then the request."""
+        machine, cfg = self._slurm(unit), self._units()[unit]
+        name = name or machine.get("slurm", {}).get("default-queue") or ""
+        queue = machine.get("queues", {}).get(name) or {}
+        if cfg.environment not in queue.get("environments", {}):
+            raise GatewayError(404, f"target '{unit}' or queue '{name}' not found")
+        return name, queue
+
+    async def preview(self, unit: str, overrides: dict, queue: str | None = None) -> dict:
+        """A small stand-in for computeMCP's renderer: the kind's partition, the machine's
+        options, then the request, held against the kind's limits."""
         from agent_dashboard.bridge.gateway import GatewayError
 
         self._check()
-        self.calls.append(("preview", target, dict(overrides)))
-        raw = self._slurm(target)
-        sbatch = (raw.get("slurm") or {}).get("sbatch") or {}
-        node, alloc = raw.get("node") or {}, raw.get("allocation") or {}
-        nodes = int(overrides.get("nodes", 1))
-        if nodes > int(alloc.get("max-nodes", 1 << 30)):
-            raise GatewayError(
-                400,
-                f"target '{target}': requested {nodes} nodes exceed max-nodes = "
-                f"{alloc['max-nodes']}",
-            )
-        gpus = int(overrides.get("gpus-per-node", 1 if node.get("gpus") else 0))
-        if node.get("gpus") and gpus > node["gpus"]:
-            raise GatewayError(
-                400,
-                f"target '{target}': requested {gpus} GPUs per node exceed the node "
-                f"capacity of {node['gpus']}",
-            )
-        args = [f"--account={sbatch['account']}"] if sbatch.get("account") else []
-        args += [f"--{k}={v}" for k, v in sbatch.items() if k not in ("account", "mapping")]
-        args += [f"--nodes={nodes}"] + ([f"--gpus-per-node={gpus}"] if gpus else [])
-        shared = next(
-            (
-                j["job_id"]
-                for j in self.jobs_
-                if j["target"] == target and j["kind"] == "shared" and j["state"] != "terminal"
-            ),
-            False,
-        )
-        plan = {
-            "nodes": nodes,
-            "gpus_per_node": gpus or None,
-            "cpus_per_node": None,
-            "memory_per_node_mib": None,
-            "exclusive": False,
-            "mode": "gpu-proportional",
-        }
+        self.calls.append(("preview", unit, dict(overrides), *([queue] if queue else [])))
+        name, table = self._queue(unit, queue)
+        most = table["limits"]
+        gpus = int(overrides.get("gpus-per-node", 1 if table["node"]["gpus"] else 0))
+        for what, asked, limit in (
+            ("nodes", int(overrides.get("nodes", 1)), most["nodes"]),
+            ("gpus-per-node", gpus, most["gpus-per-node"]),
+        ):
+            if asked > limit:
+                raise GatewayError(400, f"queue '{name}': {what} {asked} > max-{what} {limit}")
+        sbatch = self._slurm(unit)["slurm"]["sbatch"]
+        args = [f"--partition={table['partition']}"]
+        args += [f"--{k}={v}" for k, v in sbatch.items() if k != "mapping"]
+        args += [f"--gpus-per-node={gpus}"] if gpus else []
         return {
-            "target": target,
-            "connected": self.routes[target]["state"] == "connected",
-            "planned": {"plan": plan},
+            "connected": self.routes[unit]["state"] == "connected",
+            "planned": {"plan": {"nodes": 1, "gpus_per_node": gpus or None}},
             "sbatch_args": args,
             "srun_args": [],
-            "shared_reuse": shared,
-            "settings_conflict": False,
             "quota_available": True,
         }
 
-    async def shared(self, target: str, overrides: dict, factor: str | None = None) -> dict:
+    async def shared(self, unit: str) -> dict:
+        from agent_dashboard.bridge.gateway import GatewayError
+
         self._check()
-        self.calls.append(("shared", target, dict(overrides)))
-        route = await self.connect(target, factor)
+        self.calls.append(("shared", unit))
+        if self.routes[unit]["state"] != "connected":
+            raise GatewayError(409, "a live route connection is required")
+        cfg, slurm = self._units()[unit], self._slurm(unit)["slurm"]
+        name, queue = self._queue(unit, slurm.get("shared-queue") or "?")
         job = next(
             (
                 j
                 for j in self.jobs_
-                if j["target"] == target and j["kind"] == "shared" and j["state"] != "terminal"
+                if j["target"] == cfg.gateway_target
+                and j["kind"] == "shared"
+                and j["state"] != "terminal"
             ),
             None,
         )
         if job is None:
             job = {
                 "job_id": f"job-{len(self.jobs_) + 1:032x}",
-                "target": target,
+                "target": cfg.gateway_target,
+                "queue": name,
+                "environment": queue["default-environment"],
                 "kind": "shared",
                 "state": "pending",
                 "scheduler_state": "PENDING",
                 "slurm_job_id": str(4711 + len(self.jobs_)),
-                "parameters": {"set": dict(overrides)} if overrides else {},
+                "parameters": {},
                 "created_at": 1767261600.0,
             }
             self.jobs_.append(job)
-        return {**route, "job": dict(job), "job_id": job["job_id"]}
+        return {**self.routes[unit], "job": dict(job), "job_id": job["job_id"]}
 
     async def reload(self) -> None:
         """Takes over the targets and clients of the configuration (with its includes);
@@ -344,9 +363,23 @@ class FakeComputeGateway:
             raise GatewayError(400, "unknown key 'environments'")
         if not self.limits and any(c.cpus is not None or c.memory for c in units.values()):
             raise GatewayError(400, "[targets.hal.container] has unknown key(s): cpus, memory")
+        if config.get("config-version") != 2:
+            raise GatewayError(400, "'config-version = 2' is required in the entry config file")
+        targets = {c.gateway_target: c for c in units.values()}
+        for name, raw in config.get("targets", {}).items():
+            if "slurm" in raw and "queues" not in raw:
+                raise GatewayError(400, f"[targets.{name}] unprofiled Slurm target")
         for name, client in config.get("clients", {}).items():
-            if unknown := set(client["targets"]) - {*units, "*"}:
-                raise GatewayError(400, f"[clients.{name}] references unknown target {unknown}")
+            if old := {"targets", "job_limits"} & set(client):
+                raise GatewayError(400, f"[clients.{name}] has unknown key(s): {sorted(old)}")
+            for target, access in client.get("access", {}).items():
+                if target not in targets:
+                    raise GatewayError(400, f"[clients.{name}] unknown target '{target}'")
+                queues = config["targets"].get(target, {}).get("queues", {})
+                for queue, grant in access.get("queues", {}).items():
+                    known = queues.get(queue, {}).get("environments", {})
+                    if not grant["environments"] or set(grant["environments"]) - set(known):
+                        raise GatewayError(400, f"[clients.{name}] unknown environment of {queue}")
         self.clients_ = config.get("clients", {})
         self._sync_routes()
 
@@ -358,5 +391,5 @@ class FakeComputeGateway:
         """The targets a bearer token is good for, as the gateway would check it."""
         digest = "sha256:" + hashlib.sha256(token.encode()).hexdigest()
         return [
-            t for c in self.clients_.values() if c["token_hash"] == digest for t in c["targets"]
+            t for c in self.clients_.values() if c.get("token_hash") == digest for t in c["access"]
         ]

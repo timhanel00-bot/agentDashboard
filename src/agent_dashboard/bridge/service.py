@@ -40,9 +40,12 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 
 from agent_dashboard.bridge import (
+    cluster,
     config_files,
     instructions,
+    migrate,
     mounts,
+    queues,
     runtime_search,
     slurm,
     ssh_config,
@@ -52,12 +55,15 @@ from agent_dashboard.bridge.clients import (
     ClientRecord,
     ClientStore,
     activate,
+    restore,
     revoke,
-    set_job_limits,
+    set_access,
 )
 from agent_dashboard.bridge.gateway import (
+    DEFAULT_ENVIRONMENT,
     GatewayClient,
     GatewayError,
+    GatewayFiles,
     TargetConfig,
     _load_merged,
     container_url,
@@ -80,10 +86,14 @@ from agent_dashboard.bridge.models import (
     GatewayFileEdit,
     GatewayFileResult,
     GatewayFileText,
+    JobKind,
+    JobKinds,
+    JobKindsUpdate,
     NewEnvironment,
     NewTarget,
     OfferEntry,
     OpenTask,
+    Partitions,
     ProjectBridgeResult,
     RuntimeSearch,
     ScopeBridge,
@@ -139,9 +149,6 @@ JOB_LIMIT = 1
 # How a connect error says that the host has no Apptainer (computeMCP's helper scripts).
 NO_APPTAINER = "apptainer not found"
 # The gateway plans and previews such a job; its helper on the cluster refuses to submit it.
-MULTI_NODE = (
-    "computeMCP cannot run a job on several nodes yet; it can only be previewed. Ask for one node."
-)
 # Jobs that ended are shown this long.
 ENDED_SHOWN_S = 1800.0
 # Where a new environment is offered when it copies its machine's offers.
@@ -205,6 +212,23 @@ def _problem(text: str, message: str) -> ConfigProblem:
             "the machine in the Map, first"
         )
     return ConfigProblem(message=message, line=None if own else config_files.locate(text, message))
+
+
+def _without_unit(kinds: JobKinds, unit: str) -> JobKindsUpdate:
+    """The machine's job kinds when ``unit`` is gone: a kind only it runs goes with it."""
+    left = []
+    for kind in kinds.kinds:
+        units = [u for u in kind.units if u != unit]
+        if units:
+            default = kind.default_unit if kind.default_unit in units else ""
+            left.append(kind.model_copy(update={"units": units, "default_unit": default}))
+    names = [k.name for k in left]
+    return JobKindsUpdate(
+        kinds=left,
+        default=kinds.default if kinds.default in names else next(iter(names), ""),
+        shared=kinds.shared if kinds.shared in names else "",
+        max_jobs=kinds.max_jobs,
+    )
 
 
 def machine_of(cfg: TargetConfig) -> str:
@@ -279,6 +303,7 @@ class BridgeService:
         self._search_tasks: dict[str, asyncio.Task[RuntimeSearch]] = {}
         self._searched: dict[str, str] = {}
         self.search_host: Any = runtime_search.search
+        self.read_cluster: Any = cluster.read
 
     # ------------------------------------------------------------------ targets
 
@@ -415,10 +440,18 @@ class BridgeService:
                 self.registry.rename(bridge, target.name)
                 if limits:
                     await asyncio.to_thread(self.host.set_container, files, bridge, limits)
-                if target.slurm is not None:
-                    await asyncio.to_thread(
-                        self.host.set_slurm, files, bridge, slurm.start(target.slurm)
-                    )
+                if target.slurm:
+                    try:
+                        new = files.targets()[bridge]
+                        settings = SlurmSettings(
+                            jobs=True, storage=await self._full_storage(new, new.storage)
+                        )
+                        await asyncio.to_thread(self.host.set_slurm, files, bridge, settings)
+                    except (HTTPException, SetupError):
+                        # Never a cluster whose containers would run on its login host.
+                        await asyncio.to_thread(self.host.remove_target, files, bridge)
+                        self.registry.forget(bridge)
+                        raise
                 if restarted:
                     self._started_with = None
                     await self._wait_ready()
@@ -470,12 +503,18 @@ class BridgeService:
                     # First the step that may refuse. One reload for all: the gateway rejects a
                     # configuration with clients of a target that is gone.
                     if machine:
-                        slug = bridge[len(machine) + 1 :]
-                        await asyncio.to_thread(self.host.remove_environment, files, machine, slug)
+                        await asyncio.to_thread(self._drop_environment, machine, bridge)
                     elif cfg is not None:
                         await asyncio.to_thread(self.host.remove_target, files, bridge)
                     for unit in environments if machine else [*environments, bridge]:
-                        await self._take_out(unit, stop=unit in environments)
+                        # Stopping a unit of a Slurm machine would close the login of them all.
+                        await self._take_out(
+                            unit, stop=unit in environments and not configs[unit].multijob
+                        )
+                    if machine and cfg is not None and cfg.multijob:
+                        await asyncio.to_thread(
+                            set_access, files.config, self._machine_access(machine)
+                        )
                     if cfg is not None:
                         await self.gateway.reload()
             except (SetupError, OSError) as exc:
@@ -488,6 +527,27 @@ class BridgeService:
         self.mandates.removed(bridge)
         self._changed()
         await self._refresh_shown()
+
+    def _drop_environment(self, machine: str, unit: str) -> None:
+        """Take an environment out of its machine's file; on a Slurm machine out of its job kinds
+        first, and a kind only this environment runs goes with it."""
+        files, slug = self.gateway.files, unit[len(machine) + 1 :]
+        configs = files.targets()
+        old = None
+        if configs[machine].multijob:
+            now = self._read_kinds(configs[machine], configs)
+            if not now.editable:
+                raise SetupError(now.reason)
+            if any(unit in k.units for k in now.kinds):
+                old = self.host.set_job_kinds(files, machine, _without_unit(now, unit))
+            if slug not in (self.host.slurm_table(files, machine).get("environments") or {}):
+                return
+        try:
+            self.host.remove_environment(files, machine, slug)
+        except SetupError:
+            if old is not None:
+                self.host.restore_environments(files, machine, old)
+            raise
 
     async def _take_out(self, unit: str, stop: bool) -> None:
         """Close ``unit`` for every task, withdraw its clients, stop its container (``stop``,
@@ -563,6 +623,15 @@ class BridgeService:
         self, info: BridgeTargets, cfg: TargetConfig, body: Any, change: bool = False
     ) -> dict[str, Any]:
         values: dict[str, Any] = {}
+        if cfg.multijob and any(
+            (body.idle_stop, body.host_home, body.auto_connect, body.cpus, body.memory)
+        ):
+            raise HTTPException(
+                409,
+                "The containers of a Slurm machine run only as long as their job, with the size "
+                "of its job kind: an idle stop, a home folder, limits and connecting by itself "
+                "do not apply.",
+            )
         if body.image is not None:
             values["image"] = ("docker://" if cfg.runtime == "apptainer" else "") + body.image
         if body.gpus is not None:
@@ -596,6 +665,8 @@ class BridgeService:
         if body.offer not in (None, LIKE_MACHINE):
             self._check_scope(str(body.offer))
         slug = env_slug(body.name)
+        if slug == DEFAULT_ENVIRONMENT:
+            raise HTTPException(409, f"'{slug}' is the machine's own container. Choose another.")
         unit = f"{machine}.{slug}"
         files = self.gateway.files
         async with self._host_lock, self._config_lock:
@@ -781,10 +852,16 @@ class BridgeService:
             raise HTTPException(404, f"bridge target {unit} is not configured")
         name = self.registry.names().get(unit, unit)
         if not confirm:
-            users = sorted(a.name for a in self.services.graph.agents() if unit in a.bridge_targets)
+            hit = {unit}
+            if configs[unit].multijob:
+                name = self.registry.names().get(machine_of(configs[unit]), name)
+                hit = {n for n, c in configs.items() if machine_of(c) == machine_of(configs[unit])}
+            users = sorted(
+                a.name for a in self.services.graph.agents() if hit & {*a.bridge_targets}
+            )
             text = (
-                f"This closes the login of {name} and ends what runs through it now. Its Slurm "
-                "jobs go on; the next login finds them again."
+                f"This closes the login of {name}, which all of its environments share, and ends "
+                "what runs through it now. Its Slurm jobs go on; the next login finds them again."
                 if configs[unit].multijob
                 else f"This stops the container of {name}; its files stay."
             )
@@ -888,6 +965,17 @@ class BridgeService:
                 else "The machine needs a [bundle] table.",
             )
         )
+        if cfg.multijob:
+            kinds = self._read_kinds(cfg, self._configs()).kinds
+            checks.append(
+                SlurmCheck(
+                    id="kinds",
+                    label="The machine has a job kind",
+                    state="ok" if kinds else "missing",
+                    detail=", ".join(k.name for k in kinds)
+                    or "Nothing can run yet: drag a job kind from the shelf onto an environment.",
+                )
+            )
         deploy = s.bundle.deploy_dir or (f"{cfg.storage.rstrip('/')}/bundle" if cfg.storage else "")
         checks.append(
             SlurmCheck(
@@ -947,39 +1035,117 @@ class BridgeService:
                 raise HTTPException(409, {"message": info.detail, "status": "not_installed"})
             cfg = self._machine(machine, configs)
             name = self.registry.names().get(machine, machine)
-            connected: list[str] = []
+            what = f"Saving the settings of {name}"
+            if settings.jobs:
+                storage = settings.storage or cfg.storage
+                settings = settings.model_copy(
+                    update={"storage": await self._full_storage(cfg, storage)}
+                )
             if settings.jobs != cfg.multijob:
                 units = [n for n, c in configs.items() if machine_of(c) == machine]
                 connected = [n for n in units if self._connected(n)]
                 if not confirm:
-                    await self._confirm_move(name, units, connected, settings.jobs)
-            what = f"Saving the settings of {name}"
-            try:
-                old = await asyncio.to_thread(self.host.set_slurm, files, machine, settings)
-            except (SetupError, OSError) as exc:
-                raise HTTPException(409, f"{what}: {exc}") from exc
-            try:
+                    await self._confirm_move(cfg, name, units, connected, settings.jobs)
                 # The gateway keeps a connected route across a reload, and a route of the one
                 # kind does not work for the other: it goes while the old settings still hold.
                 for unit in connected:
-                    await self.gateway.stop(unit)
-            except GatewayError as exc:
-                await asyncio.to_thread(self.host.restore_environments, files, machine, old)
-                raise HTTPException(
-                    409, f"{what}: {unit} could not be closed ({exc.message}); nothing was changed."
-                ) from exc
-            await self._reload_or_restore(machine, old, what)
+                    try:
+                        await self.gateway.stop(unit)
+                    except GatewayError as exc:
+                        raise HTTPException(
+                            409,
+                            f"{what}: {unit} could not be closed ({exc.message}); nothing was "
+                            "changed.",
+                        ) from exc
+            limit = self.registry.job_limits().get(machine)
             self.registry.set_job_limit(machine, settings.job_limit)
-            _, configs = await self._target_info(refresh=True)
-            await self._apply_job_limits(machine, configs)
+            try:
+                await self._save_machine(
+                    machine, what, lambda: self.host.set_slurm(files, machine, settings)
+                )
+            except HTTPException:
+                self.registry.set_job_limit(machine, 1 if limit is None else limit)
+                raise
         self._changed()
         return await self.slurm_config(machine)
+
+    async def _full_storage(self, cfg: TargetConfig, storage: str) -> str:
+        """A Slurm machine's storage folder with its full path: computeMCP takes no ``$HOME``
+        there, and only the machine knows it."""
+        if not storage or storage.startswith("/"):
+            return storage
+        home = (await self.read_cluster(self.gateway.files, cfg)).home
+        if not home:
+            raise HTTPException(
+                409,
+                {
+                    "message": f"Slurm needs the full path of the storage folder instead of "
+                    f"'{storage}', and the dashboard could not ask the machine for it. Type it, "
+                    "for example /home/<you>/computemcp.",
+                    "field": "storage",
+                },
+            )
+        return home + storage.removeprefix("$HOME").removeprefix("~")
+
+    async def _save_machine(self, machine: str, what: str, write: Callable[[], str]) -> None:
+        """Change the machine's own file with ``write`` (which returns its old text), give every
+        task's client the access that goes with it, and reload the gateway. Both files get their
+        old text back when the gateway refuses the result. The caller holds the config lock."""
+        files = self.gateway.files
+        try:
+            old = await asyncio.to_thread(write)
+        except (SetupError, OSError) as exc:
+            raise HTTPException(409, f"{what}: {exc}") from exc
+        old_config: str | None = None
+        try:
+            access = await asyncio.to_thread(self._machine_access, machine)
+            old_config = await asyncio.to_thread(set_access, files.config, access)
+            await self.gateway.reload()
+        except (GatewayError, OSError, ValueError) as exc:
+            await asyncio.to_thread(self.host.restore_environments, files, machine, old)
+            if old_config is not None:
+                await asyncio.to_thread(restore, files.config, old_config)
+            why = f"{files.config} could not be changed ({exc})"
+            if isinstance(exc, GatewayError):
+                with contextlib.suppress(GatewayError):
+                    await self.gateway.reload()
+                why = f"the gateway did not take it ({exc.message})"
+            raise HTTPException(409, f"{what}: {why}; nothing was changed.") from exc
+        await self._target_info(refresh=True)
+
+    async def refresh_access(self, machine: str) -> None:
+        """Give every task's client on the machine what it may use now."""
+        files = self.gateway.files
+        try:
+            access = await asyncio.to_thread(self._machine_access, machine)
+            if await asyncio.to_thread(set_access, files.config, access) is not None:
+                await self.gateway.reload()
+        except (GatewayError, OSError, ValueError) as exc:
+            raise HTTPException(
+                409, f"The gateway did not take the tasks' new access to {machine}: {exc}"
+            ) from exc
+
+    def _machine_access(self, machine: str) -> dict[str, dict[str, Any]]:
+        """What every task's client may use on the machine, as its files are now."""
+        configs = self.gateway.files.targets()
+        kinds = self._read_kinds(configs[machine], configs)
+        return {
+            record.client_id: self._access(cfg, record.agent, kinds)
+            for unit, cfg in configs.items()
+            if machine_of(cfg) == machine
+            for record in self.store.of_target(unit)
+        }
 
     def _connected(self, unit: str) -> bool:
         return self._routes.get(unit, {}).get("state") in ("connected", "connecting")
 
     async def _confirm_move(
-        self, name: str, units: list[str], connected: list[str], to_jobs: bool
+        self,
+        cfg: TargetConfig,
+        name: str,
+        units: list[str],
+        connected: list[str],
+        to_jobs: bool,
     ) -> None:
         """409 with ``needs_confirm`` when moving the containers ends or hides something."""
         jobs = 0
@@ -990,9 +1156,15 @@ class BridgeService:
                 except GatewayError:
                     continue
                 jobs += sum(j.get("state") != "terminal" for j in found)
-        if not connected and not jobs:
-            return
         text = []
+        if to_jobs and cfg.home:
+            text.append(
+                f"Jobs get new home folders below {cfg.storage.rstrip('/')}-homes, one per "
+                f"environment and job kind. What tasks left in {cfg.home} stays there, but jobs "
+                "do not see it."
+            )
+        if not connected and not jobs and not text:
+            return
         if connected:
             end = "stops its containers" if to_jobs else "closes its login"
             text.append(f"This {end}; files stay. Connect again afterwards.")
@@ -1012,32 +1184,116 @@ class BridgeService:
             )
         raise HTTPException(409, {"message": " ".join(text), "needs_confirm": True})
 
-    async def _apply_job_limits(self, machine: str, configs: dict[str, TargetConfig]) -> None:
-        """The machine's limit for every client of the dashboard on its multi-job units."""
-        files, changed = self.gateway.files, False
-        known = await self.gateway.clients()
-        for unit, cfg in configs.items():
-            if machine_of(cfg) != machine or not cfg.multijob:
-                continue
-            for record in self.store.of_target(unit):
-                if record.client_id not in known:
-                    continue
-                limit = self._job_limit(cfg, record.agent)
-                try:
-                    changed |= await asyncio.to_thread(
-                        set_job_limits, files.config, record.client_id, {unit: limit}
-                    )
-                except (OSError, ValueError) as exc:
-                    log.warning("job limit of %s: %s", record.client_id, exc)
-        if changed:
+    # ------------------------------------------------------------------ job kinds
+
+    async def job_kinds(self, machine: str) -> JobKinds:
+        """The machine's job kinds and which of its units run which."""
+        _, configs = await self._target_info()
+        cfg = self._machine(machine, configs)
+        return await asyncio.to_thread(self._read_kinds, cfg, configs)
+
+    def _read_kinds(self, cfg: TargetConfig, configs: dict[str, TargetConfig]) -> JobKinds:
+        files, machine = self.gateway.files, cfg.name
+        units = [n for n, c in configs.items() if machine_of(c) == machine]
+        name = self.registry.names().get(machine, machine)
+        try:
+            merged = _load_merged(files.config)
+        except (OSError, ValueError):
+            merged = {}
+        reason = ""
+        try:
+            raw = self.host.slurm_table(files, machine)
+        except SetupError:
+            raw = (merged.get("targets") or {}).get(machine) or {}
+            reason = (
+                f"{name} is not a file of its own under systems/; its job kinds are set in "
+                f"{files.config} by hand."
+            )
+        if not reason and not cfg.multijob:
+            reason = f"{name} runs its containers on the login host, not in Slurm jobs."
+        kinds: list[JobKind] = []
+        if cfg.multijob:
             try:
-                await self.gateway.reload()
-            except GatewayError as exc:
-                raise HTTPException(
-                    409,
-                    "The settings were saved, but the gateway did not take the new job limit "
-                    f"of the tasks ({exc.message}).",
-                ) from exc
+                kinds = queues.read(machine, raw, self.registry.kind_limits().get(machine, {}))
+            except queues.JobKindError as exc:
+                reason = reason or str(exc)
+        table = raw.get("slurm") if isinstance(raw.get("slurm"), dict) else {}
+        names = [k.name for k in kinds]
+        default, shared = (str(table.get(k) or "") for k in ("default-queue", "shared-queue"))
+        return JobKinds(
+            machine=machine,
+            kinds=kinds,
+            default=default if default in names else next(iter(names), ""),
+            shared=shared if shared in names else "",
+            max_jobs=queues.max_jobs(merged, slurm.pool_name(raw, machine)),
+            editable=not reason,
+            reason=reason,
+            units=units,
+        )
+
+    async def set_job_kinds(self, machine: str, body: JobKindsUpdate) -> JobKinds:
+        """Write the machine's job kinds into its own file and, in ``config.toml``, which client
+        may submit which kind; then reload the gateway."""
+        files = self.gateway.files
+        async with self._host_lock, self._config_lock:
+            info, configs = await self._target_info(refresh=True)
+            if not info.available:
+                raise HTTPException(409, {"message": info.detail, "status": "not_installed"})
+            self._machine(machine, configs)
+            self._multijob(machine, configs)
+            name = self.registry.names().get(machine, machine)
+            units = [n for n, c in configs.items() if machine_of(c) == machine]
+            for kind in body.kinds:
+                if stray := [u for u in kind.units if u not in units]:
+                    raise HTTPException(409, f"{stray[0]} is not an environment of {name}.")
+            limits = self.registry.kind_limits().get(machine, {})
+            self.registry.set_kind_limits(
+                machine, {k.name: k.job_limit for k in body.kinds if k.job_limit is not None}
+            )
+            try:
+                await self._save_machine(
+                    machine,
+                    f"Saving the job kinds of {name}",
+                    lambda: self.host.set_job_kinds(files, machine, body),
+                )
+            except HTTPException:
+                self.registry.set_kind_limits(machine, limits)
+                raise
+        self._changed()
+        return await self.job_kinds(machine)
+
+    def _access(self, cfg: TargetConfig, agent_id: str, kinds: JobKinds) -> dict[str, Any]:
+        """A task's access to one unit (computeMCP's ``clients.<id>.access``): the unit's target,
+        and on a Slurm machine its job limit, the kinds placed on the unit and the shared job
+        where it runs in this unit."""
+        if not cfg.multijob:
+            return {cfg.gateway_target: {}}
+        limit, granted, shared = self._job_limit(cfg, agent_id), {}, False
+        for kind in kinds.kinds:
+            if cfg.name not in kind.units:
+                continue
+            entry: dict[str, Any] = {"environments": [cfg.environment]}
+            if kind.job_limit is not None:
+                entry["max-jobs"] = kind.job_limit
+            if kind.name == kinds.shared and kind.default_unit == cfg.name:
+                entry["shared-use"] = True
+                shared = bool(limit) and kind.job_limit != 0
+            granted[kind.name] = entry
+        tree: dict[str, Any] = {"max-jobs": limit}
+        if shared:
+            tree["shared-create"] = True
+        if granted:
+            tree["queues"] = granted
+        return {cfg.gateway_target: tree}
+
+    async def partitions(self, machine: str) -> Partitions:
+        """The cluster's partitions, asked on its login host over SSH."""
+        _, configs = await self._target_info()
+        result = await self.read_cluster(self.gateway.files, self._machine(machine, configs))
+        kinds = (await self.job_kinds(machine)).kinds
+        for row in result.partitions:
+            row.kinds = [k.name for k in kinds if k.partition == row.name]
+        return result
 
     def _multijob(self, unit: str, configs: dict[str, TargetConfig]) -> TargetConfig:
         cfg = configs.get(unit)
@@ -1075,7 +1331,7 @@ class BridgeService:
 
     async def _preview(self, unit: str, request: AllocationRequest) -> dict[str, Any]:
         try:
-            return await self.gateway.preview(unit, request.overrides())
+            return await self.gateway.preview(unit, request.overrides(), request.job_kind)
         except GatewayError as exc:
             if exc.status == 0:
                 raise HTTPException(409, exc.message) from exc
@@ -1094,7 +1350,7 @@ class BridgeService:
                 raise HTTPException(
                     409, f"{name} needs your second factor (one-time code) to log in."
                 )
-            await self.gateway.open(unit, factor)
+            await self.gateway.connect(unit, factor)
         except GatewayError as exc:
             raise HTTPException(409, f"Could not log in to {name}: {exc.message}") from exc
         finally:
@@ -1103,24 +1359,31 @@ class BridgeService:
         return await self._unit(unit)
 
     async def start_shared(self, unit: str, body: SharedJobRequest) -> SharedJobResult:
-        """Start the unit's shared job with ``body.request`` (or find the one that runs)."""
+        """Start the shared job of the unit's machine (or find the one that runs): one job of the
+        machine's shared kind, which every task that has the unit open can use."""
         _, configs = await self._target_info()
-        self._multijob(unit, configs)
+        cfg = self._multijob(unit, configs)
         name = self.registry.names().get(unit, unit)
-        if (body.request.nodes or 1) > 1:
-            raise HTTPException(409, {"message": MULTI_NODE, "field": "nodes"})
-        # The gateway submits a request it cannot render with no resources at all: ask first.
-        await self._preview(unit, body.request)
+        kinds = await asyncio.to_thread(self._read_kinds, configs[machine_of(cfg)], configs)
+        if not any(k.name == kinds.shared and k.default_unit == unit for k in kinds.kinds):
+            raise HTTPException(
+                409,
+                f'The shared job of this machine does not run in {name}. Tick "The shared job '
+                'runs as this kind" on a job kind and choose this environment for it, or let '
+                "tasks submit their own jobs.",
+            )
+        # The gateway refuses a request before it logs in: ask first.
+        await self._preview(unit, AllocationRequest(job_kind=kinds.shared))
         try:
-            await self._route(unit, max_age_s=0)
+            route = await self._route(unit, max_age_s=0)
             if not body.factor and self._needs_factor(unit, configs):
                 raise HTTPException(
                     409, f"{name} needs your second factor (one-time code) to log in."
                 )
+            if route.get("state") != "connected":
+                await self.gateway.connect(unit, body.factor)
             result = await self._with_apptainer(
-                unit,
-                lambda: self.gateway.shared(unit, body.request.overrides(), body.factor),
-                body.factor,
+                unit, lambda: self.gateway.shared(unit), body.factor
             )
         except GatewayError as exc:
             raise HTTPException(
@@ -1189,8 +1452,9 @@ class BridgeService:
                 raise HTTPException(409, update_by_hand())
             if not confirm:
                 raise HTTPException(409, {"message": UPDATE_CONFIRM, "needs_confirm": True})
+            files = self.gateway.files
             try:
-                await asyncio.to_thread(self.host.update)
+                await asyncio.to_thread(self.host.update, files, await self._homes(files))
             except (SetupError, OSError) as exc:
                 raise HTTPException(409, f"Updating computeMCP: {exc}") from exc
             self._started_with = None
@@ -1204,6 +1468,16 @@ class BridgeService:
                 f"environments. Check what {info.source} installs.",
             )
         return info
+
+    async def _homes(self, files: GatewayFiles) -> dict[str, str]:
+        """The home directory on every Slurm machine whose storage folder the old configuration
+        names with ``$HOME``: the new format needs the full path."""
+        try:
+            machines, configs = migrate.without_path(files), files.targets()
+        except (OSError, ValueError):
+            return {}  # the update says what is wrong with the files
+        found = await asyncio.gather(*(self.read_cluster(files, configs[m]) for m in machines))
+        return {m: r.home for m, r in zip(machines, found, strict=True) if r.home}
 
     def _needs_factor(self, unit: str, configs: dict[str, TargetConfig]) -> bool:
         """Whether connecting ``unit`` needs a second factor: its machine asks for one, and no
@@ -1433,12 +1707,16 @@ class BridgeService:
             for scope, offered in rules.items()
         ]
         jobs = await self.jobs(units) if info.available else []
+        configs = self._configs()
+        machines = [c for c in configs.values() if c.multijob and not c.environment_of]
+        kinds = [await asyncio.to_thread(self._read_kinds, c, configs) for c in machines]
         return ComputeTopology(
             gateway=await self.targets(),
             units=units,
             scopes=scopes,
             entries=entries,
             jobs=jobs,
+            job_kinds=kinds,
             mandates=self.mandates.shown(),
         )
 
@@ -2029,12 +2307,13 @@ class BridgeService:
             # Marked first: whatever fails below, a later close cleans up.
             self.store.set_active(record.client_id, True)
             try:
+                access = await asyncio.to_thread(self._access_of, cfg, agent.id)
                 await asyncio.to_thread(
                     activate,
                     files.config,
                     record,
                     f"agentDashboard: {agent.name} ({target})",
-                    {target: self._job_limit(cfg, agent.id)} if cfg.multijob else None,
+                    access,
                 )
             except (OSError, ValueError) as exc:
                 raise GatewayError(0, f"{files.config} cannot be changed: {exc}") from exc
@@ -2046,21 +2325,15 @@ class BridgeService:
         log.info("activated %s for %s on %s", record.client_id, agent.id, target)
         return True
 
-    def _login_only(self, agent_id: str, target: str) -> bool:
-        """Whether opening ``target`` for the agent must start no Slurm job: access that comes
-        from managing the machine is there to look."""
-        cfg = self._configs().get(target)
-        return cfg is not None and cfg.multijob and self.offers().by_mandate(target, agent_id)
+    def _access_of(self, cfg: TargetConfig, agent_id: str) -> dict[str, Any]:
+        configs = self.gateway.files.targets()
+        return self._access(cfg, agent_id, self._read_kinds(configs[machine_of(cfg)], configs))
 
-    async def _connect(
-        self, target: str, factor: str | None = None, login_only: bool = False
-    ) -> dict[str, Any]:
+    async def _connect(self, target: str, factor: str | None = None) -> dict[str, Any]:
         lock = self._target_locks.setdefault(target, asyncio.Lock())
 
         async def connect() -> dict[str, Any]:
             async with lock:
-                if login_only:
-                    return await self.gateway.open(target, factor)
                 return await self.gateway.connect(target, factor)
 
         try:
@@ -2194,11 +2467,11 @@ class BridgeService:
                         "project_bridge": status.project_bridge,
                     },
                 )
-            await self._connect_once(target, self._login_only(agent_id, target))
+            await self._connect_once(target)
             self._set_wanted(agent_id, target, True)
             await self.set_project_bridge(str(status.project_id), True, agent_id)
             return await self.refresh(agent_id)
-        await self._connect_once(target, self._login_only(agent_id, target))
+        await self._connect_once(target)
         self._set_wanted(agent_id, target, True)
         status = await self.refresh(agent_id)
         current = next((t for t in status.targets if t.name == target), None)
@@ -2213,7 +2486,7 @@ class BridgeService:
             raise HTTPException(409, f"Could not open {target}: {current.error}\n{TRY_AGAIN}")
         return status
 
-    async def _connect_once(self, target: str, login_only: bool = False) -> None:
+    async def _connect_once(self, target: str) -> None:
         """The one attempt of a click; a target with a second factor waits for the factor."""
         _, configs = await self._target_info()
         try:
@@ -2221,7 +2494,7 @@ class BridgeService:
             if self._needs_factor(target, configs):
                 return
             if route.get("state") != "connected":
-                await self._connect(target, login_only=login_only)
+                await self._connect(target)
         except GatewayError as exc:
             name = self.registry.names().get(target, target)
             raise HTTPException(
@@ -2239,7 +2512,7 @@ class BridgeService:
             raise HTTPException(409, f"{target} is not open for {agent.name}")
         try:
             await self._ensure_client(agent, target, configs[target])
-            await self._connect(target, factor, self._login_only(agent_id, target))
+            await self._connect(target, factor)
         except GatewayError as exc:
             raise HTTPException(409, f"The login to {target} failed: {exc.message}") from exc
         return await self.refresh(agent_id)
@@ -2285,11 +2558,8 @@ class BridgeService:
         files, failed = self.gateway.files, None
         try:
             await self.gateway.close_sessions(record.client_id)
-            for job in await self.gateway.jobs(record.target):
-                if job.get("owner") == record.client_id and job.get("state") not in (
-                    "terminal",
-                    "stopping",
-                ):
+            for job in await self.gateway.jobs_of(record.client_id):
+                if job.get("state") not in ("terminal", "stopping"):
                     await self.gateway.cancel_job(str(job.get("job_id")))
         except GatewayError as exc:
             failed = exc
@@ -2428,7 +2698,7 @@ class BridgeService:
             return None
         _, configs = await self._target_info()
         names = self.registry.names()
-        lines, shared = [], False
+        lines, shared, slurm_units = [], False, False
         managers: dict[str, list[str]] = {}
         others: list[str] = []
         offered = self.offers().to_agent(agent.id) if agent.runtime == "terok" else []
@@ -2438,7 +2708,10 @@ class BridgeService:
             cfg = configs[b]
             line = f"- `{server_name(b)}`: {names.get(b, b)} (bridge id `{b}`"
             details = [f"image {cfg.image}"] if cfg.image else []
-            if cfg.environment_of:
+            if cfg.multijob:
+                details.append(f"Slurm jobs: {self._job_words(cfg, configs)}")
+                slurm_units = True
+            elif cfg.environment_of:
                 machine = names.get(cfg.environment_of, cfg.environment_of)
                 details.append(f"an environment on the machine {machine}")
                 shared = True
@@ -2470,6 +2743,8 @@ class BridgeService:
                 f"for a way around it. If you need it, {ask}. Once open it works at once, without "
                 "a restart."
             )
+        if slurm_units:
+            text += instructions.SLURM
         if shared:
             text += (
                 "\n\nThe environments of one machine are separate containers on the same host: "
@@ -2482,6 +2757,21 @@ class BridgeService:
                 "bridges.manage" in held, "bridges.inspect" in held, machines
             )
         return text
+
+    def _job_words(self, cfg: TargetConfig, configs: dict[str, TargetConfig]) -> str:
+        """What an agent names in a job of this unit: target, environment and the queues."""
+        kinds = self._read_kinds(configs[machine_of(cfg)], configs)
+        words = f"target `{cfg.gateway_target}`, environment `{cfg.environment}`"
+        here = []
+        for k in kinds.kinds:
+            if cfg.name not in k.units:
+                continue
+            size = f"up to {k.max_gpus} GPUs, " if k.max_gpus else ""
+            text = f"`{k.name}` ({size}{k.max_cpus} CPUs, {k.max_memory_mib} MiB, {k.max_time}"
+            if k.name == kinds.shared and k.default_unit == cfg.name:
+                text += "; the shared job is one of these"
+            here.append(text + ")")
+        return f"{words}, queue " + " or ".join(here) if here else f"{words}, no queue yet"
 
     # ------------------------------------------------------------------ project setup
 
@@ -2720,7 +3010,7 @@ def _job(raw: dict[str, Any], unit: str, owners: dict[str, tuple[str, str]]) -> 
     request = params.get("set") if isinstance(params.get("set"), dict) else {}
     return SlurmJob(
         id=str(raw.get("job_id") or ""),
-        unit=str(raw.get("target") or unit),
+        unit=unit,
         kind="shared" if raw.get("kind") == "shared" else "private",
         state=str(raw.get("state") or ""),
         scheduler_state=str(raw.get("scheduler_state") or ""),
@@ -2733,6 +3023,7 @@ def _job(raw: dict[str, Any], unit: str, owners: dict[str, tuple[str, str]]) -> 
         task=task,
         task_name=task_name,
         owner=owner,
+        job_kind=str(raw.get("queue") or ""),
         request={
             str(k): v
             for k, v in request.items()

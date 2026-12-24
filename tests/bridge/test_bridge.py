@@ -19,6 +19,7 @@ from agent_dashboard.bridge.clients import (
     activate,
     client_id,
     revoke,
+    set_access,
 )
 from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, gateway_port
 from agent_dashboard.bridge.service import Track
@@ -216,8 +217,8 @@ def test_opening_activates_one_client_and_connects(client, env):
     (cid,) = gateway.enrolled()
     assert cid.startswith(f"{PREFIX}{node.id}-hal-"[:50])
     added = tomllib.loads(gateway.files.config.read_text())["clients"][cid]
-    assert added["targets"] == ["hal"] and node.name in added["label"]
-    assert "job_limits" not in added and ("connect", "hal", None) in gateway.calls
+    assert added["access"] == {"hal": {}} and node.name in added["label"]
+    assert ("connect", "hal", None) in gateway.calls
     # Opening it again neither adds a client nor reconnects a connected route.
     before = len(gateway.calls)
     client.post(f"/api/agents/{node.id}/bridge/hal/open")
@@ -438,16 +439,6 @@ def test_factor_needs_an_open_bridge(client, tmp_path):
     assert r.status_code == 409
 
 
-def test_multijob_target_gets_a_private_job_quota(client, tmp_path):
-    services, terok, gateway = make_env(
-        client, tmp_path, targets={"rosi": {"slurm": "x", "bundle": "y"}}
-    )
-    node = terok_agent(services, terok)
-    client.post(f"/api/agents/{node.id}/bridge/rosi/open")
-    (added,) = tomllib.loads(gateway.files.config.read_text())["clients"].values()
-    assert added["job_limits"] == {"rosi": 1}
-
-
 def test_unknown_target(client, env):
     services, terok, _gateway = env
     node = terok_agent(services, terok)
@@ -517,15 +508,15 @@ def test_revoke_removes_only_the_dashboard_block(tmp_path):
     cid = client_id("abc", "hal")
     config.write_text(
         "# operator comment\n[server]\nallow_enrollment = true\n\n"
-        '[clients.laptop]\ntargets = ["hal"]\n\n'
-        f'[clients.{cid}]\ntargets = ["hal"]\nlabel = "x"\njob_limits = {{ "hal" = 1 }}\n\n'
+        "[clients.laptop.access.hal]\n\n"
+        f'[clients.{cid}]\nlabel = "x"\naccess = {{ "hal" = {{ "max-jobs" = 1 }} }}\n\n'
         '[targets.hal]\nssh_targets = ["hal"]\n'
     )
     tokens.write_text(f'[tokens]\nlaptop = "sha256:1"\n"{cid}" = "sha256:2"\n')
     tokens.chmod(0o600)
     assert revoke(config, tokens, cid) is True
     text = config.read_text()
-    assert "[clients.laptop]" in text and "# operator comment" in text
+    assert "[clients.laptop.access.hal]" in text and "# operator comment" in text
     assert cid not in text and "[targets.hal]" in text
     assert "laptop" in tokens.read_text() and cid not in tokens.read_text()
     assert tokens.stat().st_mode & 0o777 == 0o600
@@ -536,7 +527,7 @@ def test_revoke_removes_only_the_dashboard_block(tmp_path):
 
 def test_activate_adds_only_the_dashboard_block(tmp_path):
     config = tmp_path / "config.toml"
-    before = '# mine\n[server]\nport = 1\n\n[clients.laptop]\ntargets = ["hal"]'
+    before = "# mine\n[server]\nport = 1\n\n[clients.laptop.access.hal]\nmax-jobs = 1"
     config.write_text(before)
     config.chmod(0o600)
     record = ClientRecord("agentdash-a-hal-1", "a", "hal", "secret")
@@ -553,6 +544,23 @@ def test_activate_adds_only_the_dashboard_block(tmp_path):
     with pytest.raises(ValueError):
         activate(config, record, "x")
     assert config.read_text() == "broken ["
+
+
+def test_new_access_changes_only_the_clients_access(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_text("# mine\n[server]\nport = 1\n")
+    record = ClientRecord("agentdash-a-hal.cuda-1", "a", "hal.cuda", "secret")
+    assert activate(config, record, "x")
+    config.write_text(config.read_text() + "\n[clients.laptop.access.hal]\n")
+    before, tree = config.read_text(), {"hal": {"max-jobs": 3}}
+    assert set_access(config, {record.client_id: tree, "agentdash-none": tree}) == before
+    assert set_access(config, {record.client_id: tree}) is None
+    clients = tomllib.loads(config.read_text())["clients"]
+    assert clients[record.client_id]["access"] == tree
+    assert clients["laptop"] == {"access": {"hal": {}}}
+    assert config.read_text().startswith("# mine\n")
+    with pytest.raises(ValueError):
+        set_access(config, {"laptop": tree})
 
 
 def test_client_ids_are_valid_gateway_names():
@@ -579,7 +587,7 @@ def test_config_includes_are_merged(tmp_path):
     (tmp_path / "systems" / "hal.toml").write_text('[targets.hal]\nssh_targets = ["hal"]\n')
     (tmp_path / "systems" / "rosi.toml").write_text(
         "[targets.rosi]\ninteractive_auth = true\n"
-        '[targets.rosi.slurm]\npartition = "gpu"\n'
+        '[targets.rosi.queues.gpu]\npartition = "gpu"\n'
         '[targets.rosi.bundle]\nsource = "x"\n'
     )
     merged = _load_merged(tmp_path / "config.toml")
@@ -680,5 +688,5 @@ def test_example_gateway_config_is_understood():
 def test_default_kit_source_is_pinned_to_a_commit():
     """An unpinned git URL would build the kit from the default branch, not the tested commit."""
     url, _, ref = mounts.DEFAULT_SOURCE.rpartition("@")
-    assert url == "git+https://github.com/timhanel00-bot/computeMCP"
+    assert url == "git+https://github.com/psychocoderHPC-bot/computeMCP"
     assert re.fullmatch(r"[0-9a-f]{40}", ref)

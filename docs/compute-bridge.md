@@ -55,7 +55,7 @@ one restart of the agent; the Bridge menu says so and offers it.
 - **Open**: the dashboard adds a client named `agentdash-<agent>-<bridge>-<random>`, allowed
   exactly that bridge, to the gateway's `config.toml`, reloads the gateway and connects the route
   unless it is up. The client belongs to a token the session already has. Multi-job Slurm targets
-  give the client the private jobs set for the machine (`job_limits`, one by default).
+  give the client the private jobs set for the machine (one by default).
 - **Close**: the dashboard removes the client's `[clients.*]` block, ends its sessions, cancels its
   own private jobs and reloads the gateway. The same token is refused from then on. The route stays
   up for other agents.
@@ -144,9 +144,8 @@ neither stores them nor gives them to agents. The gateway, a separate local prog
 your `ssh` would: it reads your SSH configuration and uses the host's `IdentityFile` or your SSH
 agent. Agents get only a gateway token, never a key.
 
-A Slurm cluster is added in the same form: tick **Slurm cluster** and give the partition, account
-and time limit your site wants. Everything else is in the machine's settings afterwards, see
-[Slurm clusters](#slurm-clusters).
+A Slurm cluster is added in the same form: tick **Slurm cluster**. Partition, account, time and size
+come with its first job kind, see [Slurm clusters](#slurm-clusters).
 
 `systemctl --user disable --now agentdash-compute-gateway` turns the gateway off;
 `journalctl --user -u agentdash-compute-gateway` shows its log.
@@ -154,12 +153,12 @@ and time limit your site wants. Everything else is in the machine's settings aft
 ### By hand
 
 1. Install computeMCP 0.2.0+ (Python 3.11+), for example
-   `pipx install git+https://github.com/timhanel00-bot/computeMCP@ab5211e17a4cbdf022c587ec87642b13ed212824`
-   (main after PR #49: the commit the dashboard is tested against).
+   `pipx install git+https://github.com/psychocoderHPC-bot/computeMCP@8c20a3d7e0aaecad78872e8733de552303576526`
+   (the commit of its main branch the dashboard is tested against).
 2. Run `computeMCP-gateway --bootstrap` once. It writes `config.toml`, `tokens.toml` and
    `operator.token` to `~/.config/computeMCP-gateway/`. Or start from
    [examples/computemcp](examples/computemcp) (hal: a GPU host with Docker; rosi: a Slurm
-   cluster with Apptainer, a second factor and multi-job). Replace every `REPLACE_*`.
+   cluster with Apptainer, a second factor and one job kind). Replace every `REPLACE_*`.
 3. Start it: `systemctl --user enable --now compute-mcp-gateway` (the unit ships with
    computeMCP), or `computeMCP-gateway --no-console` in a terminal.
 4. Optional: the client kit is built from that same commit. To use another one, name a
@@ -175,7 +174,7 @@ and time limit your site wants. Everything else is in the machine's settings aft
 | `AGENT_DASHBOARD_COMPUTEMCP_URL` | `http://127.0.0.1:2222` | The gateway as the dashboard reaches it. |
 | `AGENT_DASHBOARD_COMPUTEMCP_CONTAINER_URL` | unset: the socket in the client kit | Another address at which task containers reach the gateway. |
 | `AGENT_DASHBOARD_COMPUTEMCP_TOKEN` | contents of `operator.token` | The operator token. |
-| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/timhanel00-bot/computeMCP@ab5211e…` (#52 with the fixes of #53) | computeMCP the client kit is built from: a checkout path or a pip requirement. |
+| `AGENT_DASHBOARD_COMPUTEMCP_SRC` | `git+https://github.com/psychocoderHPC-bot/computeMCP@8c20a3d…` | computeMCP the client kit is built from: a checkout path or a pip requirement. |
 
 ## Set up a project
 
@@ -493,19 +492,19 @@ cannot, as long as their Shield is on: both its modes block the address of the h
 By default a machine's container runs on the host the gateway logs in to. On a cluster that is the
 login node; its containers belong into Slurm jobs. The gear of a machine in the Compute view has
 **Where containers run** for that. With **In Slurm jobs** every unit of the machine (its default
-container and each environment) has one **shared job** that all its tasks use, and the tasks may
-submit **private jobs** of their own.
+container and each environment) runs the **job kinds** you place on it; without one nothing runs.
+The machine has one **shared job** that its tasks use together, and the tasks may submit **private
+jobs** of their own.
 
 The settings are written into the machine's own file `systems/<id>.toml`:
 
 | In the view | In the file |
 | --- | --- |
-| Site: partition, account, time limit, more sbatch options | `[targets.<id>.slurm.sbatch]` |
-| One compute node: CPUs, GPUs, memory | `[targets.<id>.node]` |
-| What a job asks for: the modes, most nodes | `[targets.<id>.allocation]` |
+| Every job: sbatch options | `[targets.<id>.slurm.sbatch]` |
 | Advanced: how values reach sbatch and srun, srun options | `[...slurm.sbatch.mapping]`, `[...slurm.srun]`, `[...slurm.srun.mapping]` |
-| On the cluster: deploy directory; [Setup lines](#setup-lines) | `deploy-dir` and `provision-env` in `[targets.<id>.bundle]` |
-| Private jobs per task | `job_limits` of each task's client in `config.toml` |
+| On the cluster: storage folder, deploy directory; [Setup lines](#setup-lines) | `storage-root` in `[targets.<id>.container]`, `deploy-dir` and `provision-env` in `[targets.<id>.bundle]` |
+| Job kinds | `[targets.<id>.queues.<kind>]` and their common budget `[resource_pools.<id>]` |
+| Private jobs per task | `access.<id>.max-jobs` of each task's client in `config.toml` |
 
 Only these are changed; comments and other keys stay, and when the gateway refuses the new
 configuration the file gets its old text back. Combinations computeMCP refuses (the same resource
@@ -513,19 +512,30 @@ as an option and through the mapping, for example) are marked at the control and
 A machine without a file of its own shows its settings but has to be changed by hand;
 [rosi.toml](examples/computemcp/systems/rosi.toml) is a complete example with every table.
 Moving a connected machine between the login host and Slurm jobs closes it first, after asking.
-Jobs that run when you move it back go on in Slurm, but the view no longer shows them.
+Jobs that run when you move it back go on in Slurm, but the view no longer shows them. Slurm needs
+the full path of the storage folder: for one below `$HOME` the dashboard asks the machine over SSH;
+where the login needs a one-time code, type the path.
+
+**One login, one target.** The gateway sees a Slurm machine as one target. A job names a queue (the
+job kind) and an environment; the machine's own container is the environment `default`. Closing the
+login of one unit closes it for the whole machine. Running jobs go on.
+
+**Home folders.** Each job kind has its own home folder per environment, below
+`<storage folder>-homes/<machine>/queues/<kind>/environments/<environment>`. A job does not see the
+files of a job of another kind, nor what the machine's containers kept before Slurm was switched on;
+those files stay where they were.
 
 **Before jobs work.** The settings list what has to be true. The dashboard checks the gateway, the
 bundle and the login. It cannot check these, and says so:
 
-- **The deploy directory** must be on storage that the login and compute nodes share. Without one
-  it is `bundle` in the storage folder.
+- **The storage folder and the deploy directory** must be on storage that the login and compute nodes share. Without a
+  deploy directory it is `bundle` in the storage folder.
 - **The container runtime** must be on the compute nodes (see [Setup lines](#setup-lines)).
 
-**What Slurm gets.** Choose GPUs, CPUs, memory or a mode, and the node fills with what one job
-takes. The lines below are the gateway's own rendering of the `sbatch` and `srun` options for the
-saved settings. This needs no login and submits nothing. A request the gateway refuses is marked at
-the control it is about. Jobs on several nodes can be previewed, but computeMCP cannot run them yet.
+**What Slurm gets.** The panel of a job kind shows a node: choose GPUs, CPUs or memory, and it fills
+with what one job takes. The lines below are the gateway's own rendering of the `sbatch` and `srun`
+options for the saved kind. This needs no login and submits nothing. A request the gateway refuses
+is marked at the control it is about.
 
 **Jobs on the Map.** A unit that runs in Slurm has a lane with its jobs: the shared one in the
 unit's colour, private ones in the colour of their task, with a line to it. Click one for its
@@ -539,22 +549,74 @@ details and **Cancel job**.
 | ended | Shown for half an hour. |
 
 In the panel of a unit, **Open login only** logs in without starting anything and finds running jobs
-again; **Start shared job** submits it with the request you chose. Opening a bridge for a task logs
-in and starts the shared job with the defaults. Closing the login, a lost connection or a restart of
+again; **Start shared job** submits the shared job. Opening a bridge for a task logs in and starts
+no job. Closing the login, a lost connection or a restart of
 the gateway never ends a job; **Cancel job**, the time limit and Slurm do. Closing a bridge for a
 task cancels that task's private jobs.
 
+### Job kinds
+
+A cluster has partitions for different work, and one request does not fit all of them: a job for a
+partition without GPUs must not ask for one. A **job kind** names one sort of job of a machine: its
+partition, what a job gets, how long it runs, and optionally an account and a QoS. Each environment
+of the machine runs the kinds you place on it, so a CUDA environment can get GPU jobs and a plain
+one CPU jobs.
+
+The shelf has job kinds next to the images. Drag one onto an environment of a Slurm machine (or
+click it with the environment selected):
+
+- You pick a partition. The dashboard reads the list over SSH (`sinfo`) and shows per partition the
+  nodes, how many are idle and how long a job may run; the ones that fit the kind come first. A
+  partition that is not listed can be typed, also where the login asks for a one-time code.
+- A kind the machine has already is placed on another environment with one click.
+
+Each environment shows one lane per kind with the jobs of that kind. A click on a kind opens its
+panel: the size, the two times, the environments it is placed on, who runs the shared job, how many
+jobs one task may hold, and what Slurm gets for it.
+
+| Kind of the shelf | A job gets | For |
+|---|---|---|
+| GPU | 1 GPU and its share of the node's CPUs and memory; a task may ask for more GPUs up to the limit | 1 h, up to 8 h |
+| CPU | 8 CPUs and their share of the memory | 1 h, up to 8 h |
+| Test | 4 CPUs | 10 min, up to 30 min |
+| Custom | what you enter | |
+
+What to know:
+
+- An environment runs only the kinds placed on it. One without a kind gets no jobs; its lane says so.
+- A kind is placed on at least one environment. When an environment is removed, the kinds that only
+  it ran go with it.
+- A machine has one shared job. It is of one kind and runs in that kind's default environment; tasks
+  on the others submit their own jobs.
+- A job that names no kind is of the machine's default kind. A task on an environment without the
+  default kind names the kind it wants.
+- A kind with GPUs starts a job with one GPU; a kind without starts it with all of its CPUs and
+  memory.
+- All tasks together run at most the number of jobs set for the machine.
+
+The kinds are computeMCP queues. Which kinds a task may submit, and in which environment, is the
+`access` of its client in `config.toml`. The dashboard writes both files and reloads the gateway
+once; when the gateway refuses, both are put back.
+
 ## Updating the gateway
 
-Environments need computeMCP from the environments pull request, pinned by commit in
+The dashboard needs computeMCP's main branch, pinned by commit in
 `bridge/mounts.py` (`COMPUTEMCP_REF`). When the gateway that the dashboard set up runs an older
 version, a banner on top of the Map and the List, the gateway card and every machine show
 **Update computeMCP**, with its progress while it runs. After a confirmation the
 dashboard reinstalls computeMCP from the pin into its own gateway environment
 (`~/.local/share/agentDashboard/compute-gateway/`) and restarts the `agentdash-compute-gateway`
 service. The restart stops the containers the gateway runs, and every open bridge has to connect
-again. The button also shows when the installed version differs from the pin. A gateway that the
-dashboard did not install is never changed: the card shows the `pip` command to run by hand.
+again. The button also shows when the installed version differs from the pin.
+
+**From an older configuration.** computeMCP now reads only configurations with `config-version = 2`.
+The update converts the old files, checks the result with the new version and saves it only when that
+accepts it; each old file is kept as `<name>.before-v2`. Tokens stay valid. Two things change:
+`docker-args` goes, because computeMCP does not have it, and a Slurm machine starts without a job
+kind, so its jobs need a kind first. For a converted Slurm machine with a storage folder below `$HOME`
+the dashboard asks the machine for the full path.
+
+A gateway that the dashboard did not install is never changed: the card shows the `pip` command to run by hand.
 
 ## Differences from terok-slurm-bridge
 

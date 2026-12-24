@@ -78,6 +78,7 @@ export function topology(): Topology {
       line(ref('node:t3', 'task', 'three'), 2, 'project:p', 'idle'),
     ],
     jobs: [],
+    job_kinds: [],
     mandates: [],
     entries: [
       { unit: 'hal', scope: 'dashboard', offered: true },

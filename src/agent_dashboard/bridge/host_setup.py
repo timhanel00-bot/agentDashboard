@@ -19,10 +19,11 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from agent_dashboard.bridge import config_files, mounts, slurm, ssh_config
+from agent_dashboard.bridge import config_files, migrate, mounts, queues, slurm, ssh_config
 from agent_dashboard.bridge.gateway import GatewayFiles, _load_merged, parse_targets
 
 UNIT = "agentdash-compute-gateway.service"
@@ -92,16 +93,16 @@ answers = setup.TargetAnswers(
     container_gpus=tuple(a["gpus"]),
     bundle=True,
 )
-setup.collect_target = lambda wizard, existing: answers
+setup.collect_target = lambda wizard, existing, **_: answers
 # Settings the wizard does not ask for; the loader knows them. The gateway would reconnect a
 # dropped route by itself, and cannot be told not to: it waits a year first. The user reconnects.
-more = "connect_backoff_initial = 31536000\\n"
+more = "connect_backoff_initial = 31536000\\nconnect_backoff_max = 31536000\\n"
 if a["container_user"]:
     more += f'container_user = "{a["container_user"]}"\\n'
 if a["route_pin"]:
     more += f'route_host_key_sha256 = "{a["route_pin"]}"\\n'
 render, head = setup.render_target_file, f"[targets.{a['name']}]\\n"
-setup.render_target_file = lambda t: render(t).replace(head, head + more, 1)
+setup.render_target_file = lambda t, **kw: render(t, **kw).replace(head, head + more, 1)
 wizard = setup.Wizard(print_fn=lambda *_: None, terminal=True)
 sys.exit(setup.run_add_target(a["config"], wizard=wizard))
 """
@@ -298,12 +299,29 @@ class HostSetup:
         except OSError:
             return True
 
-    def update(self) -> None:
-        """Reinstall computeMCP from ``mounts.source_spec()`` and restart the dashboard's unit.
-        The reinstall is forced: the version number may be the same."""
+    def update(self, files: GatewayFiles, homes: dict[str, str] | None = None) -> None:
+        """Reinstall computeMCP from ``mounts.source_spec()``, bring the configuration into the
+        format it reads, and restart the dashboard's unit. The reinstall is forced: the version
+        number may be the same. The gateway that runs is not touched before the new computeMCP
+        has loaded the converted files."""
         if not self.own_gateway():
             raise SetupError(update_by_hand())
+        try:
+            changed = migrate.convert(files, homes or {})
+        except (OSError, ValueError) as exc:
+            raise SetupError(
+                f"The configuration cannot be converted for the new computeMCP: {exc}. Nothing "
+                "was changed."
+            ) from exc
         self._install_package(force=True)
+        if changed:
+            if problem := self.check_config(files, changed):
+                raise SetupError(
+                    "The new computeMCP is installed, but does not take the converted "
+                    f"configuration: {problem}. The files are unchanged and the old gateway "
+                    "still runs; do not restart it before this is solved."
+                )
+            migrate.save(files, changed)
         self._run(["systemctl", "--user", "restart", UNIT])
 
     # ------------------------------------------------------------------ the gateway's computeMCP
@@ -471,7 +489,7 @@ class HostSetup:
             container.pop(key, None)
         container.update(wanted)
         lines = text.split("\n")
-        slurm._put(lines, slurm.header(machine, ("container",)), wanted, set(values))
+        slurm._put(lines, slurm.header(("targets", machine, "container")), wanted, set(values))
         new = "\n".join(lines).rstrip("\n") + "\n"
         try:
             safe = tomllib.loads(new) == expected
@@ -520,55 +538,75 @@ class HostSetup:
             raise SetupError(f"{path} cannot be read: {exc}") from exc
 
     def set_slurm(self, files: GatewayFiles, machine: str, settings: Any) -> str:
-        """Write where the machine's containers run and its Slurm settings (``[node]``,
-        ``[allocation]``, ``[slurm.*]``, two keys of ``[bundle]``) into its own file. Written
-        only when the result parses to the old content with exactly that change; returns the old
-        text for ``restore_environments``. The caller reloads the gateway."""
-        path = self.environment_file(files, machine)
-        try:
-            text = path.read_text()
-            before = tomllib.loads(text)
-        except (OSError, ValueError) as exc:
-            raise SetupError(f"{path} cannot be read: {exc}") from exc
-        raw = before["targets"][machine]
-        if not isinstance(raw.get("bundle"), dict) or not isinstance(raw.get("container"), dict):
-            raise SetupError(
-                f"'{machine}' has no [container] and [bundle] in {path}: the gateway could not "
-                "run its containers in Slurm jobs."
-            )
-        plan = slurm.tables(raw, settings)
-        self._write_tables(path, text, before, machine, plan, slurm_off=not settings.jobs)
-        return text
+        """Write where the machine's containers run and its Slurm settings into its own file.
+        Returns the old text for ``restore_environments``; the caller reloads the gateway."""
+
+        def steps(before: dict[str, Any], merged: dict[str, Any]) -> slurm.Plan:
+            raw = before["targets"][machine]
+            if not isinstance(raw.get("bundle"), dict) or not isinstance(
+                raw.get("container"), dict
+            ):
+                raise SetupError(
+                    f"'{machine}' has no [container] and [bundle] in its file: the gateway could "
+                    "not run its containers in Slurm jobs."
+                )
+            return slurm.plan(machine, before, merged, settings)
+
+        return self._write_plan(files, machine, steps)
+
+    def set_job_kinds(self, files: GatewayFiles, machine: str, update: Any) -> str:
+        """Write the machine's job kinds (``queues.plan``) into its own file. Returns the old
+        text for ``restore_environments``; the caller writes the clients' access and reloads."""
+
+        def steps(before: dict[str, Any], merged: dict[str, Any]) -> slurm.Plan:
+            if not isinstance(before["targets"][machine].get("queues"), dict):
+                raise SetupError(
+                    f"'{machine}' does not run its containers in Slurm jobs; turn that on in its "
+                    "Slurm settings first."
+                )
+            return queues.plan(machine, before, merged, update)
+
+        return self._write_plan(files, machine, steps)
 
     def set_setup_lines(self, files: GatewayFiles, machine: str, lines: list[str]) -> str:
         """Write ``[bundle] provision-env`` of a machine that has no such lines yet, into its own
         file; nothing else changes. Returns the old text for ``restore_environments``; the caller
         reloads the gateway."""
+
+        def steps(before: dict[str, Any], merged: dict[str, Any]) -> slurm.Plan:
+            bundle = before["targets"][machine].get("bundle")
+            if not isinstance(bundle, dict):
+                raise SetupError(f"'{machine}' has no [bundle] in its file.")
+            if bundle.get("provision-env"):
+                raise SetupError(f"'{machine}' has setup lines in its file already.")
+            path = ("targets", machine, "bundle")
+            return [(path, {"provision-env": lines}, {"provision-env"})]
+
+        return self._write_plan(files, machine, steps)
+
+    def _write_plan(
+        self,
+        files: GatewayFiles,
+        machine: str,
+        steps: Callable[[dict[str, Any], dict[str, Any]], slurm.Plan],
+    ) -> str:
+        """Set the tables ``steps(file, whole configuration)`` names in the machine's own file,
+        only when the result parses to the old content with exactly that change. Returns the old
+        text."""
         path = self.environment_file(files, machine)
         try:
             text = path.read_text()
             before = tomllib.loads(text)
+            merged = _load_merged(files.config)
         except (OSError, ValueError) as exc:
             raise SetupError(f"{path} cannot be read: {exc}") from exc
-        bundle = before["targets"][machine].get("bundle")
-        if not isinstance(bundle, dict):
-            raise SetupError(f"'{machine}' has no [bundle] in {path}.")
-        if bundle.get("provision-env"):
-            raise SetupError(f"'{machine}' has setup lines in {path} already.")
-        plan = [(("bundle",), {"provision-env": lines}, {"provision-env"})]
-        self._write_tables(path, text, before, machine, plan, slurm_off=False)
-        return text
-
-    @staticmethod
-    def _write_tables(
-        path: Path, text: str, before: dict[str, Any], machine: str, plan: list, slurm_off: bool
-    ) -> None:
-        """Set the tables of ``plan`` in the machine's file, only when the result parses to the
-        old content with exactly that change."""
-        new_lines = slurm.write(text.splitlines(), machine, plan, slurm_off=slurm_off)
-        new = "\n".join(new_lines).rstrip("\n") + "\n"
         try:
-            safe = tomllib.loads(new) == slurm.expected(before, machine, plan)
+            plan = steps(before, merged)
+        except slurm.SlurmEditError as exc:
+            raise SetupError(str(exc)) from exc
+        new = "\n".join(slurm.write(text.splitlines(), machine, plan)).rstrip("\n") + "\n"
+        try:
+            safe = tomllib.loads(new) == slurm.expected(before, plan)
         except ValueError:
             safe = False
         if not safe:
@@ -578,6 +616,7 @@ class HostSetup:
             )
         if new != text:
             ssh_config._write(path, new, path.stat().st_mode & 0o777)
+        return text
 
     # ------------------------------------------------------------------ steps
 
