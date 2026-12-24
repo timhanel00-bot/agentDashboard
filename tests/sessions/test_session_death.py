@@ -61,3 +61,12 @@ async def test_ordinary_turn_failure_is_not_death(services):
     sessions.enqueue(agent.id, "next", "user")
     await await_until(lambda: not sessions.queue(agent.id) and sessions.is_idle(agent.id))
     assert services.graph.get_agent(agent.id).state == "idle"
+
+
+async def test_a_failed_start_needs_no_attention_once_the_agent_runs(services):
+    agent = add_agent(services, "worker")
+    attention = services.get("attention")
+    attention.raise_item(agent.id, "error", "start failed: no setup")
+    attention.raise_item(agent.id, "error", "the agent process exited")
+    await services.sessions.start_agent(agent.id)
+    assert [i.summary for i in attention.list(agent=agent.id)] == ["the agent process exited"]

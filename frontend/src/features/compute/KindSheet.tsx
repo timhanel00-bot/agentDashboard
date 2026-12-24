@@ -8,6 +8,7 @@ import { Button, Checkbox, ErrorText, Field, Select, Spinner, TextInput, confirm
 import type { Schemas } from '../../api/types';
 import type { Model, Unit } from './derive';
 import {
+  blind,
   draft,
   fit,
   gpuLimits,
@@ -136,6 +137,27 @@ export function NewKindSheet({ unit, presetId, m }: { unit: Unit; presetId: stri
   );
 }
 
+/** A GPU kind on environments without GPU access: Slurm gives the GPU, the container hides it. */
+function Blind({ kind, m }: { kind: JobKind; m: Model }) {
+  const select = useCompute((s) => s.select);
+  const units = blind(kind, m.units);
+  if (!units.length) return null;
+  return (
+    <div className="cx-sheet__note cx-sheet__note--warn" role="status">
+      Its jobs get a GPU that their container cannot see: tick the GPU vendor in{' '}
+      {units.map((u, i) => (
+        <span key={u}>
+          {i > 0 && ', '}
+          <button type="button" className="cx-link" onClick={() => select({ kind: 'unit', id: u })}>
+            {nameOf(m, u)}
+          </button>
+        </span>
+      ))}
+      .
+    </div>
+  );
+}
+
 function FromPartition({
   unit,
   kinds,
@@ -249,7 +271,16 @@ function FromPartition({
             <dd>{sizeWords(kind)}</dd>
             <dt>For</dt>
             <dd>{timeRange(kind)}</dd>
+            {kind.account && (
+              <>
+                <dt>Account</dt>
+                <dd>
+                  <code>{kind.account}</code>, which the partition asks for
+                </dd>
+              </>
+            )}
           </dl>
+          <Blind kind={kind} m={m} />
           {fit(partition, preset) === 1 && preset.gpu === false && (
             <div className="cx-sheet__note cx-sheet__note--warn">These nodes have GPUs: a job without one still takes CPUs and memory there.</div>
           )}
@@ -312,9 +343,11 @@ function PartitionRow({
       disabled={fits === 0}
       title={
         fits === 0
-          ? gpu === true && partition.up
-            ? 'Its nodes have no GPUs'
-            : 'Slurm does not take jobs here now'
+          ? !partition.allowed
+            ? 'None of your Slurm accounts may use it'
+            : gpu === true && partition.up
+              ? 'Its nodes have no GPUs'
+              : 'Slurm does not take jobs here now'
           : partition.kinds.length
             ? `Used by ${partition.kinds.join(', ')}`
             : undefined
@@ -372,6 +405,8 @@ function ByHand({ preset, onPartition }: { preset: (typeof KIND_PRESETS)[number]
             idle: 0,
             mixed: 0,
             allocated: 0,
+            account: '',
+            allowed: true,
             kinds: [],
             shapes: [
               {
@@ -587,6 +622,7 @@ export function KindSheet({ machine, name, m }: { machine: string; name: string;
             )}
           </Field>
         )}
+        <Blind kind={kind} m={m} />
         <div className="cx-sheet__note">Each job kind has home folders of its own: a job does not see the files of another kind's jobs.</div>
         {bare.length > 0 && (
           <div className="cx-sheet__note cx-sheet__note--warn">

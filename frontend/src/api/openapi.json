@@ -1189,7 +1189,8 @@
               "fanout",
               "bridge",
               "folder",
-              "cleanup"
+              "cleanup",
+              "signin"
             ],
             "title": "Kind",
             "type": "string"
@@ -6896,6 +6897,45 @@
         "title": "JobKindsUpdate",
         "type": "object"
       },
+      "JobWhy": {
+        "description": "Why a job waits or never started, as far as anyone can tell.",
+        "properties": {
+          "estimated_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Start"
+          },
+          "fix": {
+            "default": "",
+            "title": "Fix",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "text": {
+            "default": "",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "fix",
+          "reason",
+          "estimated_start"
+        ],
+        "title": "JobWhy",
+        "type": "object"
+      },
       "JoinedRequest": {
         "properties": {
           "agent": {
@@ -8253,10 +8293,20 @@
       "Partition": {
         "description": "One Slurm partition as the cluster reports it now.",
         "properties": {
+          "account": {
+            "default": "",
+            "title": "Account",
+            "type": "string"
+          },
           "allocated": {
             "default": 0,
             "title": "Allocated",
             "type": "integer"
+          },
+          "allowed": {
+            "default": true,
+            "title": "Allowed",
+            "type": "boolean"
           },
           "idle": {
             "default": 0,
@@ -8317,6 +8367,8 @@
           "mixed",
           "allocated",
           "shapes",
+          "account",
+          "allowed",
           "kinds"
         ],
         "title": "Partition",
@@ -14122,15 +14174,57 @@
         "title": "TranscriptEntry",
         "type": "object"
       },
-      "UpdateRequest": {
+      "UpdateStatus": {
         "properties": {
-          "confirm": {
-            "default": false,
-            "title": "Confirm",
-            "type": "boolean"
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "moved": {
+            "default": 0,
+            "title": "Moved",
+            "type": "integer"
+          },
+          "projects": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "state": {
+            "default": "idle",
+            "enum": [
+              "idle",
+              "running",
+              "done",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
           }
         },
-        "title": "UpdateRequest",
+        "required": [
+          "state",
+          "detail",
+          "projects",
+          "moved",
+          "finished_at"
+        ],
+        "title": "UpdateStatus",
         "type": "object"
       },
       "UploadInfo": {
@@ -14344,6 +14438,28 @@
           "path"
         ],
         "title": "WorkspaceRepo",
+        "type": "object"
+      },
+      "agent_dashboard__bridge__models__UpdateRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "UpdateRequest",
+        "type": "object"
+      },
+      "agent_dashboard__runtime__terok__feature__UpdateRequest": {
+        "properties": {
+          "move": {
+            "default": false,
+            "title": "Move",
+            "type": "boolean"
+          }
+        },
+        "title": "UpdateRequest",
         "type": "object"
       }
     }
@@ -17193,7 +17309,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateRequest"
+                "$ref": "#/components/schemas/agent_dashboard__bridge__models__UpdateRequest"
               }
             }
           },
@@ -19216,7 +19332,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UpdateRequest"
+                "$ref": "#/components/schemas/agent_dashboard__bridge__models__UpdateRequest"
               }
             }
           },
@@ -19281,6 +19397,49 @@
           }
         },
         "summary": "Cancel Job",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/jobs/{job_id}/why": {
+      "get": {
+        "description": "Why a job waits (asked in Slurm) or why it never started.",
+        "operationId": "job_why_api_compute_jobs__job_id__why_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobWhy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Job Why",
         "tags": [
           "bridge"
         ]
@@ -23217,6 +23376,82 @@
           }
         },
         "summary": "Authenticate Provider",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/api/runtimes/terok/setup": {
+      "post": {
+        "description": "Open a terminal window running ``terok setup``, which repairs terok's own files (after a\nterok update, or when another terok changed them).",
+        "operationId": "set_up_terok_api_runtimes_terok_setup_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Set Up Terok",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/api/runtimes/terok/update": {
+      "get": {
+        "operationId": "update_status_api_runtimes_terok_update_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Update Status",
+        "tags": [
+          "runtimes"
+        ]
+      },
+      "post": {
+        "description": "Build the images of the dashboard's terok projects with the current releases of the agent\nprograms (Claude Code, Codex, ...); takes minutes and goes on in the background.",
+        "operationId": "update_agent_programs_api_runtimes_terok_update_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/agent_dashboard__runtime__terok__feature__UpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Agent Programs",
         "tags": [
           "runtimes"
         ]

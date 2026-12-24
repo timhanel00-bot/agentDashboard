@@ -796,6 +796,10 @@ class Partition(DomainModel):
     mixed: int = 0
     allocated: int = 0
     shapes: list[NodeShape] = Field(default_factory=list)
+    # The Slurm account a job must name here, "" when the user's default one will do; not
+    # ``allowed``: none of the user's accounts may use it.
+    account: str = ""
+    allowed: bool = True
     # The job kinds of the machine that use it.
     kinds: list[str] = Field(default_factory=list)
 
@@ -898,6 +902,17 @@ class SlurmJob(DomainModel):
     request: dict[str, int | str] = Field(default_factory=dict)
     # The machine's job kind it was submitted as ('' on a machine without kinds).
     job_kind: str = ""
+
+
+class JobWhy(DomainModel):
+    """Why a job waits or never started, as far as anyone can tell."""
+
+    text: str = ""
+    # What to do about it; "" when there is nothing to do but wait.
+    fix: str = ""
+    # Slurm's own word for it, and when it expects to start the job.
+    reason: str = ""
+    estimated_start: str | None = None
 
 
 class SharedJobRequest(DomainModel):

@@ -10,6 +10,7 @@ import { create } from 'zustand';
 import { api, unwrap } from '../api/client';
 import type { AgentNode, Schemas } from '../api/types';
 import { Button, ErrorText, Row } from '../ui';
+import { isSetupError, SetUpTerokButton } from './repair';
 import { startAgent } from './startAgent';
 import { onEvent, useDashboard } from './store';
 
@@ -87,6 +88,7 @@ export function VaultRecovery({ agent }: { agent: AgentNode }) {
   const dismiss = useVault((s) => s.dismiss);
   const [error, setError] = useState<unknown>(null);
   if (agent.state === 'error' && isVaultError(agent.error)) return <UnlockVaultButton />;
+  if (agent.state === 'error' && isSetupError(agent.error)) return <SetUpTerokButton />;
   if (!cleared || (agent.state !== 'stopped' && agent.state !== 'created')) return null;
   return (
     <div className="ad-vault-recovery" role="status">

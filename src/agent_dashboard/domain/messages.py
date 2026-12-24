@@ -27,6 +27,7 @@ AttentionKind = Literal[
     "bridge",
     "folder",
     "cleanup",
+    "signin",
 ]
 
 

@@ -14,6 +14,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import traceback
 
@@ -400,13 +401,38 @@ def cmd_provision(name: str, shared: str, upstream: str, sources_json: str = "[]
     return info
 
 
-def cmd_build_image(name: str) -> dict:
-    """Build the project's images (only when no identical image could be reused)."""
+def cmd_build_image(name: str, refresh: str = "") -> dict:
+    """Build the project's images (only when no identical image could be reused); ``refresh``
+    fetches the current releases of the agent programs instead of the cached ones."""
     from terok.lib.orchestration.image import build_images
 
     _check_provisioned_name(name)
-    build_images(name)
+    build_images(name, refresh_agents=bool(refresh))
     return {"image": "built"}
+
+
+def cmd_supervision(container: str) -> dict:
+    """Which of terok's own services for a started container never came up (the vault, which
+    signs the agent in, and the git gate), and the last error in their log."""
+    import subprocess
+
+    from terok.lib.core.config import make_sandbox_config
+    from terok_sandbox.supervision import verify_supervision
+
+    def container_id() -> str | None:
+        done = subprocess.run(
+            ["podman", "inspect", "--format", "{{.Id}}", container],
+            capture_output=True, text=True, timeout=30, check=False,
+        )  # fmt: skip
+        return done.stdout.strip() or None
+
+    found = verify_supervision(make_sandbox_config(), container, find_container_id=container_id)
+    log, why = found.supervisor_log, ""
+    if log is not None and log.is_file():
+        lines = log.read_text(errors="replace")[-20000:].splitlines()
+        errors = [x.strip() for x in lines if re.match(r"\s*[\w.]*(Error|Exception)\b.*:", x)]
+        why = errors[-1][:500] if errors else ""
+    return {"missing": [e.service for e in found.missing], "why": why, "log": str(log or "")}
 
 
 def cmd_image_status(name: str) -> dict:
@@ -503,6 +529,7 @@ COMMANDS = {
     "provision": cmd_provision,
     "build-image": cmd_build_image,
     "image-status": cmd_image_status,
+    "supervision": cmd_supervision,
     "deprovision": cmd_deprovision,
     "claude-api-key": cmd_claude_api_key,
 }

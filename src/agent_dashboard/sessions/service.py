@@ -11,6 +11,7 @@ Extension points (append to the lists from your package's ``register(services)``
   agent's role instructions on every start (network instructions, skill index, ...).
 * ``on_started`` / ``on_stopped``: ``async fn(agent)`` after a session opened / after a stop.
 * ``on_turn_end``: ``async fn(agent_id)`` after each turn, before the next queue entry.
+* ``on_turn_result``: ``async fn(agent_id, error)`` after that, "" for a turn without an error.
 * ``on_permission_request``: ``async fn(agent_id, request)``; WP-F decides policy and UX.
 * ``on_session_died``: ``async fn(agent_id, message)`` when the agent process ended by itself
   (``AgentSession.alive`` turned false). The agent is then in ``error``, its queue is kept
@@ -156,6 +157,8 @@ class SessionService:
         self.on_turn_end: list[TurnEndHook] = []
         self.on_permission_request: list[PermissionHook] = []
         self.on_session_died: list[DiedHook] = []
+        # ``async fn(agent_id, message)`` after a turn: the error it ended with, "" without one.
+        self.on_turn_result: list[DiedHook] = []
         # ``async fn(agent_id, message)`` after a start failed (the agent is in ``error``).
         self.on_start_failed: list[DiedHook] = []
         # ``fn(entry)`` after a prompt was queued (the fan-out policy reads the user's prompts).
@@ -757,6 +760,7 @@ class SessionService:
                     data={"text": entry.text, "source": entry.source, "entry": entry.id},
                 )
             )
+            failure = ""
             try:
                 stop_reason = await run.session.prompt(cli_text(entry))
             except asyncio.CancelledError:
@@ -764,7 +768,7 @@ class SessionService:
             except Exception as exc:
                 log.warning("turn of %s failed: %s", run.agent_id, exc)
                 run.session.emit(SessionEvent(kind="error", data={"message": str(exc)}))
-                stop_reason = "error"
+                stop_reason, failure = "error", str(exc) or "the turn failed"
             died = not run.session.alive
             run.session.emit(SessionEvent(kind="turn_end", data={"stop_reason": stop_reason}))
             await run.turn_done
@@ -796,6 +800,7 @@ class SessionService:
                 except Exception:
                     log.exception("auto-compaction of %s failed", run.agent_id)
                 await self._run_hooks(self.on_turn_end, run.agent_id)
+                await self._run_hooks(self.on_turn_result, run.agent_id, failure)
             finally:
                 run.settling = False
             self._refresh_state(run.agent_id)

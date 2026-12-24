@@ -516,7 +516,7 @@ export function EnvForm({ machine, gateway, image: initial }: { machine: Unit; g
         name: name.trim(),
         image: image.trim() || null,
         gpus: gpus as ('nvidia' | 'amd' | 'intel')[],
-        idle_stop: Number(idle),
+        idle_stop: machine.jobs ? 0 : Number(idle),
         offer: like ? 'like_machine' : null,
         ...Object.fromEntries(set),
       });
@@ -571,13 +571,15 @@ export function EnvForm({ machine, gateway, image: initial }: { machine: Unit; g
       </div>
       <GpuNote gpus={gpus} image={image} />
       <LimitsField unit={machine} gateway={gateway} value={limits} inherited={limitsOf(machine)} disabled={busy} onChange={setLimits} />
-      <Select
-        aria-label="Idle stop"
-        options={IDLE.map((o) => ({ ...o, label: `Stop ${o.label}` }))}
-        value={idle}
-        disabled={busy}
-        onChange={(e) => setIdle(e.target.value)}
-      />
+      {!machine.jobs && (
+        <Select
+          aria-label="Idle stop"
+          options={IDLE.map((o) => ({ ...o, label: `Stop ${o.label}` }))}
+          value={idle}
+          disabled={busy}
+          onChange={(e) => setIdle(e.target.value)}
+        />
+      )}
       <Checkbox label={`Offer it where ${machineName} is offered`} checked={like} disabled={busy} onChange={setLike} />
       <Advanced summary={machine.runtime === 'apptainer' ? 'home folder, start, build' : 'home folder, start'}>
         <MoreOptions machine={machine} value={more} disabled={busy} onChange={setMore} />

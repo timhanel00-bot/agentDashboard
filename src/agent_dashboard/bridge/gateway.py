@@ -411,6 +411,17 @@ class GatewayClient:
     async def cancel_job(self, job_id: str) -> None:
         await self.call("POST", f"/v1/jobs/{_q(job_id)}/cancel", {})
 
+    async def job(self, job_id: str) -> dict[str, Any] | None:
+        result = await self.call("GET", "/v1/jobs")
+        found = [j for j in result.get("jobs", []) if isinstance(j, dict)]
+        return next((j for j in found if j.get("job_id") == job_id), None)
+
+    async def diagnose(self, job_id: str) -> dict[str, Any]:
+        """Slurm's reason why a job waits, asked over the open login."""
+        return await self.call(
+            "POST", f"/v1/jobs/{_q(job_id)}/diagnose", {}, timeout=CONNECT_TIMEOUT_S
+        )
+
     async def preview(
         self, unit: str, overrides: dict[str, Any], queue: str | None = None
     ) -> dict[str, Any]:

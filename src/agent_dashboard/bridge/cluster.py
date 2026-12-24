@@ -1,4 +1,5 @@
-"""Ask a machine's login host about its Slurm cluster: partitions, nodes, the home directory.
+"""Ask a machine's login host about its Slurm cluster: partitions, nodes, who may use them, and
+where a folder really is.
 
 computeMCP answers questions about partitions only for queues that are configured already, so it
 cannot say what there is to choose from. The dashboard asks itself, the way it looks for
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import shlex
 from typing import Any
 
 from agent_dashboard.bridge.gateway import GatewayFiles, TargetConfig
@@ -29,16 +31,26 @@ _GPU = re.compile(r"gpu(?::([A-Za-z0-9][A-Za-z0-9_.-]*))?:(\d+)")
 _LIMIT = re.compile(r"(?:(\d+)-)?(\d+)(?::(\d+))?(?::(\d+))?")
 
 # One line per partition and kind of node: name, up or down, time limit, nodes, their state,
-# CPUs, MiB and generic resources of one node. A login shell, because sites put Slurm on its PATH.
+# CPUs, MiB and generic resources of one node; then the partitions' rules and the user's Slurm
+# accounts. A login shell, because sites put Slurm on its PATH. The home directory without links:
+# computeMCP refuses a storage folder that is reached through one.
 _SCRIPT = r"""
 M=__MARK__
-printf '\n%s home %s\n' "$M" "$HOME"
-if ! OUT=$(bash -lc 'sinfo -a -h -e -o "@%R|%a|%l|%D|%T|%c|%m|%G"' </dev/null 2>/dev/null); then
+printf '\n%s home %s\n' "$M" "$(readlink -f -- "$HOME" || printf '%s' "$HOME")"
+if ! OUT=$(bash -lc 'sinfo -a -h -e -o "@%R|%a|%l|%D|%T|%c|%m|%G" || exit 1
+    me=$(id -un)
+    timeout 10 scontrol -o show partition | sed -n "s/^PartitionName=/@@rule /p"
+    timeout 10 sacctmgr -nP show assoc user="$me" format=account | sed "s/^/@@account /"
+    timeout 10 sacctmgr -nP show user "$me" format=defaultaccount | sed "s/^/@@default /"
+    exit 0' </dev/null 2>/dev/null); then
     printf '\n%s failed\n' "$M"
     exit 0
 fi
 printf '%s\n' "$OUT" | while IFS= read -r L; do
-    case $L in @*) printf '%s row %s\n' "$M" "${L#@}" ;; esac
+    case $L in
+    @@*) printf '%s %s\n' "$M" "${L#@@}" ;;
+    @*) printf '%s row %s\n' "$M" "${L#@}" ;;
+    esac
 done
 printf '\n%s done\n' "$M"
 """
@@ -50,6 +62,35 @@ NO_SLURM = (
 
 def script(mark: str) -> str:
     return _SCRIPT.replace("__MARK__", mark, 1)
+
+
+def _path(text: str) -> str:
+    """An absolute path a host answered with, "" for anything else."""
+    return text if len(text) <= 300 and _HOME.fullmatch(text) and ".." not in text else ""
+
+
+def _account(rule: str, accounts: list[str], default: str) -> str | None:
+    """The Slurm account a job must name to be let into a partition with ``rule`` (one line of
+    ``scontrol show partition``): "" when the user's default one is, None when none of theirs is."""
+    fields = dict(f.split("=", 1) for f in rule.split() if "=" in f)
+    allowed, denied = (
+        {
+            a.lower()
+            for a in fields.get(key, "").split(",")
+            if a and a.upper() not in ("ALL", "(NULL)")
+        }
+        for key in ("AllowAccounts", "DenyAccounts")
+    )
+    if not accounts or not (allowed or denied):
+        return ""
+    mine = (
+        [a for a in accounts if a in allowed]
+        if allowed
+        else [a for a in accounts if a not in denied]
+    )
+    if default in mine:
+        return ""
+    return mine[0] if mine else None
 
 
 def _minutes(text: str) -> int | None:
@@ -82,10 +123,20 @@ def parse(out: str, mark: str) -> Partitions | None:
         return None
     result, found = Partitions(), {}
     shapes: dict[str, dict[tuple[Any, ...], int]] = {}
+    rules: dict[str, str] = {}
+    accounts: list[str] = []
+    default = ""
     for line in said[:MAX_ROWS]:
         word, _, rest = line.partition(" ")
-        if word == "home" and len(rest) <= 300 and _HOME.fullmatch(rest) and ".." not in rest:
-            result.home = rest
+        if word == "home":
+            result.home = _path(rest)
+        elif word == "rule":
+            name, _, rule = rest.partition(" ")
+            rules[name] = rule
+        elif word == "account" and _NAME.fullmatch(rest) and rest.lower() not in accounts:
+            accounts.append(rest.lower())
+        elif word == "default" and _NAME.fullmatch(rest):
+            default = rest.lower()
         elif word == "failed":
             result.problem = NO_SLURM
         elif word == "row":
@@ -114,6 +165,8 @@ def parse(out: str, mark: str) -> Partitions | None:
             for (c, g, t, m), n in sorted(shapes[name].items(), key=lambda s: -s[1])
             if c and m
         ]
+        account = _account(rules.get(name, ""), accounts, default)
+        row.account, row.allowed = account or "", account is not None
     result.partitions = [found[name] for name in sorted(found)]
     if not result.partitions and not result.problem:
         result.problem = NO_SLURM
@@ -136,3 +189,18 @@ async def read(files: GatewayFiles, cfg: TargetConfig, run: Run = run) -> Partit
     except (OSError, ValueError) as exc:
         return Partitions(problem=f"The dashboard could not start ssh: {exc}")
     return parse(out, mark) or Partitions(problem=_no_login(code, err, cfg))
+
+
+async def real_path(files: GatewayFiles, cfg: TargetConfig, path: str, run: Run = run) -> str:
+    """``path`` on the machine without links in it (its last parts need not exist); "" when the
+    machine cannot be asked."""
+    if not cfg.host or cfg.interactive_auth or not _path(path):
+        return ""
+    mark = f"agentdash-{secrets.token_hex(8)}"
+    ask = f"printf '\\n%s path %s\\n' {mark} \"$(readlink -m -- {shlex.quote(path)})\"\n"
+    try:
+        _, out, _ = await run(ssh_argv(files, cfg), ask, TIMEOUT_S)
+    except (OSError, ValueError):
+        return ""
+    head = f"{mark} path "
+    return next((_path(x[len(head) :]) for x in out.splitlines() if x.startswith(head)), "")

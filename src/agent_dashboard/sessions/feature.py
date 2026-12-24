@@ -38,6 +38,17 @@ def register(services: Services) -> None:
             return
         attention.raise_item(agent_id, "error", message)
 
+    async def started(agent: AgentNode) -> None:
+        # The agent runs again: what kept it from starting is over.
+        try:
+            attention = services.get("attention")
+        except LookupError:
+            return
+        for item in attention.list(agent=agent.id):
+            if item.kind == "error" and item.summary.startswith("start failed: "):
+                attention.resolve(item.id)
+
+    services.sessions.on_started.append(started)
     services.sessions.on_session_died.append(raise_died)
     services.sessions.on_start_failed.append(raise_died)
 

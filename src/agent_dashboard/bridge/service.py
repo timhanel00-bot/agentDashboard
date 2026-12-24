@@ -89,6 +89,7 @@ from agent_dashboard.bridge.models import (
     JobKind,
     JobKinds,
     JobKindsUpdate,
+    JobWhy,
     NewEnvironment,
     NewTarget,
     OfferEntry,
@@ -270,6 +271,13 @@ class AgentTrack:
     refreshed: float = 0.0
 
 
+# Slurm's reasons that pass by themselves; any other one is shown with its own name.
+WAITS = {
+    "Resources": "All nodes it could run on are busy. Slurm starts it when one has room.",
+    "Priority": "Other jobs of the partition come first.",
+    "None": "Slurm has not looked at it yet.",
+}
+
 UPDATE_FIRST = (
     "The computeMCP gateway still has its configuration in the old format. Press Update "
     "computeMCP on the gateway card first."
@@ -313,6 +321,7 @@ class BridgeService:
         self._searched: dict[str, str] = {}
         self.search_host: Any = runtime_search.search
         self.read_cluster: Any = cluster.read
+        self.real_path: Any = cluster.real_path
 
     # ------------------------------------------------------------------ targets
 
@@ -645,7 +654,8 @@ class BridgeService:
             values["image"] = ("docker://" if cfg.runtime == "apptainer" else "") + body.image
         if body.gpus is not None:
             values["gpus"] = list(body.gpus)
-        if body.idle_stop or (change and body.idle_stop is not None):
+        # A Slurm machine's environment has no idle stop; computeMCP refuses the key there.
+        if not cfg.multijob and (body.idle_stop or (change and body.idle_stop is not None)):
             values["idle_stop"] = body.idle_stop
         limits = self._limit_values(body, unset=change)
         if any(v is not None for v in limits.values()):
@@ -1080,9 +1090,11 @@ class BridgeService:
 
     async def _full_storage(self, cfg: TargetConfig, storage: str) -> str:
         """A Slurm machine's storage folder with its full path: computeMCP takes no ``$HOME``
-        there, and only the machine knows it."""
-        if not storage or storage.startswith("/"):
+        there and refuses a path through a link, and only the machine knows both."""
+        if not storage:
             return storage
+        if storage.startswith("/"):
+            return await self.real_path(self.gateway.files, cfg, storage) or storage
         home = (await self.read_cluster(self.gateway.files, cfg)).home
         if not home:
             raise HTTPException(
@@ -1424,6 +1436,79 @@ class BridgeService:
         return SharedJobResult(
             job=_job(job, unit, owners) if isinstance(job, dict) else None, note=note
         )
+
+    async def job_why(self, job_id: str) -> JobWhy:
+        """Why a job waits or never started: Slurm's reason, or what the dashboard finds on the
+        login host when the gateway only says that preparing it failed."""
+        try:
+            job = await self.gateway.job(job_id)
+        except GatewayError as exc:
+            raise HTTPException(409, f"The gateway does not answer: {exc.message}") from exc
+        if job is None:
+            raise HTTPException(404, "The gateway does not know this job any more.")
+        _, configs = await self._target_info()
+        machine = configs.get(str(job.get("target") or ""))
+        ended = str(job.get("terminal_reason") or "")
+        if job.get("state") == "terminal":
+            if ended.endswith("prepare_failed") and machine is not None:
+                return await self._why_unprepared(machine)
+            return JobWhy()
+        if job.get("state") != "pending":
+            return JobWhy()
+        try:
+            said = await self.gateway.diagnose(job_id)
+        except GatewayError as exc:
+            return JobWhy(text=f"Slurm could not be asked why it waits: {exc.message}")
+        if said.get("unavailable"):
+            return JobWhy(text="Slurm can only be asked why it waits while the login is open.")
+        reason = str(said.get("reason") or "")
+        why = JobWhy(
+            reason=reason,
+            text=WAITS.get(reason, f"Slurm holds it back: {reason}." if reason else ""),
+            estimated_start=str(said.get("estimated_start") or "") or None,
+        )
+        if reason and reason not in WAITS and machine is not None:
+            why.fix = await self._account_fix(machine, str(job.get("queue") or ""), configs)
+        return why
+
+    async def _why_unprepared(self, machine: TargetConfig) -> JobWhy:
+        text = (
+            "computeMCP could not prepare the container on the login host, so Slurm never got it."
+        )
+        real = await self.real_path(self.gateway.files, machine, machine.storage)
+        if real and real != machine.storage:
+            return JobWhy(
+                text=f"{text} The storage folder {machine.storage} is reached through a link, "
+                "which computeMCP refuses.",
+                fix=f"Set the storage folder to {real} in the machine's Slurm settings.",
+            )
+        return JobWhy(
+            text=text,
+            fix="The gateway does not pass on the exact error. Check that the storage folder "
+            f"{machine.storage} is writable with space left, and that the login host has "
+            "Apptainer.",
+        )
+
+    async def _account_fix(
+        self, machine: TargetConfig, kind_name: str, configs: dict[str, TargetConfig]
+    ) -> str:
+        """What to change when the job kind's account may not use its partition."""
+        kinds = await asyncio.to_thread(self._read_kinds, machine, configs)
+        kind = next((k for k in kinds.kinds if k.name == kind_name), None)
+        if kind is None:
+            return ""
+        found = (await self.read_cluster(self.gateway.files, machine)).partitions
+        row = next((p for p in found if p.name == kind.partition), None)
+        if row is None:
+            return ""
+        if not row.allowed:
+            return f"None of your Slurm accounts may use the partition {row.name}: choose another."
+        if row.account and row.account != kind.account:
+            return (
+                f"The partition {row.name} does not take the account of this job. Cancel it, set "
+                f"the account {row.account} in the job kind {kind.name}, and start it again."
+            )
+        return ""
 
     async def cancel_job(self, job_id: str) -> None:
         try:
