@@ -1737,6 +1737,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/compute/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share Folder
+         * @description The user gives an agent that has the bridge open a folder it did not ask for.
+         */
+        post: operations["share_folder_api_compute_folders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/folders/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Folder Requests
+         * @description The requests of agents for folders of a Slurm cluster that wait, newest first.
+         */
+        get: operations["list_folder_requests_api_compute_folders_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/folders/requests/{request_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Folder Request
+         * @description The user gives the folder, as asked or only to read. 409 when the request no longer waits,
+         *     or when the gateway cannot look at the folder (then it goes on waiting).
+         */
+        post: operations["approve_folder_request_api_compute_folders_requests__request_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/folders/requests/{request_id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Deny Folder Request */
+        post: operations["deny_folder_request_api_compute_folders_requests__request_id__deny_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/compute/folders/{folder_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Folder
+         * @description Take a folder back; ``running``: the jobs that keep it until they end.
+         */
+        post: operations["revoke_folder_api_compute_folders__folder_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/compute/gateway/restart": {
         parameters: {
             query?: never;
@@ -4004,7 +4102,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "cleanup";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "folder" | "cleanup";
             /**
              * Project
              * @default
@@ -5147,6 +5245,10 @@ export interface components {
         ComputeTopology: {
             /** Entries */
             entries: components["schemas"]["OfferEntry"][];
+            /** Folder Requests */
+            folder_requests: components["schemas"]["FolderRequest"][];
+            /** Folders */
+            folders: components["schemas"]["Folder"][];
             gateway: components["schemas"]["BridgeTargets"];
             /** Job Kinds */
             job_kinds: components["schemas"]["JobKinds"][];
@@ -5640,6 +5742,173 @@ export interface components {
         FactorRequest: {
             /** Factor */
             factor: string;
+        };
+        /**
+         * Folder
+         * @description A folder of a cluster an agent may name in its jobs (computeMCP's data grants). It ends
+         *     when it is revoked or the agent's bridge closes.
+         */
+        Folder: {
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "ro" | "rw";
+            /** Agent */
+            agent: string;
+            /**
+             * Agent Name
+             * @default
+             */
+            agent_name: string;
+            /** Approved At */
+            approved_at: string | null;
+            /**
+             * Approved By
+             * @default
+             */
+            approved_by: string;
+            /**
+             * Approved By Name
+             * @default
+             */
+            approved_by_name: string;
+            /**
+             * Handle
+             * @default
+             */
+            handle: string;
+            /** Id */
+            id: string;
+            /** Machine */
+            machine: string;
+            /**
+             * Mount Path
+             * @default
+             */
+            mount_path: string;
+            /** Path */
+            path: string;
+            /** Unit */
+            unit: string;
+            /**
+             * Unit Name
+             * @default
+             */
+            unit_name: string;
+        };
+        /**
+         * FolderApproval
+         * @description ``access``: ``ro`` gives reading only although writing was asked for; null: as asked.
+         */
+        FolderApproval: {
+            /** Access */
+            access?: ("ro" | "rw") | null;
+        };
+        /** FolderDenial */
+        FolderDenial: {
+            /**
+             * Reason
+             * @default
+             */
+            reason?: string;
+        };
+        /**
+         * FolderRequest
+         * @description An agent's request for a folder of a Slurm cluster (computeMCP's data requests). The
+         *     gateway keeps the request and what follows from it; this is who asked, for the user and the
+         *     agents that decide, and who decided.
+         */
+        FolderRequest: {
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "ro" | "rw";
+            /** Agent */
+            agent: string;
+            /**
+             * Agent Name
+             * @default
+             */
+            agent_name: string;
+            /** Approved Access */
+            approved_access: ("ro" | "rw") | null;
+            /**
+             * Approved Path
+             * @default
+             */
+            approved_path: string;
+            /** Attention */
+            attention: string | null;
+            /** Client */
+            client: string;
+            /** Created At */
+            created_at: string;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Decided By
+             * @default
+             */
+            decided_by: string;
+            /**
+             * Decided By Name
+             * @default
+             */
+            decided_by_name: string;
+            /**
+             * Grant
+             * @default
+             */
+            grant: string;
+            /**
+             * Handle
+             * @default
+             */
+            handle: string;
+            /** Id */
+            id: string;
+            /** Machine */
+            machine: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Path */
+            path: string;
+            /** Project */
+            project: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * State
+             * @default pending
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "denied" | "cancelled" | "ended";
+            /** Unit */
+            unit: string;
+            /**
+             * Unit Name
+             * @default
+             */
+            unit_name: string;
+        };
+        /**
+         * FolderRevoked
+         * @description What ``revoke`` could not end: jobs that run keep the folder until they are over.
+         */
+        FolderRevoked: {
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
         };
         /**
          * ForeignNode
@@ -6511,6 +6780,24 @@ export interface components {
             offer?: string | null;
             /** Sandbox */
             sandbox?: boolean | null;
+        };
+        /**
+         * NewFolder
+         * @description A folder the user gives an agent that has the bridge open.
+         */
+        NewFolder: {
+            /**
+             * Access
+             * @default ro
+             * @enum {string}
+             */
+            access?: "ro" | "rw";
+            /** Agent */
+            agent: string;
+            /** Path */
+            path: string;
+            /** Unit */
+            unit: string;
         };
         /**
          * NewTarget
@@ -12324,6 +12611,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GatewayConfig"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    share_folder_api_compute_folders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFolder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_folder_requests_api_compute_folders_requests_get: {
+        parameters: {
+            query?: {
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderRequest"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_folder_request_api_compute_folders_requests__request_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderApproval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    deny_folder_request_api_compute_folders_requests__request_id__deny_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderDenial"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderRequest"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_folder_api_compute_folders__folder_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                folder_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderRevoked"];
                 };
             };
             /** @description Validation Error */

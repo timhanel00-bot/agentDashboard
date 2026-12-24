@@ -1,5 +1,5 @@
 /** Attention list (drawer) and its header count badge. */
-import { CircleAlert, CircleHelp, FolderGit2, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleHelp, FolderGit2, FolderKey, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
@@ -7,6 +7,7 @@ import { isVaultError, UnlockVaultButton } from '../../app/vault';
 import { Button, EmptyState, ErrorText } from '../../ui';
 import { CleanupActions } from '../board/Cleanup';
 import { BridgeRequestActions } from '../bridge/BridgeRequests';
+import { FolderRequestActions } from '../bridge/FolderRequests';
 import { useCanvas } from '../canvas/canvasStore';
 import { ChangeRequestActions } from '../repos/Changes';
 import { ForgeRequestActions } from '../repos/ForgeRequests';
@@ -26,6 +27,7 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   option: { icon: ToggleLeft, label: 'Option' },
   fanout: { icon: Network, label: 'Fan-out' },
   bridge: { icon: Server, label: 'Compute request' },
+  folder: { icon: FolderKey, label: 'Cluster folder' },
   cleanup: { icon: Trash2, label: 'Task done' },
 };
 
@@ -123,6 +125,7 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
         {item.kind === 'option' && <OptionActions agentId={item.agent} summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
+        {item.kind === 'folder' && <FolderRequestActions itemId={item.id} />}
         {item.kind === 'cleanup' && <CleanupActions itemId={item.id} />}
         <ErrorText error={error} />
       </div>

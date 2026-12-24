@@ -12,6 +12,8 @@ export interface ConfirmRequest {
   title: ReactNode;
   body?: ReactNode;
   confirmLabel?: string;
+  /** What the other button does ('Cancel'); empty: there is only the one button. */
+  cancelLabel?: string;
   danger?: boolean;
 }
 
@@ -79,9 +81,11 @@ export function ConfirmHost() {
         </div>
         {request.body && <div className="ad-dialog__body">{request.body}</div>}
         <div className="ad-dialog__footer">
-          <button type="button" className="ad-btn" onClick={() => settle(false)}>
-            Cancel
-          </button>
+          {request.cancelLabel !== '' && (
+            <button type="button" className="ad-btn" onClick={() => settle(false)}>
+              {request.cancelLabel ?? 'Cancel'}
+            </button>
+          )}
           <button
             ref={confirmRef}
             type="button"

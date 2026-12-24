@@ -150,6 +150,10 @@ class FakeComputeGateway:
         self.up = True
         self.connect_error: str | None = None
         self.factor_ok = "123456"
+        # Folders of Slurm machines: requests and grants by id, and where links lead.
+        self.folder_requests_: dict[str, dict] = {}
+        self.folders_: dict[str, dict] = {}
+        self.links: dict[str, str] = {}
 
     def _units(self) -> dict:
         return self.files.targets()
@@ -350,6 +354,103 @@ class FakeComputeGateway:
             self.jobs_.append(job)
         return {**self.routes[unit], "job": dict(job), "job_id": job["job_id"]}
 
+    # ---------------------------------------------------------------- folders of a cluster
+
+    def ask_folder(self, client: str, path: str, access: str = "ro", reason: str = "why") -> str:
+        """An agent's call of ``computeMCP_data_request``."""
+        assert client in self.clients_, "the gateway refuses a client it does not know"
+        request_id = f"dreq_{len(self.folder_requests_) + 1:016d}"
+        self.folder_requests_[request_id] = {
+            "request_id": request_id,
+            "client": client,
+            "target": next(iter(self.clients_[client]["access"])),
+            "requested_path": path,
+            "requested_access": access,
+            "reason": reason,
+            "created_at": 1767261600.0 + len(self.folder_requests_),
+            "state": "pending",
+        }
+        return request_id
+
+    def _decide_folder(self, request_id: str, state: str, reason: str, actor: str) -> dict:
+        from agent_dashboard.bridge.gateway import GatewayError
+
+        self._check()
+        request = self.folder_requests_[request_id]
+        if request["state"] != "pending":
+            raise GatewayError(409, "request is no longer pending", "request_state_conflict")
+        request.update(state=state, decision_reason=reason, decision_actor=actor)
+        return request
+
+    def _look_at(self, unit: str) -> None:
+        from agent_dashboard.bridge.gateway import GatewayError
+
+        if self.routes[unit]["state"] != "connected":
+            raise GatewayError(409, f"run 'target-open {unit}' first", "route_required")
+
+    def _grant(self, client: str, target: str, path: str, access: str) -> dict:
+        path = self.links.get(path, path)
+        n = len(self.folders_) + 1
+        grant = {
+            "grant_id": f"dgrant_{n:016d}",
+            "handle": f"data_{n:016d}",
+            "client": client,
+            "target": target,
+            "native_path": path,
+            "mount_path": path,
+            "access": access,
+            "approved_at": 1767265200.0,
+            "state": "active",
+        }
+        self.folders_[grant["grant_id"]] = grant
+        return grant
+
+    async def folder_requests(self) -> list[dict]:
+        self._check()
+        return [dict(r) for r in self.folder_requests_.values() if r["state"] == "pending"]
+
+    async def folder_request(self, request_id: str) -> dict:
+        self._check()
+        return dict(self.folder_requests_[request_id])
+
+    async def approve_folder(self, request_id: str, access: str, reason: str) -> dict:
+        self._check()
+        request = self.folder_requests_[request_id]
+        self._look_at(request["target"])
+        self._decide_folder(request_id, "approved", reason, "admin")
+        grant = self._grant(request["client"], request["target"], request["requested_path"], access)
+        request.update(
+            approved_path=grant["native_path"],
+            approved_mount_path=grant["mount_path"],
+            approved_access=access,
+            handle=grant["handle"],
+            grant_id=grant["grant_id"],
+        )
+        return dict(request)
+
+    async def deny_folder(self, request_id: str, reason: str) -> None:
+        self._decide_folder(request_id, "denied", reason, "admin")
+
+    async def cancel_folder(self, request_id: str, reason: str) -> None:
+        self._decide_folder(request_id, "cancelled", reason, "admin")
+
+    async def folder_grants(self) -> list[dict]:
+        self._check()
+        return [dict(g) for g in self.folders_.values() if g["state"] == "active"]
+
+    async def share_folder(
+        self, unit: str, client_id: str, path: str, access: str, reason: str
+    ) -> dict:
+        self._check()
+        self._look_at(unit)
+        return dict(self._grant(client_id, self._units()[unit].gateway_target, path, access))
+
+    async def revoke_folder(self, grant_id: str, reason: str) -> dict:
+        self._check()
+        self.folders_[grant_id].update(state="revoked", reason=reason)
+        running = [j["job_id"] for j in self.jobs_ if j["state"] == "ready"]
+        return {"affected": {"queued": [], "in_flight": [], "running": running}}
+
     async def reload(self) -> None:
         """Takes over the targets and clients of the configuration (with its includes);
         refuses one the gateway would."""
@@ -381,6 +482,9 @@ class FakeComputeGateway:
                     if not grant["environments"] or set(grant["environments"]) - set(known):
                         raise GatewayError(400, f"[clients.{name}] unknown environment of {queue}")
         self.clients_ = config.get("clients", {})
+        for grant in self.folders_.values():
+            if grant["client"] not in self.clients_:
+                grant["state"] = "revoked"
         self._sync_routes()
 
     def enrolled(self) -> list[str]:

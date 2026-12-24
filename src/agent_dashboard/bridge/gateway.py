@@ -25,15 +25,19 @@ DEFAULT_PORT = 2222
 # Gateway calls that may log into a target (2FA, slow Slurm allocations) get this long.
 CONNECT_TIMEOUT_S = 600.0
 STATUS_TIMEOUT_S = 10.0
+# Looking at a folder on the cluster, on storage that may be slow.
+FOLDER_TIMEOUT_S = 90.0
 
 
 class GatewayError(Exception):
-    """A failed gateway call; ``status`` is the HTTP status (0: not reachable)."""
+    """A failed gateway call; ``status`` is the HTTP status (0: not reachable), ``code`` the
+    gateway's own name for the problem when it gives one."""
 
-    def __init__(self, status: int, message: str) -> None:
+    def __init__(self, status: int, message: str, code: str = "") -> None:
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code
 
 
 def config_dir() -> Path:
@@ -428,6 +432,63 @@ class GatewayClient:
             "POST", f"/v1/targets/{_q(target)}/shared", {}, timeout=CONNECT_TIMEOUT_S
         )
 
+    # ------------------------------------------------------------------ folders of a cluster
+
+    async def _pages(self, path: str) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        cursor = ""
+        while True:
+            more = f"&cursor={_q(cursor)}" if cursor else ""
+            page = await self.call("GET", f"{path}&limit=200{more}")
+            found += [i for i in page.get("items") or [] if isinstance(i, dict)]
+            cursor = str(page.get("next_cursor") or "")
+            if not cursor:
+                return found
+
+    async def folder_requests(self) -> list[dict[str, Any]]:
+        """The requests of every client that wait for a decision."""
+        return await self._pages("/v1/data/requests?status=pending")
+
+    async def folder_request(self, request_id: str) -> dict[str, Any]:
+        return await self.call("GET", f"/v1/data/requests/{_q(request_id)}")
+
+    async def approve_folder(self, request_id: str, access: str, reason: str) -> dict[str, Any]:
+        """The gateway looks at the folder over the machine's open login first."""
+        return await self.call(
+            "POST",
+            f"/v1/data/requests/{_q(request_id)}/approve",
+            {"access": access, "reason": reason},
+            timeout=FOLDER_TIMEOUT_S,
+        )
+
+    async def deny_folder(self, request_id: str, reason: str) -> None:
+        await self.call("POST", f"/v1/data/requests/{_q(request_id)}/deny", {"reason": reason})
+
+    async def cancel_folder(self, request_id: str, reason: str) -> None:
+        await self.call("POST", f"/v1/data/requests/{_q(request_id)}/cancel", {"reason": reason})
+
+    async def folder_grants(self) -> list[dict[str, Any]]:
+        """The folders clients have now."""
+        return await self._pages("/v1/data/grants?status=active")
+
+    async def share_folder(
+        self, unit: str, client_id: str, path: str, access: str, reason: str
+    ) -> dict[str, Any]:
+        """Give a client a folder it did not ask for."""
+        target, _ = self._place(unit)
+        body = {
+            "target": target,
+            "for_client": client_id,
+            "path": path,
+            "access": access,
+            "reason": reason,
+        }
+        return await self.call("POST", "/v1/data/grants", body, timeout=FOLDER_TIMEOUT_S)
+
+    async def revoke_folder(self, grant_id: str, reason: str) -> dict[str, Any]:
+        """Take a folder back; the answer names the jobs that still have it (``affected``)."""
+        return await self.call("POST", f"/v1/data/grants/{_q(grant_id)}/revoke", {"reason": reason})
+
     async def reload(self) -> None:
         await self.call("POST", "/v1/reload", {})
 
@@ -452,13 +513,14 @@ def _send(request: urllib.request.Request, timeout: float) -> dict[str, Any]:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read()
     except urllib.error.HTTPError as exc:
-        text = exc.read().decode(errors="replace").strip()
+        text, code = exc.read().decode(errors="replace").strip(), ""
         try:
             parsed = json.loads(text)
             text = str(parsed.get("error") or parsed.get("message") or text)
+            code = str(parsed.get("code") or "")
         except (ValueError, AttributeError):
             pass
-        raise GatewayError(exc.code, text[:500] or exc.reason) from None
+        raise GatewayError(exc.code, text[:500] or exc.reason, code) from None
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
         reason = getattr(exc, "reason", exc)
         raise GatewayError(0, f"the computeMCP gateway is not reachable: {reason}") from None

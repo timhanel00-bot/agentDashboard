@@ -1188,6 +1188,7 @@
               "option",
               "fanout",
               "bridge",
+              "folder",
               "cleanup"
             ],
             "title": "Kind",
@@ -3760,6 +3761,20 @@
             "title": "Entries",
             "type": "array"
           },
+          "folder_requests": {
+            "items": {
+              "$ref": "#/components/schemas/FolderRequest"
+            },
+            "title": "Folder Requests",
+            "type": "array"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/Folder"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
           "gateway": {
             "$ref": "#/components/schemas/BridgeTargets"
           },
@@ -3806,7 +3821,9 @@
           "entries",
           "jobs",
           "job_kinds",
-          "mandates"
+          "mandates",
+          "folder_requests",
+          "folders"
         ],
         "title": "ComputeTopology",
         "type": "object"
@@ -5049,6 +5066,311 @@
           "factor"
         ],
         "title": "FactorRequest",
+        "type": "object"
+      },
+      "Folder": {
+        "description": "A folder of a cluster an agent may name in its jobs (computeMCP's data grants). It ends\nwhen it is revoked or the agent's bridge closes.",
+        "properties": {
+          "access": {
+            "enum": [
+              "ro",
+              "rw"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "agent_name": {
+            "default": "",
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "approved_by": {
+            "default": "",
+            "title": "Approved By",
+            "type": "string"
+          },
+          "approved_by_name": {
+            "default": "",
+            "title": "Approved By Name",
+            "type": "string"
+          },
+          "handle": {
+            "default": "",
+            "title": "Handle",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "mount_path": {
+            "default": "",
+            "title": "Mount Path",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_name": {
+            "default": "",
+            "title": "Unit Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "handle",
+          "agent",
+          "agent_name",
+          "unit",
+          "unit_name",
+          "machine",
+          "path",
+          "mount_path",
+          "access",
+          "approved_at",
+          "approved_by",
+          "approved_by_name"
+        ],
+        "title": "Folder",
+        "type": "object"
+      },
+      "FolderApproval": {
+        "description": "``access``: ``ro`` gives reading only although writing was asked for; null: as asked.",
+        "properties": {
+          "access": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ro",
+                  "rw"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access"
+          }
+        },
+        "title": "FolderApproval",
+        "type": "object"
+      },
+      "FolderDenial": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "FolderDenial",
+        "type": "object"
+      },
+      "FolderRequest": {
+        "description": "An agent's request for a folder of a Slurm cluster (computeMCP's data requests). The\ngateway keeps the request and what follows from it; this is who asked, for the user and the\nagents that decide, and who decided.",
+        "properties": {
+          "access": {
+            "enum": [
+              "ro",
+              "rw"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "agent_name": {
+            "default": "",
+            "title": "Agent Name",
+            "type": "string"
+          },
+          "approved_access": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ro",
+                  "rw"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Access"
+          },
+          "approved_path": {
+            "default": "",
+            "title": "Approved Path",
+            "type": "string"
+          },
+          "attention": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention"
+          },
+          "client": {
+            "title": "Client",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "default": "",
+            "title": "Decided By",
+            "type": "string"
+          },
+          "decided_by_name": {
+            "default": "",
+            "title": "Decided By Name",
+            "type": "string"
+          },
+          "grant": {
+            "default": "",
+            "title": "Grant",
+            "type": "string"
+          },
+          "handle": {
+            "default": "",
+            "title": "Handle",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "default": "pending",
+            "enum": [
+              "pending",
+              "approved",
+              "denied",
+              "cancelled",
+              "ended"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_name": {
+            "default": "",
+            "title": "Unit Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "agent",
+          "agent_name",
+          "unit",
+          "unit_name",
+          "machine",
+          "client",
+          "path",
+          "access",
+          "reason",
+          "state",
+          "created_at",
+          "decided_at",
+          "decided_by",
+          "decided_by_name",
+          "note",
+          "approved_path",
+          "approved_access",
+          "handle",
+          "grant",
+          "attention"
+        ],
+        "title": "FolderRequest",
+        "type": "object"
+      },
+      "FolderRevoked": {
+        "description": "What ``revoke`` could not end: jobs that run keep the folder until they are over.",
+        "properties": {
+          "running": {
+            "default": 0,
+            "title": "Running",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "title": "FolderRevoked",
         "type": "object"
       },
       "ForeignNode": {
@@ -7359,6 +7681,46 @@
           "name"
         ],
         "title": "NewEnvironment",
+        "type": "object"
+      },
+      "NewFolder": {
+        "description": "A folder the user gives an agent that has the bridge open.",
+        "properties": {
+          "access": {
+            "default": "ro",
+            "enum": [
+              "ro",
+              "rw"
+            ],
+            "title": "Access",
+            "type": "string"
+          },
+          "agent": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Agent",
+            "type": "string"
+          },
+          "path": {
+            "maxLength": 1000,
+            "minLength": 2,
+            "pattern": "^/[^\\x00-\\x1f\\x7f]*$",
+            "title": "Path",
+            "type": "string"
+          },
+          "unit": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "unit",
+          "path"
+        ],
+        "title": "NewFolder",
         "type": "object"
       },
       "NewTarget": {
@@ -18597,6 +18959,250 @@
           }
         },
         "summary": "Save Session Limits",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/folders": {
+      "post": {
+        "description": "The user gives an agent that has the bridge open a folder it did not ask for.",
+        "operationId": "share_folder_api_compute_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFolder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Folder"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Share Folder",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/folders/requests": {
+      "get": {
+        "description": "The requests of agents for folders of a Slurm cluster that wait, newest first.",
+        "operationId": "list_folder_requests_api_compute_folders_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "project",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FolderRequest"
+                  },
+                  "title": "Response List Folder Requests Api Compute Folders Requests Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Folder Requests",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/folders/requests/{request_id}/approve": {
+      "post": {
+        "description": "The user gives the folder, as asked or only to read. 409 when the request no longer waits,\nor when the gateway cannot look at the folder (then it goes on waiting).",
+        "operationId": "approve_folder_request_api_compute_folders_requests__request_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Folder Request",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/folders/requests/{request_id}/deny": {
+      "post": {
+        "operationId": "deny_folder_request_api_compute_folders_requests__request_id__deny_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderDenial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Deny Folder Request",
+        "tags": [
+          "bridge"
+        ]
+      }
+    },
+    "/api/compute/folders/{folder_id}/revoke": {
+      "post": {
+        "description": "Take a folder back; ``running``: the jobs that keep it until they end.",
+        "operationId": "revoke_folder_api_compute_folders__folder_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "folder_id",
+            "required": true,
+            "schema": {
+              "title": "Folder Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderRevoked"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Folder",
         "tags": [
           "bridge"
         ]
