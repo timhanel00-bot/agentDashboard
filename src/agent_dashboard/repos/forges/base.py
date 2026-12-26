@@ -24,7 +24,7 @@ import json
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -144,6 +144,14 @@ def job_record(job_id: Any, name: str, run: dict[str, Any], **fields: Any) -> di
 FALLBACK_ONLY = "-"
 
 
+class MachineAccounts(NamedTuple):
+    """Accounts this machine is logged in to on a host, outside the dashboard's tokens."""
+
+    logins: list[str]
+    # The one used when nothing is chosen; None: not known without asking the forge.
+    active: str | None
+
+
 class Forge(ABC):
     kind: str
     # How the forge numbers its changes in text: "!" (GitLab) or "#" (GitHub).
@@ -161,8 +169,9 @@ class Forge(ABC):
 
     def token_and_source(self) -> tuple[str, str]:
         """The token and where it came from: the repo's own dashboard token, else the one of the
-        account to act as, else the host's default one, else the forge's own places
-        (``fallback_token``). Writes check whose it is (``account_in_use``)."""
+        account to act as, else the host's default (a token or an account of this machine), else
+        the forge's own places (``fallback_token``). Writes check whose it is
+        (``account_in_use``)."""
         found = None if self.token_id == FALLBACK_ONLY else store()
         if self.token_id and found is not None:
             own = found.by_id(self.token_id)
@@ -172,6 +181,15 @@ class Forge(ABC):
             return named
         if found is not None and (default := found.default(self.host)) is not None:
             return default.token, f"dashboard token {default.label} (host default)"
+        if found is not None and (login := found.default_account(self.host)) is not None:
+            # Never another account in its place: the user chose this one.
+            if (machine := self.machine_token(login)) is None:
+                raise CiError(
+                    f"this machine is no longer logged in to {self.host} as {login}, its default "
+                    "account: the user logs in again or chooses another default in the "
+                    "dashboard's settings (Forge accounts)"
+                )
+            return machine[0], f"{machine[1]} (host default)"
         return self.fallback_token()
 
     def account_token(self) -> tuple[str, str] | None:
@@ -192,11 +210,16 @@ class Forge(ABC):
                 found.remember_login(token, login)
             if login.lower() == self.account.lower():
                 return token.token, f"dashboard token {token.label}"
-        return self.account_fallback()
+        return self.machine_token(self.account)
 
-    def account_fallback(self) -> tuple[str, str] | None:
-        """``account_token`` from the forge's own places, when they hold several accounts."""
+    def machine_token(self, login: str) -> tuple[str, str] | None:
+        """Token and source of an account this machine is logged in to, when the forge's own
+        places can hold several; None: not logged in."""
         return None
+
+    def machine_accounts(self) -> MachineAccounts:
+        """The accounts ``machine_token`` knows; asks this machine, never the forge."""
+        return MachineAccounts([], None)
 
     @abstractmethod
     def fallback_token(self) -> tuple[str, str]:
@@ -235,7 +258,7 @@ class Forge(ABC):
         if self.account and login.lower() != self.account.lower():
             raise CiError(
                 f"this machine has no login for {self.account} on {self.host}, only one that "
-                f"belongs to {login}: the user adds it in the dashboard's settings (Forge tokens)"
+                f"belongs to {login}: the user adds it in the dashboard's settings (Forge accounts)"
             )
         return login
 

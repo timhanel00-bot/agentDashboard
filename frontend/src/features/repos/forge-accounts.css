@@ -1,0 +1,42 @@
+.forge-host {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.forge-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.forge-form,
+.forge-repo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.forge-form > .ad-input {
+  flex: 1 1 10rem;
+  width: auto;
+}
+.forge-repo > .ad-input {
+  flex: 1 1 12rem;
+  width: auto;
+}
+.forge-repo__name {
+  flex: 0 0 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.forge-repos > summary {
+  cursor: pointer;
+}
+.forge-repos > .forge-list {
+  padding-top: var(--space-2);
+}

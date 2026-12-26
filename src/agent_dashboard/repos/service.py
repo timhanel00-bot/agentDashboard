@@ -424,8 +424,8 @@ class RepoService:
             return f". Git logged in as {repo.forge_account}: does that account have access?"
         if repo.url.startswith("https://") and self.remote(repo)[1] is None:
             return (
-                ". Over https git used this machine's credential helper: give the repo a token "
-                "in its settings"
+                ". Over https git used this machine's credential helper: choose the repo's "
+                "account in its settings"
             )
         return ""
 
@@ -612,7 +612,7 @@ class RepoService:
             if named is None:
                 raise GitError(
                     f"this machine has no login for {repo.forge_account} on {host}: add its "
-                    "token in the dashboard's settings (Forge tokens)"
+                    "token in the dashboard's settings (Forge accounts)"
                 )
             token = named[0]
         if token is None:
@@ -834,6 +834,18 @@ class RepoService:
             fnmatch.fnmatchcase(target, pattern) for pattern in repo.protected
         )
 
+    @staticmethod
+    def _push_account(repo: Repo) -> str:
+        """The login a push over https is made as, when the repo names an account or a token."""
+        if not repo.url.startswith("https://"):
+            return ""
+        from agent_dashboard.repos.forges import tokens  # noqa: PLC0415
+
+        if repo.forge_token and (store := tokens.store()) is not None:
+            found = store.by_id(repo.forge_token)
+            return found.login if found is not None else ""
+        return repo.forge_account or ""
+
     async def _prepare(
         self,
         repo: Repo,
@@ -889,7 +901,7 @@ class RepoService:
             push=push,
             overwrites=overwrites,
             forge_project=project,
-            account=(repo.forge_account or "") if repo.url.startswith("https://") else "",
+            account=self._push_account(repo),
         )
 
     async def publish_as_user(

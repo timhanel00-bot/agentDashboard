@@ -6,6 +6,10 @@
   cursor: pointer;
   font: inherit;
 }
+.rp-token > .ad-input {
+  flex: 1 1 12rem;
+  width: auto;
+}
 .rp-subtitle {
   margin-top: var(--space-2);
   font-size: var(--font-size-xs);

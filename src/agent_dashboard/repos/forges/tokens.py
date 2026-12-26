@@ -5,6 +5,8 @@ default, and a repo may be given one of its own (``Repo.forge_token``), so one t
 many repos and a repo another token than its neighbours. What a repo uses: its own token, else
 its host's default, else the forge's own places (environment, GitHub CLI). A token remembers the
 login it belongs to, so a repo or a request can name an account instead (``Forge.account_token``).
+A host's default may also be an account this machine is logged in to (``default_account``)
+instead of a token; it has at most one of the two.
 
 They live in the dashboard's own state (``forge-tokens.json``, permissions 600), never in the
 database, a backup or an agent's folder, and the API never sends one back. A file of the
@@ -103,8 +105,30 @@ class TokenStore:
             ]
         return []
 
-    def _write(self, tokens: list[StoredToken]) -> None:
-        body = {"tokens": [asdict(t) for t in tokens]}
+    def _read_accounts(self) -> dict[str, str]:
+        """Host -> login of the hosts whose default is an account of this machine."""
+        data = safefs.read_file(self.state_dir, [FILE], MAX_BYTES)
+        try:
+            found = json.loads(data) if data else {}
+        except ValueError:
+            return {}
+        # The older file form has a host per key and no "tokens" list.
+        if not isinstance(found, dict) or not isinstance(found.get("tokens"), list):
+            return {}
+        accounts = found.get("default_accounts")
+        if not isinstance(accounts, dict):
+            return {}
+        return {h: a for h, a in accounts.items() if isinstance(a, str) and a}
+
+    def _write(self, tokens: list[StoredToken], accounts: dict[str, str] | None = None) -> None:
+        """``accounts``: the default accounts; None keeps them, except where a token is now the
+        host's default."""
+        if accounts is None:
+            taken = {t.host for t in tokens if t.default}
+            accounts = {h: a for h, a in self._read_accounts().items() if h not in taken}
+        body: dict[str, object] = {"tokens": [asdict(t) for t in tokens]}
+        if accounts:
+            body["default_accounts"] = accounts
         data = (json.dumps(body, indent=1, sort_keys=True) + "\n").encode()
         safefs.write_file(self.state_dir, [FILE], data, mode=0o600)
 
@@ -126,14 +150,20 @@ class TokenStore:
         found = self.default(host)
         return found.token if found else None
 
+    def default_account(self, host: str) -> str | None:
+        """The login of this machine that is the host's default, instead of a token."""
+        with self._lock:
+            return self._read_accounts().get(host.lower())
+
     def hosts(self) -> set[str]:
-        return {t.host for t in self.all()}
+        with self._lock:
+            return {t.host for t in self._read()} | set(self._read_accounts())
 
     # ------------------------------------------------------------------ writing
 
     def add(self, host: str, label: str, token: str, default: bool | None = None) -> StoredToken:
-        """A new token; the first one of a host becomes its default unless ``default`` is
-        false."""
+        """A new token; the first one of a host without a default account becomes its default
+        unless ``default`` is false."""
         entry = StoredToken(
             id=secrets.token_hex(5),
             label=check_label(label),
@@ -143,6 +173,7 @@ class TokenStore:
         with self._lock:
             tokens = self._read()
             first = not any(t.host == entry.host for t in tokens)
+            first = first and entry.host not in self._read_accounts()
             entry.default = first if default is None else default
             if entry.default:
                 for t in tokens:
@@ -177,6 +208,24 @@ class TokenStore:
                 entry.default = default
             self._write(tokens)
         return entry
+
+    def set_default(
+        self, host: str, *, token_id: str | None = None, account: str | None = None
+    ) -> None:
+        """Make a stored token or an account of this machine the host's default; with neither,
+        the host has none and takes what the machine has."""
+        host = check_host(host)
+        with self._lock:
+            tokens = self._read()
+            if token_id and not any(t.id == token_id and t.host == host for t in tokens):
+                raise KeyError(token_id)
+            for t in tokens:
+                if t.host == host:
+                    t.default = t.id == token_id
+            accounts = {h: a for h, a in self._read_accounts().items() if h != host}
+            if account and not token_id:
+                accounts[host] = account
+            self._write(tokens, accounts)
 
     def remember_login(self, asked: StoredToken, login: str) -> None:
         """Keep the account the forge named for ``asked``, unless the token changed meanwhile."""

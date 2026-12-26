@@ -2091,6 +2091,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/forges/{host}/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Forge Accounts
+         * @description What a repo on ``host`` can act as: the stored tokens and this machine's logins. The host
+         *     may be one no repo is on yet (a URL being typed), so nothing is sent to it.
+         */
+        get: operations["list_forge_accounts_api_forges__host__accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/forges/{host}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Forge Default
+         * @description Whom the host's repos without a choice of their own act as.
+         */
+        put: operations["put_forge_default_api_forges__host__default_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/forges/{host}/token": {
         parameters: {
             query?: never;
@@ -6121,6 +6162,33 @@ export interface components {
             project_name: string;
         };
         /**
+         * ForgeAccounts
+         * @description What a repo on a host can act as, without asking the forge.
+         */
+        ForgeAccounts: {
+            /** Accounts */
+            accounts: string[];
+            /** Default Account */
+            default_account: string | null;
+            /** Default Login */
+            default_login: string | null;
+            /** Host */
+            host: string;
+            /** Tokens */
+            tokens: components["schemas"]["ForgeTokenInfo"][];
+        };
+        /**
+         * ForgeDefault
+         * @description The host's default: a stored token, an account of this machine, or (neither) whatever
+         *     the machine has.
+         */
+        ForgeDefault: {
+            /** Account */
+            account?: string | null;
+            /** Token */
+            token?: string | null;
+        };
+        /**
          * ForgeRepoRequest
          * @description An agent asks to create, archive or delete a repository on a forge, with the token of
          *     this machine for that host. Waits for the user like a change request.
@@ -6191,6 +6259,10 @@ export interface components {
         ForgeStatus: {
             /** Access */
             access: components["schemas"]["RepoAccess"][];
+            /** Accounts */
+            accounts: string[];
+            /** Default Account */
+            default_account: string | null;
             /** Fallback Login */
             fallback_login: string | null;
             /** Fallback Source */
@@ -7993,6 +8065,8 @@ export interface components {
          * @description Which token one repo uses on its forge, and as whom.
          */
         RepoAccess: {
+            /** Account */
+            account: string | null;
             /** Login */
             login: string | null;
             /** Name */
@@ -13509,6 +13583,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForgeStatus"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_forge_accounts_api_forges__host__accounts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeAccounts"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_forge_default_api_forges__host__default_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                host: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForgeDefault"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForgeStatus"];
                 };
             };
             /** @description Validation Error */

@@ -44,7 +44,7 @@ class GitLab(Forge):
                 return os.environ[name].strip(), f"environment ({name})"
         raise CiError(
             f"no GitLab token for {self.host}; the user enters one in the dashboard's settings "
-            "(Forge tokens)"
+            "(Forge accounts)"
         )
 
     @property

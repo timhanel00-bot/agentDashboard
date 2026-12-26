@@ -5448,6 +5448,91 @@
         "title": "ForeignNode",
         "type": "object"
       },
+      "ForgeAccounts": {
+        "description": "What a repo on a host can act as, without asking the forge.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "default_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Account"
+          },
+          "default_login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Login"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/ForgeTokenInfo"
+            },
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "host",
+          "tokens",
+          "accounts",
+          "default_account",
+          "default_login"
+        ],
+        "title": "ForgeAccounts",
+        "type": "object"
+      },
+      "ForgeDefault": {
+        "additionalProperties": false,
+        "description": "The host's default: a stored token, an account of this machine, or (neither) whatever\nthe machine has.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          }
+        },
+        "title": "ForgeDefault",
+        "type": "object"
+      },
       "ForgeRepoRequest": {
         "description": "An agent asks to create, archive or delete a repository on a forge, with the token of\nthis machine for that host. Waits for the user like a change request.",
         "properties": {
@@ -5611,6 +5696,24 @@
             "title": "Access",
             "type": "array"
           },
+          "accounts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "default_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Account"
+          },
           "fallback_login": {
             "anyOf": [
               {
@@ -5705,6 +5808,8 @@
           "token_set",
           "tokens",
           "access",
+          "accounts",
+          "default_account",
           "fallback_source",
           "fallback_login",
           "source",
@@ -10215,6 +10320,17 @@
       "RepoAccess": {
         "description": "Which token one repo uses on its forge, and as whom.",
         "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
           "login": {
             "anyOf": [
               {
@@ -10266,6 +10382,7 @@
           "name",
           "project_id",
           "token",
+          "account",
           "source",
           "login"
         ],
@@ -20107,6 +20224,102 @@
           }
         },
         "summary": "List Forges",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/forges/{host}/accounts": {
+      "get": {
+        "description": "What a repo on ``host`` can act as: the stored tokens and this machine's logins. The host\nmay be one no repo is on yet (a URL being typed), so nothing is sent to it.",
+        "operationId": "list_forge_accounts_api_forges__host__accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "title": "Host",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeAccounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Forge Accounts",
+        "tags": [
+          "repos"
+        ]
+      }
+    },
+    "/api/forges/{host}/default": {
+      "put": {
+        "description": "Whom the host's repos without a choice of their own act as.",
+        "operationId": "put_forge_default_api_forges__host__default_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "host",
+            "required": true,
+            "schema": {
+              "title": "Host",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgeDefault"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Forge Default",
         "tags": [
           "repos"
         ]

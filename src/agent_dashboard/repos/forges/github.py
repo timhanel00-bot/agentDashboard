@@ -1,10 +1,10 @@
 """GitHub: pull requests, GitHub Actions workflow runs and their job logs.
 
 Token: with an account to act as, the one of that account, from the dashboard or the GitHub CLI
-on this machine. Otherwise the one the user entered in the dashboard for the host, else
-``AGENT_DASHBOARD_GITHUB_TOKEN``, ``GH_TOKEN`` or ``GITHUB_TOKEN``, else what the GitHub CLI on
-this machine holds (``gh auth token --hostname <host>``). Read access to the repository and its
-Actions is enough for CI; pull requests need write access to them.
+on this machine. Otherwise the host's default chosen in the dashboard (a token or an account of
+the GitHub CLI), else ``AGENT_DASHBOARD_GITHUB_TOKEN``, ``GH_TOKEN`` or ``GITHUB_TOKEN``, else what
+the GitHub CLI on this machine holds (``gh auth token --hostname <host>``). Read access to the
+repository and its Actions is enough for CI; pull requests need write access to them.
 
 Current runs: of a pull request, the newest run per workflow for its head commit; of a branch,
 the newest run per workflow for the newest commit that has runs. A job log download answers
@@ -22,12 +22,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import Request, urlopen
 
+import yaml
+
 from agent_dashboard.repos.forges.base import (
     MAX_LOG_BYTES,
     TIMEOUT_S,
     CiError,
     Forge,
     Http,
+    MachineAccounts,
     job_record,
     write_log,
 )
@@ -35,6 +38,14 @@ from agent_dashboard.repos.models import ChangeState
 
 TOKEN_ENV = ("AGENT_DASHBOARD_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
 FAILED = {"failure", "timed_out", "startup_failure"}
+
+
+def cli_hosts_file() -> Path:
+    """Where the GitHub CLI keeps its hosts and logins (the tokens may be in the keyring)."""
+    if folder := os.environ.get("GH_CONFIG_DIR"):
+        return Path(folder) / "hosts.yml"
+    base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
+    return Path(base) / "gh" / "hosts.yml"
 
 
 class GitHub(Forge):
@@ -61,9 +72,28 @@ class GitHub(Forge):
             return ""
         return result.stdout.strip() if result.returncode == 0 else ""
 
-    def account_fallback(self) -> tuple[str, str] | None:
-        token = self._cli_token("--user", self.account or "")
-        return (token, f"GitHub CLI ({self.account})") if token else None
+    def machine_token(self, login: str) -> tuple[str, str] | None:
+        token = self._cli_token("--user", login)
+        return (token, f"GitHub CLI ({login})") if token else None
+
+    def machine_accounts(self) -> MachineAccounts:
+        """The logins in the CLI's own list. ``gh auth status`` names them too, but asks GitHub
+        about each one first, which takes seconds and fails offline."""
+        try:
+            found = yaml.safe_load(cli_hosts_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError, yaml.YAMLError):
+            return MachineAccounts([], None)
+        entry = found.get(self.host) if isinstance(found, dict) else None
+        if not isinstance(entry, dict) or not shutil.which("gh"):
+            return MachineAccounts([], None)
+        active = entry.get("user")
+        users = entry.get("users")
+        logins = [active] if active else []
+        # Before gh 2.40 there is only the one ``user``.
+        logins += [u for u in users if u != active] if isinstance(users, dict) else []
+        if any(os.environ.get(name) for name in TOKEN_ENV):
+            active = None  # the environment's token comes first
+        return MachineAccounts([str(u) for u in logins], active)
 
     def fallback_token(self) -> tuple[str, str]:
         for name in TOKEN_ENV:
@@ -73,7 +103,7 @@ class GitHub(Forge):
             return token, "GitHub CLI"
         raise CiError(
             f"no GitHub token for {self.host}; the user enters one in the dashboard's settings "
-            "(Forge tokens) or runs `gh auth login`"
+            "(Forge accounts) or runs `gh auth login`"
         )
 
     @property

@@ -1,19 +1,19 @@
 /**
  * Repos view (PLAN.md 11.10): the repos of the project by level and the form to add one by URL
- * on top, then publish requests, the pull and merge requests and the forge tokens the repos use. A line on top names waiting
+ * on top, then publish requests and the pull and merge requests. A line on top names waiting
  * publish requests and jumps to them.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ViewParams } from '../../app/store';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, ErrorText, Field, Row, Section, Select, Spinner, Stack, TextInput } from '../../ui';
+import { accountBody, DEFAULT, forgeHost, reloadAccounts } from './accounts';
+import { AccountPicker, accountUse } from './AccountPicker';
 import { andReload, reposApi, useRepos, wireReposEvents } from './api';
 import { ChangesSection } from './Changes';
-import { ForgeAccess } from './ForgeTokens';
 import { RepoList, useGroups } from './RepoList';
 import { RequestsSection } from './Requests';
 import { isSshUrl, SSH_HELP, SshKeyPicker } from './SshKeyPicker';
-import { chooseToken, forgeHost, TokenPicker, tokenHelp, useHostTokens } from './TokenPicker';
 import type { RepoCreate } from './types';
 
 function AddRepo({ onDone }: { onDone: () => void }) {
@@ -23,12 +23,11 @@ function AddRepo({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState('');
   const [branch, setBranch] = useState('');
   const [level, setLevel] = useState('');
-  const [token, setToken] = useState({ name: '', secret: '' });
+  const [account, setAccount] = useState({ value: DEFAULT, name: '', secret: '' });
   const [sshKey, setSshKey] = useState<string | null>(null);
   const ssh = isSshUrl(url);
   const host = forgeHost(url);
-  const tokens = useHostTokens(host);
-  const choice = chooseToken(tokens, token);
+  const chosen = accountBody(account);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -37,12 +36,13 @@ function AddRepo({ onDone }: { onDone: () => void }) {
     const body: RepoCreate = { project_id: projectId, url: url.trim(), level: level || null };
     if (name.trim()) body.name = name.trim();
     if (branch.trim()) body.default_branch = branch.trim();
-    if (host) Object.assign(body, choice.body);
+    if (host) Object.assign(body, chosen);
     if (ssh && sshKey) body.ssh_key = sshKey;
     setBusy(true);
     setError(null);
     try {
       await andReload(() => reposApi.create(body));
+      if (chosen?.new_token) reloadAccounts();
       onDone();
     } catch (e) {
       setError(e);
@@ -53,7 +53,7 @@ function AddRepo({ onDone }: { onDone: () => void }) {
 
   return (
     <Stack gap={2}>
-      <Field label="URL" hint="https://, ssh://, git@host:path, file:// or an absolute path. git on this machine does the fetching and pushing: an ssh:// or git@ URL logs in with an SSH key of this machine, an https:// URL with the repo's token.">
+      <Field label="URL" hint="https://, ssh://, git@host:path, file:// or an absolute path. git on this machine does the fetching and pushing: an ssh:// or git@ URL logs in with an SSH key of this machine, an https:// URL with the repo's account.">
         {(id) => <TextInput id={id} placeholder="git@github.com:you/project.git" value={url} onChange={(e) => setUrl(e.target.value)} />}
       </Field>
       <Field label="Name (optional)" hint="Taken from the URL when empty.">
@@ -68,8 +68,8 @@ function AddRepo({ onDone }: { onDone: () => void }) {
         </Field>
       )}
       {host && (
-        <Field label="Token (optional)" hint={tokenHelp(host, ssh, choice, token.name)}>
-          {() => <TokenPicker host={host} tokens={tokens} draft={token} onChange={setToken} label="Token" />}
+        <Field label="Account" hint={accountUse(ssh, account.value === DEFAULT)}>
+          {() => <div className="rp-token"><AccountPicker host={host} draft={account} onChange={setAccount} label="Account" /></div>}
         </Field>
       )}
       <Field label="Level" hint="Agents at this level and below see the repository.">
@@ -84,7 +84,7 @@ function AddRepo({ onDone }: { onDone: () => void }) {
       </Field>
       <ErrorText error={error} />
       <Row>
-        <Button variant="primary" disabled={busy || !url.trim() || !projectId || (!!host && choice.incomplete)} onClick={() => void add()}>
+        <Button variant="primary" disabled={busy || !url.trim() || !projectId || (!!host && !chosen)} onClick={() => void add()}>
           Add repository
         </Button>
         <Button variant="ghost" onClick={onDone}>
@@ -100,7 +100,6 @@ export function ReposView(_props: { params: ViewParams; close: () => void }) {
   const error = useRepos((s) => s.error);
   const waiting = useRepos((s) => s.requests.filter((r) => r.status === 'pending').length);
   const [adding, setAdding] = useState(false);
-  const projectId = useDashboard((s) => s.projectId);
   const requestsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -144,9 +143,6 @@ export function ReposView(_props: { params: ViewParams; close: () => void }) {
         </div>
         <Section title="Pull and merge requests">
           <ChangesSection />
-        </Section>
-        <Section title="Forge tokens">
-          <ForgeAccess project={projectId ?? undefined} />
         </Section>
       </Stack>
     </div>
