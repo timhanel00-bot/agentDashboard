@@ -257,7 +257,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/agents/{agent_id}/open-ide": {
+    "/api/agents/{agent_id}/open-local-terminal": {
         parameters: {
             query?: never;
             header?: never;
@@ -267,7 +267,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Open Agent */
-        post: operations["open_agent_api_agents__agent_id__open_ide_post"];
+        post: operations["open_agent_api_agents__agent_id__open_local_terminal_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3005,7 +3005,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/repos/{repo_id}/open-ide": {
+    "/api/repos/{repo_id}/open-local-terminal": {
         parameters: {
             query?: never;
             header?: never;
@@ -3015,7 +3015,7 @@ export interface paths {
         get?: never;
         put?: never;
         /** Open Repo */
-        post: operations["open_repo_api_repos__repo_id__open_ide_post"];
+        post: operations["open_repo_api_repos__repo_id__open_local_terminal_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4232,8 +4232,6 @@ export interface components {
         };
         /** AgentWorkspace */
         AgentWorkspace: {
-            /** Ide */
-            ide: string | null;
             /** Repos */
             repos: components["schemas"]["WorkspaceRepo"][];
             /** Workspace */
@@ -5919,8 +5917,11 @@ export interface components {
             branch: string;
             /** Local Path */
             local_path: string;
-            /** Opened */
-            opened?: string | null;
+            /**
+             * Opened
+             * @default false
+             */
+            opened?: boolean;
             /** Sha */
             sha: string;
         };
@@ -7213,8 +7214,6 @@ export interface components {
         Opened: {
             /** Folder */
             folder: string;
-            /** Ide */
-            ide: string;
         };
         /** OperationInfo */
         OperationInfo: {
@@ -10192,7 +10191,7 @@ export interface operations {
             };
         };
     };
-    open_agent_api_agents__agent_id__open_ide_post: {
+    open_agent_api_agents__agent_id__open_local_terminal_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -15499,7 +15498,7 @@ export interface operations {
             };
         };
     };
-    open_repo_api_repos__repo_id__open_ide_post: {
+    open_repo_api_repos__repo_id__open_local_terminal_post: {
         parameters: {
             query?: never;
             header?: never;

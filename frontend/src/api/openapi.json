@@ -1042,17 +1042,6 @@
       },
       "AgentWorkspace": {
         "properties": {
-          "ide": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ide"
-          },
           "repos": {
             "items": {
               "$ref": "#/components/schemas/WorkspaceRepo"
@@ -1066,7 +1055,6 @@
           }
         },
         "required": [
-          "ide",
           "workspace",
           "repos"
         ],
@@ -5083,15 +5071,9 @@
             "type": "string"
           },
           "opened": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Opened"
+            "default": false,
+            "title": "Opened",
+            "type": "boolean"
           },
           "sha": {
             "title": "Sha",
@@ -8303,14 +8285,9 @@
           "folder": {
             "title": "Folder",
             "type": "string"
-          },
-          "ide": {
-            "title": "Ide",
-            "type": "string"
           }
         },
         "required": [
-          "ide",
           "folder"
         ],
         "title": "Opened",
@@ -15308,9 +15285,9 @@
         ]
       }
     },
-    "/api/agents/{agent_id}/open-ide": {
+    "/api/agents/{agent_id}/open-local-terminal": {
       "post": {
-        "operationId": "open_agent_api_agents__agent_id__open_ide_post",
+        "operationId": "open_agent_api_agents__agent_id__open_local_terminal_post",
         "parameters": [
           {
             "in": "path",
@@ -23143,9 +23120,9 @@
         ]
       }
     },
-    "/api/repos/{repo_id}/open-ide": {
+    "/api/repos/{repo_id}/open-local-terminal": {
       "post": {
-        "operationId": "open_repo_api_repos__repo_id__open_ide_post",
+        "operationId": "open_repo_api_repos__repo_id__open_local_terminal_post",
         "parameters": [
           {
             "in": "path",

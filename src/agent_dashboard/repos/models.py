@@ -102,7 +102,7 @@ class Repo(DomainModel):
     error: str | None = None
     last_fetch_at: str | None = None
     # The user's own checkout on this machine: branches are exported into it, and it opens in
-    # the IDE (localdev feature). Null: not set.
+    # a terminal (localdev feature). Null: not set.
     local_path: str | None = None
     # Project (``owner/name``, same host and forge as ``url``) whose CI runs ``anet repo ci``
     # reads: the upstream of a fork. Null: the project of ``url``.

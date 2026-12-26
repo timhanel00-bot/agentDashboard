@@ -3,7 +3,7 @@
 An agent's workspace is written by the agent. Running git there on the host would honour the
 agent's ``.git/config`` (``core.fsmonitor``, filters, hooks, ...), so the dashboard only reads
 files: ``HEAD`` for the branch and the config text for settings that would run a program when
-an IDE (or the user) runs git in it. Such a workspace is not opened.
+an editor, a shell prompt or the user runs git in it. Such a workspace needs a confirmation.
 
 Local repos are the user's own checkouts. Matching one to a dashboard repo compares remote URLs
 from ``.git/config`` (normalised to ``host/path``), also read as text.
@@ -19,7 +19,7 @@ from agent_dashboard.repos.ci import CiError, forge_project
 
 MAX_DEPTH = 3
 SKIP_DIRS = {"node_modules", "build", ".cache", "__pycache__", ".venv", "venv", ".git"}
-# Settings in a repo config that make git (or an IDE running git) start a program.
+# Settings in a repo config that make git start a program.
 RISKY_KEYS = re.compile(
     r"^\s*(fsmonitor|hookspath|sshcommand|editor|pager|askpass|gitproxy|textconv|"
     r"clean|smudge|process|command|helper|cmd|driver|program|external)\s*=",
@@ -53,7 +53,7 @@ def head_of(folder: Path) -> dict[str, str | None]:
 
 
 def risks(folder: Path) -> list[str]:
-    """Why opening this repo in an IDE could run a program the agent chose (empty: none)."""
+    """Why working in this repo here could run a program the agent chose (empty: none)."""
     found: list[str] = []
     git_dir = _git_dir(folder)
     if git_dir is None:
