@@ -129,8 +129,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
 
 ## Tour
 
-- **Projects.** Each tab above the canvas is a project: its own canvas, agents, channels,
-  messages and attention list. Click the open tab to rename it; "New project" opens a blank one
+- **Projects.** Each tab above the canvas is a project: its own canvas, agents, channels
+  and messages. Click the open tab to rename it; "New project" opens a blank one
   with its own orchestrator; drag tabs to reorder. The gear on the open tab holds the project
   settings: its runtime (the fake runtime for trying things out), which terok project its
   agents run in, and Delete (after a confirmation naming what goes).
@@ -190,7 +190,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   slash commands the agent's CLI offers (Codex `/plan`, `/review`, Claude skills, ...); they go
   to the CLI unchanged. The side list
   shows the messages the agent received from peers. When an agent raises a blocker it lands in
-  Attention (top bar) until you resolve it. An expired sign-in of an agent's provider lands there
+  Attention (top bar) until you resolve it. The list and its count cover all projects; the menu
+  above it narrows the list to one. An expired sign-in of an agent's provider lands there
   too, with a **Sign in** button, and so does a sign-in service of terok that did not start.
 - **Skills.** The Skills view edits the shared skill repository (with history). Assign skills
   to an agent or a group in the inspector's Skills tab. For standing rules, create a separate

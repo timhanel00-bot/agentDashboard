@@ -1,9 +1,9 @@
 /** Publish requests: pending ones with Approve / Reject, finished ones with the forge output. */
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, EmptyState, ErrorText, Row } from '../../ui';
-import { andReload, reposApi, useRepos, wireReposEvents } from './api';
+import { andReload, findRepo, reposApi, useItemRequest, useRepos } from './api';
 import type { PublishRequest, PublishStatus } from './types';
 
 const STATUS_TONE: Record<PublishStatus, 'warning' | 'success' | 'neutral' | 'danger'> = {
@@ -66,7 +66,7 @@ function PushBadge({ request }: { request: PublishRequest }) {
 
 /** Where a publish goes and what it does: repo, from, to, kind of push, commits. */
 export function PublishDetails({ request }: { request: PublishRequest }) {
-  const repo = useRepos((s) => s.repos.find((r) => r.id === request.repo_id));
+  const repo = useRepos((s) => findRepo(s, request.repo_id));
   // Use only the saved route. An entry can change URL after an approval.
   const project = [request.forge_host, request.forge_project].filter(Boolean).join('/');
   const location = project || (request.destination_key ? repo?.name ?? request.repo_id : 'Project not recorded');
@@ -151,7 +151,7 @@ function useAgentName(id: string | null): string {
 
 /** Approve and Reject for one pending request. */
 export function DecideButtons({ request }: { request: PublishRequest }) {
-  const repo = useRepos((s) => s.repos.find((r) => r.id === request.repo_id));
+  const repo = useRepos((s) => findRepo(s, request.repo_id));
   const legacy = !request.destination_key || request.expected_sha == null;
   const allowRoute = !legacy && repo && request.requested_by && !request.force && !request.delete &&
     ['new', 'fast_forward'].includes(request.push) && repo.default_branch !== request.target &&
@@ -250,13 +250,7 @@ export function RequestsSection({ recent = 10 }: { recent?: number }) {
  * longer) pending.
  */
 export function PublishRequestActions({ itemId, summary }: { itemId: string; summary: ReactNode }) {
-  const requests = useRepos((s) => s.requests);
-  const loaded = useRepos((s) => s.loaded);
-  useEffect(() => {
-    wireReposEvents();
-    if (!loaded) void useRepos.getState().load();
-  }, [loaded]);
-  const request = requests.find((r) => r.status === 'pending' && r.attention === itemId);
+  const request = useItemRequest('requests', itemId);
   if (!request) return <>{summary}</>;
   return (
     <div className="rp-attention">

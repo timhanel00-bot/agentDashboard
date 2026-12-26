@@ -2,14 +2,12 @@
 import { useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
-import { useDashboard } from '../../app/store';
 import { Button, ErrorText } from '../../ui';
 import { toggleCapability } from '../inspector/CapabilityPicker';
 
 export const optionIn = (summary: string): string | null => /\[option ([a-z.]+)\]$/.exec(summary)?.[1] ?? null;
 
-export function OptionActions({ agentId, summary }: { agentId: string; summary: string }) {
-  const node = useDashboard((s) => s.nodes[agentId]) as GraphNode | undefined;
+export function OptionActions({ agent: node, summary }: { agent: GraphNode | undefined; summary: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const option = optionIn(summary);
@@ -20,7 +18,7 @@ export function OptionActions({ agentId, summary }: { agentId: string; summary: 
     try {
       await unwrap(
         api.PATCH('/api/nodes/{node_id}', {
-          params: { path: { node_id: agentId } },
+          params: { path: { node_id: node.id } },
           body: { capabilities: toggleCapability(node.capabilities, option, true).sort() },
         }),
       );
