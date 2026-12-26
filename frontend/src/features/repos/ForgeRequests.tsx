@@ -2,9 +2,9 @@
  * Repositories agents ask to create, archive or delete on a forge, with this machine's token.
  * The card on the attention item names the action, the account and the repository.
  */
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Button, ErrorText, Row } from '../../ui';
-import { andReload, reposApi, useRepos, wireReposEvents } from './api';
+import { andReload, reposApi, useItemRequest } from './api';
 import type { ForgeRepoRequest } from './types';
 
 export function forgeTitle(r: ForgeRepoRequest): string {
@@ -22,14 +22,9 @@ export function forgeTitle(r: ForgeRepoRequest): string {
 
 /** On an attention item of kind `forge`: the request, with the buttons. */
 export function ForgeRequestActions({ itemId, summary }: { itemId: string; summary: ReactNode }) {
-  const request = useRepos((s) => s.forge.find((r) => r.status === 'pending' && r.attention === itemId));
-  const loaded = useRepos((s) => s.loaded);
+  const request = useItemRequest('forge', itemId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    wireReposEvents();
-    if (!loaded) void useRepos.getState().load();
-  }, [loaded]);
   if (!request) return <>{summary}</>;
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);

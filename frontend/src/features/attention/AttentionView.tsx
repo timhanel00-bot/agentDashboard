@@ -5,7 +5,7 @@ import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { isSetupError, SetUpTerokButton, SignInButton } from '../../app/repair';
 import { isVaultError, UnlockVaultButton } from '../../app/vault';
-import { Button, EmptyState, ErrorText } from '../../ui';
+import { Button, EmptyState, ErrorText, Select } from '../../ui';
 import { CleanupActions } from '../board/Cleanup';
 import { BridgeRequestActions } from '../bridge/BridgeRequests';
 import { FolderRequestActions } from '../bridge/FolderRequests';
@@ -15,7 +15,7 @@ import { ChangeRequestActions } from '../repos/Changes';
 import { ForgeRequestActions } from '../repos/ForgeRequests';
 import { PublishRequestActions } from '../repos/Requests';
 import { OptionActions } from './OptionActions';
-import { openItems, useAttention, type AttentionItem } from './store';
+import { openItems, useAttention, useItemAgent, type AttentionItem } from './store';
 import './attention.css';
 
 const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
@@ -56,7 +56,6 @@ function useAttentionLoaded() {
 
 export function AttentionBadge() {
   useAttentionLoaded();
-  useDashboard((s) => s.projectId); // the count is per project
   const count = useAttention((s) => openItems(s.items).length);
   if (!count) return null;
   return (
@@ -66,8 +65,9 @@ export function AttentionBadge() {
   );
 }
 
-/** Select the agent and show the scope it lives in (on the canvas: an open area gives way). */
-export function revealAgent(agentId: string) {
+/** Open the agent's project, select it and show the scope it lives in (an open area gives way). */
+export async function revealAgent(agentId: string, project = '') {
+  if (project && project !== useDashboard.getState().projectId) await useDashboard.getState().setProject(project);
   const { nodes, select, area, openArea } = useDashboard.getState();
   const node = nodes[agentId] as GraphNode | undefined;
   if (!node) return;
@@ -78,9 +78,9 @@ export function revealAgent(agentId: string) {
   select(agentId);
 }
 
-/** One item with its actions; `agentName` names an agent of another project than the one shown. */
-export function AttentionRow({ item, agentName }: { item: AttentionItem; agentName?: string }) {
-  const agent = useDashboard((s) => s.nodes[item.agent]) as GraphNode | undefined;
+/** One item with its actions; `project` names the project it belongs to where several are listed. */
+export function AttentionRow({ item, agentName, project }: { item: AttentionItem; agentName?: string; project?: string }) {
+  const agent = useItemAgent(item);
   const resolve = useAttention((s) => s.resolve);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -98,13 +98,14 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
             <button
               type="button"
               className="ad-attention__agent"
-              onClick={() => revealAgent(item.agent)}
+              onClick={() => void revealAgent(item.agent, item.project)}
               disabled={!agent}
               title={agent ? 'Show this agent on the canvas' : 'Agent no longer exists'}
             >
               {agent?.name ?? agentName ?? item.agent}
             </button>
           )}
+          {project && <span className="ad-attention__project">{project}</span>}
           <span className="ad-spacer" />
           <time className="ad-attention__time" dateTime={item.created_at} title={item.created_at}>
             {relativeTime(item.created_at)}
@@ -131,7 +132,7 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
         {isSetupError(item.summary) && <SetUpTerokButton />}
         {item.kind === 'signin' && agent?.kind === 'agent' && <SignInButton agent={agent} />}
-        {item.kind === 'option' && <OptionActions agentId={item.agent} summary={item.summary} />}
+        {item.kind === 'option' && <OptionActions agent={agent} summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
         {item.kind === 'folder' && <FolderRequestActions itemId={item.id} />}
         {item.kind === 'cleanup' && <CleanupActions itemId={item.id} />}
@@ -167,19 +168,40 @@ export function AttentionView() {
   const items = useAttention((s) => s.items);
   const available = useAttention((s) => s.available);
   const loaded = useAttention((s) => s.loaded);
-  const open = openItems(items);
-  if (!open.length) {
-    return (
-      <EmptyState>
-        {loaded && !available ? 'Attention items appear here once the messaging service is available.' : 'Nothing needs you right now.'}
-      </EmptyState>
-    );
-  }
+  const projects = useDashboard((s) => s.projects);
+  const chosen = useAttention((s) => s.project);
+  const names = Object.fromEntries(projects.map((p) => [p.id, p.name]));
+  const project = chosen in names ? chosen : ''; // a deleted project gives way to all
+  const count = (id: string) => openItems(items, id).length;
+  const label = (name: string, id: string) => (count(id) ? `${name} (${count(id)})` : name);
+  const open = openItems(items, project);
   return (
-    <ul className="ad-attention">
-      {open.map((item) => (
-        <AttentionRow key={item.id} item={item} />
-      ))}
-    </ul>
+    <>
+      {projects.length > 1 && (
+        <div className="ad-attention__bar">
+          <Select
+            aria-label="Project"
+            value={project}
+            onChange={(e) => useAttention.setState({ project: e.target.value })}
+            options={[{ value: '', label: label('All projects', '') }, ...projects.map((p) => ({ value: p.id, label: label(p.name, p.id) }))]}
+          />
+        </div>
+      )}
+      {open.length ? (
+        <ul className="ad-attention">
+          {open.map((item) => (
+            <AttentionRow key={item.id} item={item} project={project || projects.length < 2 ? undefined : names[item.project]} />
+          ))}
+        </ul>
+      ) : (
+        <EmptyState>
+          {loaded && !available
+            ? 'Attention items appear here once the messaging service is available.'
+            : project
+              ? 'Nothing needs you in this project right now.'
+              : 'Nothing needs you right now.'}
+        </EmptyState>
+      )}
+    </>
   );
 }

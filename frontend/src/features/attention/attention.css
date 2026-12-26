@@ -83,6 +83,13 @@
   color: var(--color-text-muted);
   cursor: default;
 }
+.ad-attention__bar {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+.ad-attention__project {
+  color: var(--color-text-muted);
+}
 .ad-attention__time {
   color: var(--color-text-faint);
   font-size: var(--font-size-xs);

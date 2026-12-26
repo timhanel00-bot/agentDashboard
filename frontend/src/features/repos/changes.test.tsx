@@ -1,6 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useDashboard } from '../../app/store';
 import { OptionActions } from '../attention/OptionActions';
 import { useRepos } from './api';
 import { ChangeRequestActions } from './Changes';
@@ -48,8 +47,8 @@ describe('change requests', () => {
   });
 
   it('switches a missing option on from the attention item', async () => {
-    useDashboard.setState({ nodes: { a1: { id: 'a1', kind: 'agent', name: 'x', capabilities: ['repos.manage'] } as never } });
-    render(<OptionActions agentId="a1" summary="x needs an option that is switched off: Open. [option repos.pr]" />);
+    const agent = { id: 'a1', kind: 'agent', name: 'x', capabilities: ['repos.manage'] } as never;
+    render(<OptionActions agent={agent} summary="x needs an option that is switched off: Open. [option repos.pr]" />);
     fireEvent.click(screen.getByRole('button', { name: 'Switch on repos.pr' }));
     await waitFor(() => expect(calls[0]).toEqual({ path: 'PATCH /api/nodes/a1', body: { capabilities: ['repos.manage', 'repos.pr'] } }));
   });

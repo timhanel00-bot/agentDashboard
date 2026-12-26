@@ -1,8 +1,10 @@
 /** Repos (PLAN.md 11.10): API calls, a small store and the `repos.changed` wiring. */
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { onEvent, useDashboard } from '../../app/store';
+import { useAttention } from '../attention/store';
 import type { ChangeRequest, ForgeRepoRequest, PublishBody, PublishRequest, Repo, RepoCreate, RepoPatch, RepoShareCreate } from './types';
 
 const repo = (id: string) => ({ params: { path: { repo_id: id } } });
@@ -32,21 +34,38 @@ export const reposApi = {
   rejectForge: (id: string) => unwrap(api.POST('/api/repos/forge-requests/{request_id}/reject', request(id))),
 };
 
-interface ReposState {
-  project: string | null;
+interface ProjectRepos {
   repos: Repo[];
   requests: PublishRequest[];
   changes: ChangeRequest[];
   forge: ForgeRepoRequest[];
+}
+
+interface ReposState extends ProjectRepos {
+  project: string | null;
+  /** Other projects with an attention item on the screen. */
+  others: Record<string, ProjectRepos>;
   loaded: boolean;
   error: unknown;
   /** Bumped on every load, so open branch lists reload too. */
   version: number;
   load(): Promise<void>;
+  loadOther(project: string): Promise<void>;
+}
+
+async function loadProject(project: string): Promise<ProjectRepos> {
+  const [repos, requests, changes, forge] = await Promise.all([
+    reposApi.list(project),
+    reposApi.requests(project),
+    reposApi.changes(project),
+    reposApi.forgeRequests(project),
+  ]);
+  return { repos, requests, changes, forge };
 }
 
 export const useRepos = create<ReposState>((set) => ({
   project: null,
+  others: {},
   repos: [],
   requests: [],
   changes: [],
@@ -61,24 +80,50 @@ export const useRepos = create<ReposState>((set) => ({
       return;
     }
     try {
-      const [repos, requests, changes, forge] = await Promise.all([
-        reposApi.list(project),
-        reposApi.requests(project),
-        reposApi.changes(project),
-        reposApi.forgeRequests(project),
-      ]);
+      const found = await loadProject(project);
       if (useDashboard.getState().projectId !== project) return; // switched meanwhile
-      set((s) => ({ project, repos, requests, changes, forge, loaded: true, error: null, version: s.version + 1 }));
+      set((s) => ({ project, ...found, loaded: true, error: null, version: s.version + 1 }));
     } catch (error) {
       set({ loaded: true, error });
     }
   },
+  async loadOther(project) {
+    try {
+      const found = await loadProject(project);
+      set((s) => ({ others: { ...s.others, [project]: found } }));
+    } catch {
+      /* the item keeps its summary; the next event tries again */
+    }
+  },
 }));
+
+export function findRepo(s: ReposState, id: string): Repo | undefined {
+  return [s, ...Object.values(s.others)].flatMap((p) => p.repos).find((r) => r.id === id);
+}
+
+/** The pending request behind an attention item, of whichever project. */
+export function useItemRequest<K extends 'requests' | 'changes' | 'forge'>(kind: K, itemId: string): ProjectRepos[K][number] | undefined {
+  const project = useAttention((s) => s.items[itemId]?.project);
+  const current = useDashboard((s) => s.projectId);
+  const other = project && project !== current ? project : null;
+  const loaded = useRepos((s) => (other ? other in s.others : s.loaded));
+  useEffect(() => {
+    wireReposEvents();
+    if (loaded) return;
+    void (other ? useRepos.getState().loadOther(other) : useRepos.getState().load());
+  }, [loaded, other]);
+  return useRepos((s) => {
+    const list: ProjectRepos[K][number][] = (other ? s.others[other] : s)?.[kind] ?? [];
+    return list.find((r) => r.status === 'pending' && r.attention === itemId);
+  });
+}
 
 /** Run an action, then reload the list (the event would do it too, but not in every case). */
 export async function andReload<T>(fn: () => Promise<T>): Promise<T> {
   const result = await fn();
-  void useRepos.getState().load();
+  const { load, loadOther, others } = useRepos.getState();
+  void load();
+  for (const project of Object.keys(others)) void loadOther(project);
   return result;
 }
 
@@ -101,6 +146,8 @@ export function wireReposEvents() {
   onEvent('repos.changed', (event) => {
     const project = eventProject(event.data);
     if (!project || project === useDashboard.getState().projectId) reload();
+    const { others, loadOther } = useRepos.getState();
+    if (project && project in others) void loadOther(project);
   });
   let project = useDashboard.getState().projectId;
   useDashboard.subscribe((s) => {

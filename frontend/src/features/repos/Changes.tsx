@@ -2,11 +2,11 @@
  * Pull and merge requests agents ask to write (PLAN.md 11.16). The card shows everything that
  * would be sent, so that Approve means exactly that.
  */
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, EmptyState, ErrorText, Row } from '../../ui';
-import { andReload, reposApi, useRepos, wireReposEvents } from './api';
+import { andReload, reposApi, useItemRequest, useRepos } from './api';
 import type { ChangeRequest } from './types';
 
 const TONE: Record<ChangeRequest['status'], 'warning' | 'success' | 'neutral' | 'danger'> = {
@@ -201,12 +201,7 @@ export function ChangesSection({ recent = 10 }: { recent?: number }) {
 
 /** On an attention item of kind `change`: what would be sent, with the buttons. */
 export function ChangeRequestActions({ itemId, summary }: { itemId: string; summary: ReactNode }) {
-  const request = useRepos((s) => s.changes.find((r) => r.status === 'pending' && r.attention === itemId));
-  const loaded = useRepos((s) => s.loaded);
-  useEffect(() => {
-    wireReposEvents();
-    if (!loaded) void useRepos.getState().load();
-  }, [loaded]);
+  const request = useItemRequest('changes', itemId);
   if (!request) return <>{summary}</>;
   return (
     <div className="rp-attention">
