@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import type { Schemas } from '../../api/types';
-import { Button, ErrorText, Field, Section, TextInput } from '../../ui';
+import { Button, ErrorText, Field, TextInput } from '../../ui';
 
 type Status = Schemas['ClaudeApiStatus'];
 
@@ -39,7 +39,7 @@ export function ClaudeApiSettings({ projectId }: { projectId?: string }) {
   };
 
   return (
-    <Section title="Claude API">
+    <>
       <p>Runs headless Claude inside the agent’s Terok container and bills the Anthropic API key stored in the Terok vault.</p>
       {status && <p role="note">{status.key_set === null ? 'Terok vault status unavailable.' : status.key_set ? 'Key set.' : 'No key set.'}</p>}
       <form className="ad-settings" onSubmit={(event) => {
@@ -62,6 +62,6 @@ export function ClaudeApiSettings({ projectId }: { projectId?: string }) {
       </form>
       {saved && <p role="status">{saved}</p>}
       <ErrorText error={error} />
-    </Section>
+    </>
   );
 }

@@ -227,8 +227,9 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
 
 ## Set up an agent provider
 
-Open **Dashboard settings** (the gear at the right end of the header) **→ Providers**. Select the
-provider you intend to use and complete its sign-in before selecting it on the agent.
+Open **Dashboard settings** (the gear at the right end of the header) **→ Agents →
+Sign-in and API keys**. Open the line of the provider you intend to use and complete its sign-in before
+selecting it on the agent.
 
 | Provider | Set it up |
 | --- | --- |
@@ -248,7 +249,7 @@ provider you intend to use and complete its sign-in before selecting it on the a
    serve ACP over standard input and output in `/workspace`. Check the wrapper
    from inside the task with `command -v terok-myagent-acp`, replacing
    `myagent` with your provider ID.
-3. Under **Dashboard settings → Providers → Add custom provider**, enter the
+3. Under **Dashboard settings → Agents → Add custom provider**, enter the
    matching ID and a display name. Then select the provider on the agent and
    start it. Use **Other…** in the model picker if you need to supply a model
    ID accepted by the adapter.
@@ -268,7 +269,7 @@ first if startup fails.
 
 ## Settings for every project
 
-**Dashboard settings → All projects** holds what applies everywhere: the number of tokens at
+**Dashboard settings → Agents** holds what applies everywhere: the number of tokens at
 which agents are auto-compacted, and the tool approvals, provider, model, effort and compute
 targets of new agents. A project can set its own values in its **project settings** (or while you create it);
 whatever it leaves empty follows the dashboard settings, also when those change later.

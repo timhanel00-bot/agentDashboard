@@ -1,7 +1,7 @@
-/** Settings for every project (Dashboard settings); a project can override each of them. */
+/** The defaults for the agents of every project (Dashboard settings); a project can override each. */
 import { useEffect, useState } from 'react';
 import { api, unwrap } from '../../api/client';
-import { Checkbox, ErrorText, Stack, Topic } from '../../ui';
+import { Checkbox, ErrorText, Stack } from '../../ui';
 import { useDashboard } from '../../app/store';
 import { ModelPicker } from '../models/ModelPicker';
 import { GuidanceField } from './Guidance';
@@ -33,38 +33,36 @@ export function GeneralSettings() {
   };
 
   return (
-    <Topic title="Agents of all projects">
-      <Stack gap={2}>
-        <span className="ad-muted">
-          Every project uses these values unless its own settings say otherwise.
-        </span>
-        {settings && (
-          <>
-            <TokensField
-              value={settings.autocompact_tokens}
-              onCommit={(tokens) => tokens !== null && void save({ autocompact_tokens: tokens })}
-            />
-            <Checkbox
-              label="New agents run without tool approvals"
-              checked={settings.unrestricted}
-              onChange={(unrestricted) => void save({ unrestricted })}
-            />
-            <ModelPicker
-              value={{ agent_cli: settings.agent_cli, model: settings.model, thinking: settings.thinking ?? null }}
-              cliDefault
-              onChange={({ effort: _own, ...choice }) => void save(choice)}
-              hint="Every agent that inherits them runs these, unless its project or group sets its own; at its next start."
-            />
-            <GuidanceField
-              label="Guidance for every agent"
-              hint="Goes into the instructions of every agent of every project, before the project's own guidance."
-              value={settings.guidance ?? ''}
-              onCommit={(guidance) => save({ guidance })}
-            />
-          </>
-        )}
-        <ErrorText error={error} />
-      </Stack>
-    </Topic>
+    <Stack gap={2}>
+      <span className="ad-muted">
+        Every project uses these values unless its own settings say otherwise.
+      </span>
+      {settings && (
+        <>
+          <TokensField
+            value={settings.autocompact_tokens}
+            onCommit={(tokens) => tokens !== null && void save({ autocompact_tokens: tokens })}
+          />
+          <Checkbox
+            label="New agents run without tool approvals"
+            checked={settings.unrestricted}
+            onChange={(unrestricted) => void save({ unrestricted })}
+          />
+          <ModelPicker
+            value={{ agent_cli: settings.agent_cli, model: settings.model, thinking: settings.thinking ?? null }}
+            cliDefault
+            onChange={({ effort: _own, ...choice }) => void save(choice)}
+            hint="Every agent that inherits them runs these, unless its project or group sets its own; at its next start."
+          />
+          <GuidanceField
+            label="Guidance for every agent"
+            hint="Goes into the instructions of every agent of every project, before the project's own guidance."
+            value={settings.guidance ?? ''}
+            onCommit={(guidance) => save({ guidance })}
+          />
+        </>
+      )}
+      <ErrorText error={error} />
+    </Stack>
   );
 }

@@ -72,7 +72,11 @@ describe('dashboard settings', () => {
     fireEvent.click(await screen.findByLabelText(/^Worker: .*there is a newer one/));
     await screen.findByText('Copied into its workspace first: /home/dev/work');
     const button = screen.getByRole('button', { name: 'Rebuild images, fresh container for 1' });
-    await waitFor(() => expect(screen.getAllByDisplayValue('Claude Code').length).toBeGreaterThan(0));
+    // One provider menu only: the default of all agents. Sign-in has a line per provider.
+    const menus = (await screen.findAllByLabelText('Provider')) as HTMLSelectElement[];
+    expect(menus.map((menu) => menu.value)).toEqual(['claude']);
+    fireEvent.click(await screen.findByText('Codex', { selector: 'summary' }));
+    await screen.findByRole('button', { name: 'Sign in' });
     fireEvent.click(button);
     await screen.findByText('demo (1 of 2)');
     expect(JSON.parse(sent.find((s) => s.method === 'POST')!.body)).toEqual({ agents: ['a1'] });
