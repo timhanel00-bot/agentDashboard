@@ -361,6 +361,8 @@ class RepoService:
                 if patch.revoke_routes or fields:
                     fields["routes"] = []
                 repo = self._update(repo_id, **fields)
+                if repo.role != current.role:
+                    self._role_decided(repo)
                 if "default_branch" in fields and repo.status == "ready":
                     await self._set_head(repo)
         except Exception:
@@ -489,6 +491,7 @@ class RepoService:
                 if req.repo_id == repo_id and req.status == "pending":
                     self._resolve_attention(req)
             self.changes.drop_repo(repo_id)
+            self._role_items(repo, resolve=True)
             with self.store.tx():
                 self.store.execute("DELETE FROM repos WHERE id=?", [repo_id])
                 self.store.execute("DELETE FROM repo_requests WHERE repo=?", [repo_id])
@@ -1047,6 +1050,10 @@ class RepoService:
         else:
             note = f"publishing {req.source} to {repo.name}:{req.target} failed: {req.error}"
         self._tell_requester(req, repo, note)
+        if req.status == "failed":
+            what = "Deleting" if req.delete else f"Pushing {branch_name(req.source)} to"
+            where = "/".join(filter(None, (req.forge_host, req.forge_project))) or repo.name
+            self.show_failure(req.requested_by, f"{what} {where}:{req.target}", req.error)
         return req
 
     async def reject(self, request_id: str) -> PublishRequest:
@@ -1089,6 +1096,75 @@ class RepoService:
                 attention.resolve(req.attention)
             except NotFound:
                 pass
+
+    def show_failure(self, agent_id: str | None, what: str, error: str | None) -> None:
+        """What the user approved did not happen: say so, and why, in Attention. The item they
+        approved is closed, and without this only the agent would know."""
+        attention = self._attention()
+        if attention is None or not agent_id:
+            return
+        try:
+            attention.raise_item(
+                agent_id,
+                "error",
+                f"{what} failed after your approval: {error or 'no reason given'}",
+            )
+        except NotFound:
+            pass  # the agent is gone; the request keeps its error in the Repos view
+
+    def _role_items(self, repo: Repo, resolve: bool = False) -> list[Any]:
+        """The open attention items that ask whose repository ``repo`` is."""
+        attention = self._attention()
+        if attention is None:
+            return []
+        items = [
+            i
+            for i in attention.list(project=repo.project_id)
+            if i.kind == "role" and i.summary.endswith(f"[repo {repo.id}]")
+        ]
+        if resolve:
+            for item in items:
+                attention.resolve(item.id)
+        return items
+
+    def _ask_role(self, agent: AgentNode, repo: Repo) -> str:
+        """Ask the user whose repository ``repo`` is, which only they may say; returns what to
+        tell the agent that wants to push to it."""
+        off = f"the user has not said yet whose repository {repo.name} is, so agents cannot push"
+        by_hand = "the user sets it in the Repos view (Whose repository)"
+        attention = self._attention()
+        if attention is None:
+            return f"{off}; {by_hand}"
+        summary = (
+            f"{agent.name} wants to push to {repo.name} ({'/'.join(repo.destination)}). Whose "
+            f"repository is it? Agents push only to your own repositories and forks. "
+            f"[repo {repo.id}]"
+        )
+        asked = [
+            i
+            for i in attention.list(open_only=False, agent=agent.id)
+            if i.kind == "role" and i.summary == summary
+        ]
+        if asked and all(i.resolved_at is not None for i in asked):
+            return f"{off}. They were asked before and left it open: {by_hand}"
+        attention.raise_item(agent.id, "role", summary)
+        return (
+            f"{off}. They now see this question with buttons in Attention, and you get a message "
+            "when they answer. Do not raise a blocker for it and do not retry before that; go on "
+            "with other work"
+        )
+
+    def _role_decided(self, repo: Repo) -> None:
+        """The user said whose repository it is: answer the agents that waited for it."""
+        if repo.role == "unclassified":
+            return
+        text = (
+            f"the user marked {repo.name} as upstream: agents never push there"
+            if repo.role == "upstream"
+            else f"the user marked {repo.name} as {repo.role}: go on with the push you wanted"
+        )
+        for item in self._role_items(repo, resolve=True):
+            self.tell(item.agent, repo.project_id, text)
 
     def tell(self, agent_id: str, project: str, text: str) -> None:
         """A note from the dashboard to an agent, as a direct message from the user's side."""
@@ -1313,6 +1389,8 @@ class RepoService:
                 raise RepoConflict(
                     f"expected {expected_project!r}, {repo.name} pushes to {repo.push_project!r}"
                 )
+            if not delete and repo.role == "unclassified" and repo.destination[0]:
+                raise RepoConflict(self._ask_role(agent, repo))
             req = await self._prepare(repo, branch, target, force, agent.id, delete)
         req.reason = reason
         if self._matches_route(repo, req):

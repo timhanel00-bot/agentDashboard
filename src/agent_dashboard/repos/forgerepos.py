@@ -213,6 +213,9 @@ class ForgeRepos:
             note += f"\nto work with it: anet repo add {req.url}.git --account {req.account}"
         note += f"\n{req.error}" if req.error else ""
         self._tell(req, note)
+        if req.status == "failed":
+            what = f"The request to {self.what(req)}"
+            self.repos.show_failure(req.requested_by, what, req.error)
         return req
 
     async def reject(self, request_id: str) -> ForgeRepoRequest:

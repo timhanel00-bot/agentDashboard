@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OptionActions } from '../attention/OptionActions';
 import { useRepos } from './api';
 import { ChangeRequestActions } from './Changes';
+import { RoleActions, withoutRepo } from './RepoRole';
 import type { ChangeRequest } from './types';
 
 const request = (id: string, more: Partial<ChangeRequest>): ChangeRequest => ({
@@ -44,6 +45,14 @@ describe('change requests', () => {
     expect(screen.queryByText('Other')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open a pull request' }));
     await waitFor(() => expect(calls[0]?.path).toBe('POST /api/repos/changes/y/approve'));
+  });
+
+  it('says whose repository it is from the attention item', async () => {
+    const summary = 'x wants to push to lib (github.com/me/lib). Whose repository is it? [repo r1]';
+    expect(withoutRepo(summary)).toBe('x wants to push to lib (github.com/me/lib). Whose repository is it?');
+    render(<RoleActions summary={summary} />);
+    fireEvent.click(screen.getByRole('button', { name: 'It is mine' }));
+    await waitFor(() => expect(calls[0]).toEqual({ path: 'PATCH /api/repos/r1', body: { role: 'owned' } }));
   });
 
   it('switches a missing option on from the attention item', async () => {

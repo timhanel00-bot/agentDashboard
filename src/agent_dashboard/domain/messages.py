@@ -24,6 +24,7 @@ AttentionKind = Literal[
     "change",
     "forge",
     "option",
+    "role",
     "fanout",
     "bridge",
     "folder",

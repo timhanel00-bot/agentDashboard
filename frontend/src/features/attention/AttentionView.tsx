@@ -14,6 +14,7 @@ import { ProgramActions } from '../programs/ProgramActions';
 import { ChangeRequestActions } from '../repos/Changes';
 import { ForgeRequestActions } from '../repos/ForgeRequests';
 import { PublishRequestActions } from '../repos/Requests';
+import { RoleActions, withoutRepo } from '../repos/RepoRole';
 import { OptionActions } from './OptionActions';
 import { openItems, useAttention, useItemAgent, type AttentionItem } from './store';
 import './attention.css';
@@ -27,6 +28,7 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   change: { icon: GitPullRequestArrow, label: 'Pull request' },
   forge: { icon: FolderGit2, label: 'Forge repository' },
   option: { icon: ToggleLeft, label: 'Option' },
+  role: { icon: GitPullRequestArrow, label: 'Push waits' },
   fanout: { icon: Network, label: 'Fan-out' },
   bridge: { icon: Server, label: 'Compute request' },
   folder: { icon: FolderKey, label: 'Cluster folder' },
@@ -127,12 +129,13 @@ export function AttentionRow({ item, agentName, project }: { item: AttentionItem
             summary={<div className="ad-attention__summary">{item.summary}</div>}
           />
         ) : (
-          <div className="ad-attention__summary">{item.summary}</div>
+          <div className="ad-attention__summary">{item.kind === 'role' ? withoutRepo(item.summary) : item.summary}</div>
         )}
         {isVaultError(item.summary) && agent?.kind === 'agent' && agent.state === 'error' && <UnlockVaultButton />}
         {isSetupError(item.summary) && <SetUpTerokButton />}
         {item.kind === 'signin' && agent?.kind === 'agent' && <SignInButton agent={agent} />}
         {item.kind === 'option' && <OptionActions agent={agent} summary={item.summary} />}
+        {item.kind === 'role' && <RoleActions summary={item.summary} />}
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
         {item.kind === 'folder' && <FolderRequestActions itemId={item.id} />}
         {item.kind === 'cleanup' && <CleanupActions itemId={item.id} />}

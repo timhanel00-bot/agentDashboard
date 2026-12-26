@@ -590,6 +590,10 @@ async def test_delete_is_separate_and_updates_never_recreate_a_deleted_branch(se
     done = await repos.approve(req["request"])
     assert done.delete and done.status == "published"
     assert (await repos.approve(update.id)).status == "failed"
+    # The user who approved it sees that it failed, and why.
+    [shown] = [i for i in services.get("attention").list() if i.kind == "error"]
+    assert "topic failed after your approval: " in shown.summary
+    assert shown.summary.endswith(repos.request(update.id).error)
     assert not git(bare, "branch", "--list", "topic")
 
 
@@ -624,6 +628,49 @@ async def test_route_is_exact_revocable_and_never_grants_force_or_recreation(ser
     assert (await ask()).status == "pending"
     await repos.update(repo.id, RepoPatch(revoke_routes=True))
     assert not repos.get(repo.id).routes
+
+
+async def test_a_push_to_an_unmarked_repo_asks_the_user_whose_it_is(services):
+    from agent_dashboard.repos.models import Repo, RepoPatch
+    from agent_dashboard.repos.service import RepoConflict
+    from agent_dashboard.store import new_id
+
+    repos, attention = services.get("repos"), services.get("attention")
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+
+    def add(name):
+        repo = Repo(
+            id=new_id(), project_id=services.projects.default_id(), name=name,
+            url=f"https://github.com/me/{name}.git", default_branch="main", status="ready",
+        )  # fmt: skip
+        return repos._save(repo, insert=True)
+
+    def asked():
+        return [i for i in attention.list() if i.kind == "role"]
+
+    async def push(repo):
+        await repos.request_publish(ctl, repo, "main", "topic", False, "")
+
+    lib, tool = add("lib"), add("tool")
+    for _ in range(2):  # asked once, however often the agent tries
+        with pytest.raises(RepoConflict, match="now see this question with buttons in Attention"):
+            await push(lib)
+    [item] = asked()
+    assert "github.com/me/lib" in item.summary and item.summary.endswith(f"[repo {lib.id}]")
+    await repos.update(lib.id, RepoPatch(ci_project="up/lib"))
+    assert asked()  # another setting is no answer
+    await repos.update(lib.id, RepoPatch(role="owned"))
+    assert not asked()
+    texts = [m.body for m in services.get("messaging").messages() if m.sender == "user"]
+    assert any("marked lib as owned: go on with the push" in t for t in texts)
+
+    # Closing the question without an answer is an answer: it is not asked again.
+    with pytest.raises(RepoConflict):
+        await push(tool)
+    attention.resolve(asked()[0].id)
+    with pytest.raises(RepoConflict, match="asked before and left it open"):
+        await push(tool)
+    assert not asked()
 
 
 async def test_upstream_and_changed_destination_block_writes(services, forge):

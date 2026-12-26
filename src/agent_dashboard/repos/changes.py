@@ -268,6 +268,9 @@ class RepoChanges:
         note += f"\n{req.url}" if req.url else ""
         note += f"\n{req.error}" if req.error else ""
         self.repos._tell_requester(req, repo, note)
+        if req.status == "failed":
+            what = f"The request to {self.what(req)} in {req.project}"
+            self.repos.show_failure(req.requested_by, what, req.error)
         return req
 
     async def reject(self, request_id: str) -> ChangeRequest:
