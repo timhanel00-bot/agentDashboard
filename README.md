@@ -43,9 +43,19 @@ setup does not fit (after a terok update, or when another terok install ran `ter
 does not start and asks for `agentDashboard --setup`. When that happens while the dashboard runs, the
 failed start offers **Set up terok**, which opens a terminal with `terok setup`.
 
-Claude Code, Codex and the other agent programs are part of the container images. **Dashboard settings
-→ Agent programs** builds the images with the newest releases. New agents use them; existing ones only
-if you tick that, because their containers are then made anew at the next start.
+When the dashboard starts, and once a day, it looks for new releases of Claude Code, Codex and OpenCode.
+A new one appears in **Attention** with **Update** and **Discard**. An update is downloaded once for all
+agents and has to start a conversation before it counts; an agent uses it from its next start on, without
+a new container. **Dashboard settings → Agent programs** shows the versions and switches back to the one
+before. One entry in `~/.config/agentDashboard/programs.yml` adds another program
+([form](src/agent_dashboard/runtime/terok/programs.yml)). The lookup asks the [ACP
+registry](https://github.com/agentclientprotocol/registry) and npm.
+
+**Dashboard settings → Container images** rebuilds the images, for current system packages and Terok
+scripts. The agents you pick there get a fresh container at their next start. It keeps `/workspace`, the
+chat and the provider settings; the agent's own files elsewhere are copied to
+`/workspace/from-old-container-…` first. Packages it installed and hidden folders in its home folder are
+lost.
 
 **terok not on `PATH`** (e.g. in a conda or micromamba env): name its `terok` command once;
 setup saves it for later starts.

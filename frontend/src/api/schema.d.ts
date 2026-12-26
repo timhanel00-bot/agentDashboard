@@ -3138,6 +3138,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runtimes/terok/containers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Containers
+         * @description The containers of all agents, and which of them have a newer image.
+         */
+        get: operations["agent_containers_api_runtimes_terok_containers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runtimes/terok/containers/{agent_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Container Files
+         * @description Files and folders the agent keeps only in its container; they are copied into its
+         *     workspace before it gets a fresh one. Can take a minute.
+         */
+        get: operations["agent_container_files_api_runtimes_terok_containers__agent_id__files_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runtimes/terok/programs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Programs
+         * @description Agent programs the dashboard can update: what agents use and the newest release.
+         */
+        get: operations["agent_programs_api_runtimes_terok_programs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runtimes/terok/programs/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Agent Programs
+         * @description Look for new releases now.
+         */
+        post: operations["check_agent_programs_api_runtimes_terok_programs_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/runtimes/terok/programs/{provider}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Agent Program
+         * @description ``update``: fetch the newest release in the background; agents use it from their next
+         *     start on. ``discard``: do not ask about this release again. ``previous``: go back to the
+         *     release before the current one.
+         */
+        post: operations["change_agent_program_api_runtimes_terok_programs__provider___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runtimes/terok/setup": {
         parameters: {
             query?: never;
@@ -3170,11 +3273,11 @@ export interface paths {
         get: operations["update_status_api_runtimes_terok_update_get"];
         put?: never;
         /**
-         * Update Agent Programs
-         * @description Build the images of the dashboard's terok projects with the current releases of the agent
-         *     programs (Claude Code, Codex, ...); takes minutes and goes on in the background.
+         * Rebuild Images
+         * @description Build the images of the dashboard's terok projects again with everything in them current;
+         *     takes minutes and goes on in the background.
          */
-        post: operations["update_agent_programs_api_runtimes_terok_update_post"];
+        post: operations["rebuild_images_api_runtimes_terok_update_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3769,6 +3872,29 @@ export interface components {
             /** Task Id */
             task_id: string | null;
         };
+        /** AgentContainer */
+        AgentContainer: {
+            /** Agent */
+            agent: string;
+            /** Image From */
+            image_from: string | null;
+            /**
+             * Marked
+             * @default false
+             */
+            marked: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Outdated
+             * @default false
+             */
+            outdated: boolean;
+            /** Project */
+            project: string;
+            /** Running */
+            running: boolean;
+        };
         /** AgentCreate */
         AgentCreate: {
             /**
@@ -4165,7 +4291,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "folder" | "cleanup" | "signin";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "folder" | "cleanup" | "signin" | "update";
             /**
              * Project
              * @default
@@ -7488,6 +7614,42 @@ export interface components {
              */
             wake_prompt?: string;
         };
+        /** ProgramStatus */
+        ProgramStatus: {
+            /** Attention */
+            attention: string | null;
+            /** Current */
+            current: string | null;
+            /**
+             * Detail
+             * @default
+             */
+            detail: string;
+            /**
+             * Discarded
+             * @default false
+             */
+            discarded: boolean;
+            /** Latest */
+            latest: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Newer
+             * @default false
+             */
+            newer: boolean;
+            /** Previous */
+            previous: string | null;
+            /** Provider */
+            provider: string;
+            /**
+             * State
+             * @default idle
+             * @enum {string}
+             */
+            state: "idle" | "running" | "failed";
+        };
         /**
          * ProjectBridgeRequest
          * @description Turn the bridge (client kit mount and Shield grant) of a dashboard-provisioned project
@@ -9569,10 +9731,10 @@ export interface components {
         /** UpdateRequest */
         agent_dashboard__runtime__terok__feature__UpdateRequest: {
             /**
-             * Move
-             * @default false
+             * Agents
+             * @default []
              */
-            move?: boolean;
+            agents?: string[];
         };
     };
     responses: never;
@@ -15594,6 +15756,129 @@ export interface operations {
             };
         };
     };
+    agent_containers_api_runtimes_terok_containers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentContainer"][];
+                };
+            };
+        };
+    };
+    agent_container_files_api_runtimes_terok_containers__agent_id__files_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_programs_api_runtimes_terok_programs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramStatus"][];
+                };
+            };
+        };
+    };
+    check_agent_programs_api_runtimes_terok_programs_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramStatus"][];
+                };
+            };
+        };
+    };
+    change_agent_program_api_runtimes_terok_programs__provider___action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+                action: "update" | "discard" | "previous";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProgramStatus"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_up_terok_api_runtimes_terok_setup_post: {
         parameters: {
             query?: never;
@@ -15632,7 +15917,7 @@ export interface operations {
             };
         };
     };
-    update_agent_programs_api_runtimes_terok_update_post: {
+    rebuild_images_api_runtimes_terok_update_post: {
         parameters: {
             query?: never;
             header?: never;

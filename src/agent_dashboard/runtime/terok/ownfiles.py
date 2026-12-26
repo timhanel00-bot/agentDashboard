@@ -27,6 +27,9 @@ _NOISE = re.compile(
 )
 
 
+MOUNTS = "{{range .Mounts}}{{.Destination}}\n{{end}}"
+
+
 async def podman(*args: str) -> tuple[int, str, str]:
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -43,8 +46,7 @@ async def own_files(container: str) -> list[str]:
     code, out, err = await podman("diff", container)
     if code:
         raise RuntimeFailure(f"could not read what {container} holds: {err}")
-    mount_format = "{{range .Mounts}}{{.Destination}}\n{{end}}"
-    code, mounts, err = await podman("inspect", "--format", mount_format, container)
+    code, mounts, err = await podman("inspect", "--format", MOUNTS, container)
     if code:
         raise RuntimeFailure(f"could not read the mounts of {container}: {err}")
     mounted = set(mounts.split())

@@ -13,6 +13,7 @@ DeliveryState = Literal["queued", "delivered", "read", "failed"]
 # ``option``: an agent needs a capability that is switched off (capabilities/options.py).
 # ``fanout``: an agent started subagents or agents nobody above it asked for (sessions/fanout.py).
 # ``bridge``: an agent asks to open, create or delete a compute bridge (bridge/requests.py).
+# ``update``: a newer agent program such as Claude Code (runtime/terok/programs.py); no agent's.
 # ``cleanup``: a task item was reported done; remove its team? (board/service.py).
 AttentionKind = Literal[
     "blocker",
@@ -28,6 +29,7 @@ AttentionKind = Literal[
     "folder",
     "cleanup",
     "signin",
+    "update",
 ]
 
 

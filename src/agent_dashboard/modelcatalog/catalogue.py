@@ -173,7 +173,11 @@ class Catalogue:
             vendor = builder.vendor(vendor_id)
             for model in learned.get("models", []):
                 builder.model(vendor, model["id"], model.get("label"), None, "session")
+            # Stages of a model the CLI no longer offers do not bring it back.
+            offered = {m.id for m in vendor.models} if learned.get("models") else None
             for model_id, stages in learned.get("efforts", {}).items():
+                if offered is not None and model_id not in offered:
+                    continue
                 builder.model(vendor, model_id, None, [_stage(s) for s in stages], "session")
             if "default_efforts" in learned:
                 vendor.default_efforts = [_stage(s) for s in learned["default_efforts"]]

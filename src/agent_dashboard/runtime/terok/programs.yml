@@ -1,0 +1,45 @@
+# The agent programs the dashboard keeps current in a folder that its agents share
+# (programs.py). Nothing here names a version, and the package of an adapter comes from the
+# registry of the Agent Client Protocol, so a new release or a renamed adapter needs no change.
+# ``~/.config/agentDashboard/programs.yml`` in the same form adds programs or replaces them.
+#
+# <provider>:
+#   name: display name
+#   registry: id in the registry, for the adapter the dashboard talks to
+#   cli: npm package of the provider's own program, if the adapter does not bring the newest
+#   env: variables for the session; {bin} is the folder with the commands
+#   providers: other providers of the dashboard whose agents run this program
+#   commands: scripts beside the programs' commands, found before terok's of the same name
+claude:
+  name: Claude Code
+  registry: claude-acp
+  cli: "@anthropic-ai/claude-code"
+  env: {CLAUDE_CODE_EXECUTABLE: "{bin}/claude"}
+  providers: [claude-api]
+codex:
+  name: Codex
+  registry: codex-acp
+  cli: "@openai/codex"
+  env: {CODEX_PATH: "{bin}/codex"}
+  commands:
+    # terok's script starts an adapter that is no longer developed (@zed-industries/codex-acp).
+    terok-codex-acp: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      # A provider selected in terok is routed by terok's own script.
+      if [[ -n "${TEROK_PROVIDER:-}" ]]; then exec /usr/local/bin/terok-codex-acp "$@"; fi
+      _AGENT_NAME="Codex"
+      _AGENT_EMAIL="noreply@openai.com"
+      . /usr/local/share/terok/terok-acp-env.sh
+      instructions=/home/dev/.terok/input/instructions.md
+      if [[ -f "$instructions" ]]; then
+          export CODEX_CONFIG="{\"model_instructions_file\": \"$instructions\"}"
+      fi
+      if [[ "${TEROK_UNRESTRICTED:-}" == "1" ]]; then
+          export INITIAL_AGENT_MODE=agent-full-access
+      fi
+      exec codex-acp "$@"
+opencode:
+  name: OpenCode
+  registry: opencode
+  providers: [blablador, kisski, openrouter, opper]

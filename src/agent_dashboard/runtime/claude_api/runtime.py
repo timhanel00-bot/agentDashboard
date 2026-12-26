@@ -51,6 +51,7 @@ def headless_launch(
     resume: bool,
     mcp_servers: list[dict] | None = None,
     plan: bool = False,
+    programs: str = "",
 ) -> Launch:
     """``mcp_servers``: stdio servers (``name``, ``command``, ``args``, ``env``), passed with
     ``--mcp-config`` (the compute bridge's servers, PLAN.md 7.2)."""
@@ -107,11 +108,13 @@ def headless_launch(
         f"AGENT_NET_DIR={mailbox}",
         "-e",
         f"AGENT_DASHBOARD_BIN={shared_bin}",
+        *(("-e", f"AGENT_DASHBOARD_PROGRAMS={programs}") if programs else ()),
         *(a for k, v in CLAUDE_ISOLATION_ENV.items() for a in ("-e", f"{k}={v}")),
         container,
         "sh",
         "-c",
-        'export PATH="$AGENT_DASHBOARD_BIN:$PATH"\n' + LAUNCH,
+        'export PATH="$AGENT_DASHBOARD_BIN:${AGENT_DASHBOARD_PROGRAMS:-/nonexistent}:$PATH"\n'
+        + LAUNCH,
         "claude-api",
         *claude,
     ]

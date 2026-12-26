@@ -86,10 +86,13 @@ async def get_models(services: ServicesDep) -> ModelCatalogue:
     is not listed; clients offer it, and free text for a model the list lacks."""
     models: ModelService = services.get("models")
     catalogue = models.catalogue.get()
-    existing = {vendor.id for vendor in catalogue.vendors}
+    existing = {vendor.id: vendor for vendor in catalogue.vendors}
     for provider in models.providers.all().values():
-        if provider.id not in existing:
+        vendor = existing.get(provider.id)
+        if vendor is None:
             catalogue.vendors.append(Vendor(id=provider.id, name=provider.name))
+        elif vendor.name == vendor.id:  # known only from what its sessions reported
+            vendor.name = provider.name
     return catalogue
 
 

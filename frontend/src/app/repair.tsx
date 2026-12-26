@@ -9,7 +9,7 @@ import { useDashboard } from './store';
 /** The start error of an outdated terok setup (runtime/terok/cli.py SETUP_HINT names it). */
 export const isSetupError = (error: string | null | undefined) => !!error && error.includes('press Set up terok');
 
-function TerminalButton({ open, title, children }: { open: () => Promise<unknown>; title: string; children: ReactNode }) {
+function TerminalButton({ open, title, after, children }: { open: () => Promise<unknown>; title: string; after?: string; children: ReactNode }) {
   const [error, setError] = useState<unknown>(null);
   const [opened, setOpened] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,7 @@ function TerminalButton({ open, title, children }: { open: () => Promise<unknown
       </Button>
       {opened && (
         <span className="ad-muted" role="status">
-          Terminal opened: follow it there.
+          Terminal opened: follow it there.{after && ` ${after}`}
         </span>
       )}
       <ErrorText error={error} />
@@ -67,6 +67,7 @@ export function SignInButton({ agent }: { agent: AgentNode }) {
   return (
     <TerminalButton
       title="Opens a terminal with the provider's sign-in"
+      after={provider === 'claude' ? 'If Claude Code stays open in it after the sign-in, type /exit.' : undefined}
       open={() =>
         unwrap(
           api.POST('/api/runtimes/terok/auth/{provider}', {

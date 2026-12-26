@@ -122,6 +122,58 @@
         "title": "AgentBridge",
         "type": "object"
       },
+      "AgentContainer": {
+        "properties": {
+          "agent": {
+            "title": "Agent",
+            "type": "string"
+          },
+          "image_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image From"
+          },
+          "marked": {
+            "default": false,
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "outdated": {
+            "default": false,
+            "title": "Outdated",
+            "type": "boolean"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "image_from",
+          "outdated",
+          "marked",
+          "agent",
+          "name",
+          "project"
+        ],
+        "title": "AgentContainer",
+        "type": "object"
+      },
       "AgentCreate": {
         "properties": {
           "agent_cli": {
@@ -1190,7 +1242,8 @@
               "bridge",
               "folder",
               "cleanup",
-              "signin"
+              "signin",
+              "update"
             ],
             "title": "Kind",
             "type": "string"
@@ -9166,6 +9219,101 @@
         "title": "PresetWrite",
         "type": "object"
       },
+      "ProgramStatus": {
+        "properties": {
+          "attention": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attention"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "discarded": {
+            "default": false,
+            "title": "Discarded",
+            "type": "boolean"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "newer": {
+            "default": false,
+            "title": "Newer",
+            "type": "boolean"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "state": {
+            "default": "idle",
+            "enum": [
+              "idle",
+              "running",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "name",
+          "latest",
+          "current",
+          "previous",
+          "newer",
+          "discarded",
+          "state",
+          "detail",
+          "attention"
+        ],
+        "title": "ProgramStatus",
+        "type": "object"
+      },
       "ProjectBridgeRequest": {
         "description": "Turn the bridge (client kit mount and Shield grant) of a dashboard-provisioned project\non or off.",
         "properties": {
@@ -14453,10 +14601,13 @@
       },
       "agent_dashboard__runtime__terok__feature__UpdateRequest": {
         "properties": {
-          "move": {
-            "default": false,
-            "title": "Move",
-            "type": "boolean"
+          "agents": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Agents",
+            "type": "array"
           }
         },
         "title": "UpdateRequest",
@@ -23381,6 +23532,192 @@
         ]
       }
     },
+    "/api/runtimes/terok/containers": {
+      "get": {
+        "description": "The containers of all agents, and which of them have a newer image.",
+        "operationId": "agent_containers_api_runtimes_terok_containers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentContainer"
+                  },
+                  "title": "Response Agent Containers Api Runtimes Terok Containers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agent Containers",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/api/runtimes/terok/containers/{agent_id}/files": {
+      "get": {
+        "description": "Files and folders the agent keeps only in its container; they are copied into its\nworkspace before it gets a fresh one. Can take a minute.",
+        "operationId": "agent_container_files_api_runtimes_terok_containers__agent_id__files_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Agent Container Files Api Runtimes Terok Containers  Agent Id  Files Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Container Files",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/api/runtimes/terok/programs": {
+      "get": {
+        "description": "Agent programs the dashboard can update: what agents use and the newest release.",
+        "operationId": "agent_programs_api_runtimes_terok_programs_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProgramStatus"
+                  },
+                  "title": "Response Agent Programs Api Runtimes Terok Programs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agent Programs",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/api/runtimes/terok/programs/check": {
+      "post": {
+        "description": "Look for new releases now.",
+        "operationId": "check_agent_programs_api_runtimes_terok_programs_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProgramStatus"
+                  },
+                  "title": "Response Check Agent Programs Api Runtimes Terok Programs Check Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Agent Programs",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
+    "/api/runtimes/terok/programs/{provider}/{action}": {
+      "post": {
+        "description": "``update``: fetch the newest release in the background; agents use it from their next\nstart on. ``discard``: do not ask about this release again. ``previous``: go back to the\nrelease before the current one.",
+        "operationId": "change_agent_program_api_runtimes_terok_programs__provider___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "provider",
+            "required": true,
+            "schema": {
+              "title": "Provider",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "update",
+                "discard",
+                "previous"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProgramStatus"
+                  },
+                  "title": "Response Change Agent Program Api Runtimes Terok Programs  Provider   Action  Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Agent Program",
+        "tags": [
+          "runtimes"
+        ]
+      }
+    },
     "/api/runtimes/terok/setup": {
       "post": {
         "description": "Open a terminal window running ``terok setup``, which repairs terok's own files (after a\nterok update, or when another terok changed them).",
@@ -23417,8 +23754,8 @@
         ]
       },
       "post": {
-        "description": "Build the images of the dashboard's terok projects with the current releases of the agent\nprograms (Claude Code, Codex, ...); takes minutes and goes on in the background.",
-        "operationId": "update_agent_programs_api_runtimes_terok_update_post",
+        "description": "Build the images of the dashboard's terok projects again with everything in them current;\ntakes minutes and goes on in the background.",
+        "operationId": "rebuild_images_api_runtimes_terok_update_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -23451,7 +23788,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Update Agent Programs",
+        "summary": "Rebuild Images",
         "tags": [
           "runtimes"
         ]

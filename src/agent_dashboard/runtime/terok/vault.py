@@ -20,6 +20,7 @@ import logging
 import os
 import shutil
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any, Literal
 
 from agent_dashboard.domain.base import DomainModel
@@ -92,22 +93,28 @@ async def open_unlock_terminal() -> None:
     await open_terok_terminal(UNLOCK_COMMAND, "Unlock failed.", "vault", "unlock")
 
 
-async def open_terok_terminal(title: str, failure: str, *args: str) -> None:
+async def open_terok_terminal(
+    title: str, failure: str, *args: str, done: Path | None = None
+) -> None:
     """Run an interactive Terok command in the user's desktop terminal."""
     launcher = terok_launcher()
     if launcher is None:
         raise TerminalUnavailable("terok is not installed (no `terok` on PATH)")
-    await open_command_terminal(title, failure, launcher, *args)
+    await open_command_terminal(title, failure, launcher, *args, done=done)
 
 
-async def open_command_terminal(title: str, failure: str, *command: str) -> None:
-    """Run a local command in an interactive desktop terminal."""
+async def open_command_terminal(
+    title: str, failure: str, *command: str, done: Path | None = None
+) -> None:
+    """Run a local command in an interactive desktop terminal; ``done`` is a file that exists
+    once it succeeded."""
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         raise TerminalUnavailable("the dashboard has no desktop display to open a terminal on")
     terminal = shutil.which("gnome-terminal")
     if terminal is None:
         raise TerminalUnavailable("GNOME Terminal is not installed")
-    script = '"$@" || { printf "\\n%s Press Enter to close. " "$0"; read -r reply; }'
+    script = 'done=$1; shift; "$@" && { [ -z "$done" ] || : > "$done"; } '
+    script += '|| { printf "\\n%s Press Enter to close. " "$0"; read -r reply; }'
     env = dict(os.environ)
     # A dashboard can outlive the terminal tab it was started from (see the bridge).
     for name in ("GNOME_TERMINAL_SCREEN", "GNOME_TERMINAL_SERVICE"):
@@ -122,6 +129,7 @@ async def open_command_terminal(title: str, failure: str, *command: str) -> None
         "-c",
         script,
         failure,
+        str(done or ""),
         *command,
         env=env,
         stdin=asyncio.subprocess.DEVNULL,
