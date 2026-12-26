@@ -1,13 +1,14 @@
-"""Local development (WP-L): open an agent's work in the IDE, export mirror branches into the
-user's own checkout of a repo and open that checkout.
+"""Local development (WP-L): open a terminal on this computer in an agent's workspace, export
+mirror branches into the user's own checkout of a repo and open a terminal there.
 
-* ``GET  /api/agents/{id}/workspace``  the IDE found and the git repos in the agent's workspace
-* ``POST /api/agents/{id}/open-ide``   open the workspace (or one repo in it) in the IDE; refused
-  when its git config or hooks could start a program the agent chose, unless ``force``
+* ``GET  /api/agents/{id}/workspace``  the agent's workspace and the git repos in it
+* ``POST /api/agents/{id}/open-local-terminal``  the user's own shell in the workspace (or one repo
+  in it), outside the container; refused when git config or hooks there could start a program the
+  agent chose, unless ``force``. The shell inside the container is ``runtime/terok``'s.
 * ``GET  /api/repos/{id}/local-candidates``  checkouts on this machine whose remote matches
 * ``POST /api/repos/{id}/export``      fetch a mirror branch into the local checkout as a branch
   (fast-forward only unless ``force``; the working tree is never touched)
-* ``POST /api/repos/{id}/open-ide``    open the local checkout in the IDE
+* ``POST /api/repos/{id}/open-local-terminal``  the user's own shell in the local checkout
 
 Exports come from the mirror only: handed-in work, object-checked on submit. git never runs in
 an agent's workspace on the host.
@@ -20,9 +21,10 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict
 
-from agent_dashboard.localdev import ide, local
+from agent_dashboard.localdev import local
 from agent_dashboard.repos import git
 from agent_dashboard.repos.git import GitError
+from agent_dashboard.runtime.terok.vault import TerminalUnavailable, open_command_terminal
 from agent_dashboard.services import ServicesDep
 
 router = APIRouter(tags=["localdev"])
@@ -36,7 +38,6 @@ class WorkspaceRepo(BaseModel):
 
 
 class AgentWorkspace(BaseModel):
-    ide: str | None
     workspace: str
     repos: list[WorkspaceRepo]
 
@@ -51,7 +52,6 @@ class OpenAgentBody(BaseModel):
 
 
 class Opened(BaseModel):
-    ide: str
     folder: str
 
 
@@ -69,7 +69,7 @@ class ExportBody(BaseModel):
     name: str | None = None
     # Overwrite a local branch that is not an ancestor.
     force: bool = False
-    # Open the checkout in the IDE afterwards.
+    # Open a terminal in the checkout afterwards.
     open: bool = False
 
 
@@ -77,7 +77,7 @@ class Exported(BaseModel):
     local_path: str
     branch: str
     sha: str
-    opened: str | None = None
+    opened: bool = False
 
 
 def _workspace(services, agent_id: str) -> Path:
@@ -88,24 +88,32 @@ def _workspace(services, agent_id: str) -> Path:
         raise HTTPException(409, f"the agent has no workspace on this machine yet: {exc}") from None
 
 
-def _launch(folder: Path) -> Opened:
+async def _terminal(title: str, folder: Path) -> Opened:
+    if not folder.is_dir():
+        raise HTTPException(409, f"{folder} is not a folder")
+    # The shell ends with the status of its last command, which is not a failure of the window.
+    script = 'cd "$1" && { "${SHELL:-/bin/sh}"; :; }'
     try:
-        return Opened(ide=ide.launch(folder), folder=str(folder))
-    except ide.IdeError as exc:
-        raise HTTPException(409, str(exc)) from None
+        await open_command_terminal(
+            title, "The folder cannot be opened.", "sh", "-c", script, "sh", str(folder)
+        )
+    except TerminalUnavailable as exc:
+        raise HTTPException(
+            409, f"Could not open a terminal: {exc}. The folder is {folder}."
+        ) from exc
+    return Opened(folder=str(folder))
 
 
 @router.get("/api/agents/{agent_id}/workspace", response_model=AgentWorkspace)
 async def agent_workspace(agent_id: str, services: ServicesDep) -> AgentWorkspace:
     workspace = _workspace(services, agent_id)
     return AgentWorkspace(
-        ide=ide.describe(),
         workspace=str(workspace),
         repos=[WorkspaceRepo(**r) for r in local.workspace_repos(workspace)],
     )
 
 
-@router.post("/api/agents/{agent_id}/open-ide", response_model=Opened)
+@router.post("/api/agents/{agent_id}/open-local-terminal", response_model=Opened)
 async def open_agent(agent_id: str, body: OpenAgentBody, services: ServicesDep) -> Opened:
     workspace = _workspace(services, agent_id)
     try:
@@ -121,11 +129,12 @@ async def open_agent(agent_id: str, body: OpenAgentBody, services: ServicesDep) 
         if found:
             raise HTTPException(
                 409,
-                "The agent's repo could make git start a program when the IDE runs it:\n"
+                "The agent's repo could make git start a program on this computer. A shell "
+                "prompt or an editor that shows the git status is enough:\n"
                 + "\n".join(found[:20])
                 + "\nOpen it anyway only if you trust these settings.",
             )
-    return _launch(folder)
+    return await _terminal(f"{services.graph.get_agent(agent_id).name} (local)", folder)
 
 
 def _repo(services, repo_id: str):
@@ -190,11 +199,12 @@ async def export_branch(repo_id: str, body: ExportBody, services: ServicesDep) -
         elif "checked out" in text:
             text += f"\n(switch away from {name} in {target} or pick another name)"
         raise HTTPException(409, text) from None
-    opened = _launch(target).ide if body.open else None
-    return Exported(local_path=str(target), branch=name, sha=sha, opened=opened)
+    if body.open:
+        await _terminal(repo.name, target)
+    return Exported(local_path=str(target), branch=name, sha=sha, opened=body.open)
 
 
-@router.post("/api/repos/{repo_id}/open-ide", response_model=Opened)
+@router.post("/api/repos/{repo_id}/open-local-terminal", response_model=Opened)
 async def open_repo(repo_id: str, services: ServicesDep) -> Opened:
     repo = _repo(services, repo_id)
-    return _launch(await _local_path(services, repo))
+    return await _terminal(repo.name, await _local_path(services, repo))

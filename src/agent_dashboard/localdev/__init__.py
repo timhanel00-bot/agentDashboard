@@ -1,1 +1,1 @@
-"""Local development: open agent work in the IDE and export branches into local repos."""
+"""Local development: open agent work in a terminal and export branches into local repos."""

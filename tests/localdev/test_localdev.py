@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
 import pytest
 from fastapi import HTTPException
 from tests.repos.test_repos import add_repo, commit, forge, git  # noqa: F401 - fixture
 
 from agent_dashboard.localdev import feature, local
 from agent_dashboard.repos.models import RepoPatch
+from agent_dashboard.testing import add_agent
 
 
 def test_workspace_scan_flags_agent_git_settings(tmp_path):
@@ -64,3 +68,47 @@ async def test_export_fast_forward_only(services, forge, tmp_path, monkeypatch):
     forced = feature.ExportBody(branch="agents/bob/fix", force=True)
     await feature.export_branch(repo.id, forced, services)
     assert git(mine, "rev-parse", "refs/heads/fix") == sha
+
+
+@pytest.fixture
+def windows(monkeypatch, tmp_path):
+    """Terminal windows that were opened: title and what the window runs."""
+    opened = []
+
+    async def open_terminal(title, failure, *command):
+        opened.append((title, command))
+
+    monkeypatch.setattr(feature, "open_command_terminal", open_terminal)
+    return opened
+
+
+def test_a_local_terminal_opens_in_the_agents_workspace(app, client, windows, monkeypatch):
+    services = app.state.services
+    agent = add_agent(services, "worker")
+    path = f"/api/agents/{agent.id}/open-local-terminal"
+    assert client.post(f"/api/agents/{agent.id}/start").status_code == 200
+    folder = Path(client.get(f"/api/agents/{agent.id}/workspace").json()["workspace"])
+    folder.mkdir(parents=True, exist_ok=True)
+    assert client.post(path, json={}).json() == {"folder": str(folder)}
+    title, command = windows.pop()
+    assert title == "worker (local)"
+    # The user's own shell, in that folder; its last command failing is no error of the window.
+    monkeypatch.setenv("SHELL", "/bin/sh")
+    done = subprocess.run(command, input="pwd -P\nfalse\n", capture_output=True, text=True)
+    assert (done.returncode, done.stdout.strip()) == (0, str(folder.resolve()))
+
+    # Git settings that start programs need the user's word first.
+    (folder / "repo" / ".git").mkdir(parents=True)
+    (folder / "repo" / ".git" / "config").write_text("[core]\n\tfsmonitor = /tmp/evil\n")
+    refused = client.post(path, json={})
+    assert refused.status_code == 409 and "start a program" in refused.text and not windows
+    assert client.post(path, json={"path": "repo", "force": True}).json()["folder"].endswith("repo")
+    assert client.post(path, json={"path": "../..", "force": True}).status_code == 400
+
+
+async def test_a_local_terminal_opens_in_the_checkout(services, forge, windows):  # noqa: F811
+    bare, work = forge
+    repo = await add_repo(services, bare)
+    await services.get("repos").update(repo.id, RepoPatch(local_path=str(work)))
+    assert (await feature.open_repo(repo.id, services)).folder == str(work)
+    assert windows[0][0] == repo.name and windows[0][1][-1] == str(work)

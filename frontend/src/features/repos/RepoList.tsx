@@ -83,7 +83,7 @@ function ExportForm({ repo, branch, onDone }: { repo: Repo; branch: Branch; onDo
       <Row>
         <TextInput aria-label="Local branch" placeholder="local branch" value={name} onChange={(e) => setName(e.target.value)} />
         <Checkbox label="force" checked={force} onChange={setForce} />
-        <Checkbox label="open in CLion" checked={open} onChange={setOpen} />
+        <Checkbox label="open in Terminal" checked={open} onChange={setOpen} />
         <Button
           size="sm"
           variant="primary"
@@ -389,7 +389,7 @@ function LocalPathEditor({ repo, save, busy }: { repo: Repo; save: (path: string
             }
           }}
         >
-          Open in CLion
+          Open in Terminal
         </Button>
       </Row>
       {found && (

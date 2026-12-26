@@ -206,8 +206,10 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   the host: a map of machines, their environments (several containers behind one login) and the
   scopes they are offered to. Offer one to the dashboard, a project, a group or a task, then open it
   for a task in the Bridge menu on its card. See [docs/compute-bridge.md](docs/compute-bridge.md).
-- **Open in Terminal.** A shell in a terok agent's workspace (node actions) or in a bridge's
-  container (Compute view).
+- **Open in Terminal.** On an agent (node actions): **inside container** is a shell in its workspace
+  with the agent's own tools; **local** is your shell in the same folder on this computer, from where
+  you can start your editor. Local asks first when git settings in the workspace could start a program.
+  The Repos view opens your checkout of a repo the same way, the Compute view a bridge's container.
 - **Theme.** Light/dark switch in the top right.
 
 ## terok
