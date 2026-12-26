@@ -174,6 +174,7 @@ class RepoAddArgs(Args):
     name: str | None = Field(None, max_length=100, description="name (default: from the URL)")
     default_branch: str | None = Field(None, max_length=200, description="default: remote HEAD")
     protected: list[str] | None = Field(None, max_length=50, description="protected branch globs")
+    forge_account: str | None = Field(None, max_length=100, description="login to act as")
 
 
 class RepoSetArgs(Args):
@@ -186,7 +187,7 @@ class RepoSetArgs(Args):
     change_project: str | None = Field(
         None, max_length=300, description="owner/name pull or merge requests go to"
     )
-    forge_account: str | None = Field(None, max_length=100, description="login for requests")
+    forge_account: str | None = Field(None, max_length=100, description="login to act as")
 
 
 def _forge_url(url: str) -> str:
@@ -203,7 +204,14 @@ def _forge_url(url: str) -> str:
 
 
 def _summary(repo) -> dict[str, Any]:
+    note = {}
+    if repo.forge_account and not repo.url.startswith("https://"):
+        note["note"] = (
+            "over SSH the key decides who pushes; use the https URL to push as "
+            f"{repo.forge_account} too"
+        )
     return {
+        **note,
         "repo": repo.name,
         "url": _public_url(repo),
         "role": repo.role,
@@ -231,6 +239,7 @@ async def repos_add(call: Call, args: RepoAddArgs) -> dict[str, Any]:
         default_branch=args.default_branch,
         level=None,
         protected=args.protected,
+        forge_account=args.forge_account,
     )
     try:
         repo = await _service(call).create(body)
@@ -412,6 +421,7 @@ async def repos_ci(call: Call, args: CiArgs) -> dict[str, Any]:
             repo.default_branch,
             args.project or repo.change_project,
             repo.forge_token,
+            repo.forge_account,
         )
     except ci.CiError as exc:
         raise ControlError(f"repos.ci: {exc}") from None
@@ -788,6 +798,11 @@ class ForgeRepoArgs(Args):
     path: str = Field(max_length=300, description="owner/name on the forge")
     host: str = Field("github.com", max_length=253, description="forge host")
     reason: str = Field("", max_length=2000, description="why, shown to the user")
+    account: str | None = Field(
+        None,
+        max_length=100,
+        description="login to act as (default: the owner when it is logged in, else the host's)",
+    )
 
 
 class ForgeCreateArgs(ForgeRepoArgs):
@@ -799,7 +814,13 @@ async def _ask_forge(call: Call, action: str, args: ForgeRepoArgs, **more: Any) 
     what = f"repos.forge_{action}"
     try:
         req = await _service(call).forge_repos.ask(
-            call.caller, action, args.host, args.path, reason=args.reason, **more
+            call.caller,
+            action,
+            args.host,
+            args.path,
+            reason=args.reason,
+            account=args.account,
+            **more,
         )
     except (GraphError, ci.CiError, PermissionError) as exc:
         raise _errors(exc, what) from None

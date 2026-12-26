@@ -1,8 +1,9 @@
 """Repositories on the forge: agents ask to create, archive or delete one (options
 ``repos.create``, ``repos.archive``, ``repos.delete`` of ``repos.manage``).
 
-The host acts with the token of this machine for the forge's host (Dashboard settings, else the
-forge's own places), so what it may do is what that token may do. Every request waits for the
+The host acts as the account the agent names, else as the owner of the repository when this machine
+has a login for it, else with the host's default token (Dashboard settings, else the forge's own
+places). What it may do is what that account's token may do. Every request waits for the
 user as an attention item that names the action, the forge, the account and the repository.
 On approval the host reads the repository again and refuses when it changed since the agent
 asked (created meanwhile, already archived, gone).
@@ -18,7 +19,7 @@ from typing import Any
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.events import now_iso
 from agent_dashboard.graph.core import GraphError, NotFound
-from agent_dashboard.repos.forges import CiError, Forge, forge_for
+from agent_dashboard.repos.forges import CiError, Forge, check_account, forge_for, kind_of
 from agent_dashboard.repos.forges.tokens import check_host
 from agent_dashboard.repos.models import ForgeRepoRequest
 from agent_dashboard.store import new_id
@@ -112,15 +113,21 @@ class ForgeRepos:
         private: bool = True,
         description: str = "",
         reason: str = "",
+        account: str | None = None,
     ) -> ForgeRepoRequest:
         try:
             host = check_host(host)
+            wanted = check_account(account)
         except ValueError as exc:
             raise GraphError(str(exc)) from None
 
         def read() -> ForgeRepoRequest:
-            forge = forge_for(host)
-            clean = check_path(path, forge.kind)
+            clean = check_path(path, kind_of(host))
+            owner = clean.split("/", 1)[0]
+            if wanted is None and forge_for(host, owner).account_token() is not None:
+                forge = forge_for(host, owner)
+            else:
+                forge = forge_for(host, wanted)
             req = ForgeRepoRequest(
                 id=new_id(),
                 project_id=agent.project,
@@ -202,6 +209,8 @@ class ForgeRepos:
         self._save(req)
         note = f"request to {self.what(req)} (approved by the user): {req.status}"
         note += f"\n{req.url}" if req.url else ""
+        if req.action == "create" and req.status == "done":
+            note += f"\nto work with it: anet repo add {req.url}.git --account {req.account}"
         note += f"\n{req.error}" if req.error else ""
         self._tell(req, note)
         return req

@@ -151,7 +151,7 @@ class Forge(ABC):
 
     def __init__(self, host: str, account: str | None = None, token_id: str | None = None) -> None:
         self.host = host
-        # The login to act as; null: the one the token belongs to.
+        # The login to act as: its token is used; null: the one the token belongs to.
         self.account = account
         # The dashboard token to use (``Repo.forge_token``); null: the host's default.
         self.token_id = token_id
@@ -160,16 +160,43 @@ class Forge(ABC):
         return self.token_and_source()[0]
 
     def token_and_source(self) -> tuple[str, str]:
-        """The token and where it came from: the repo's own dashboard token, else the host's
-        default one, else the forge's own places (``fallback_token``)."""
+        """The token and where it came from: the repo's own dashboard token, else the one of the
+        account to act as, else the host's default one, else the forge's own places
+        (``fallback_token``). Writes check whose it is (``account_in_use``)."""
         found = None if self.token_id == FALLBACK_ONLY else store()
         if self.token_id and found is not None:
             own = found.by_id(self.token_id)
             if own is not None and own.host == self.host.lower():
                 return own.token, f"dashboard token {own.label}"
+        if self.token_id != FALLBACK_ONLY and (named := self.account_token()) is not None:
+            return named
         if found is not None and (default := found.default(self.host)) is not None:
             return default.token, f"dashboard token {default.label} (host default)"
         return self.fallback_token()
+
+    def account_token(self) -> tuple[str, str] | None:
+        """Token and source of the account to act as; None: this machine has no login for it.
+        A stored token whose account is not known yet is looked up once."""
+        if not self.account:
+            return None
+        found = store()
+        for token in found.all() if found is not None else []:
+            if token.host != self.host.lower():
+                continue
+            login = token.login
+            if not login:
+                try:
+                    login = type(self)(self.host, token_id=token.id).login()
+                except CiError:
+                    continue
+                found.remember_login(token, login)
+            if login.lower() == self.account.lower():
+                return token.token, f"dashboard token {token.label}"
+        return self.account_fallback()
+
+    def account_fallback(self) -> tuple[str, str] | None:
+        """``account_token`` from the forge's own places, when they hold several accounts."""
+        return None
 
     @abstractmethod
     def fallback_token(self) -> tuple[str, str]:
@@ -207,8 +234,8 @@ class Forge(ABC):
             return self.account or own.split("/", 1)[0]
         if self.account and login.lower() != self.account.lower():
             raise CiError(
-                f"the token on this machine belongs to {login}, the repo is set to act as "
-                f"{self.account}; the user logs that account in or changes the repo's setting"
+                f"this machine has no login for {self.account} on {self.host}, only one that "
+                f"belongs to {login}: the user adds it in the dashboard's settings (Forge tokens)"
             )
         return login
 

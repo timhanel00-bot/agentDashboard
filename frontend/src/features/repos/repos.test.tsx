@@ -30,7 +30,7 @@ const pending: PublishRequest = {
   created_at: '2026-12-04T11:00:00Z',
   sha: 'abcdef1234', reason: '', attention: 'att1', decided_at: null,
   scope: 'once', delete: false, forge_host: 'github.com', role: 'fork', expected_sha: '', destination_key: 'key',
-  push: 'new', overwrites: [], forge_project: 'acme/webapp',
+  push: 'new', overwrites: [], forge_project: 'acme/webapp', account: '',
 };
 
 describe('repos view', () => {
@@ -71,6 +71,13 @@ describe('repos view', () => {
     render(<ReposView params={{}} close={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Approve this route' }));
     await waitFor(() => expect(scopes).toEqual(['route']));
+  });
+
+  it('names the account a push is made as', () => {
+    const { rerender } = render(<PublishDetails request={{ ...pending, account: 'the-bot' }} />);
+    expect(screen.getByText('As').nextElementSibling?.textContent).toBe('the-bot');
+    rerender(<PublishDetails request={pending} />);
+    expect(screen.queryByText('As')).toBeNull(); // an SSH key decides
   });
 
   it('distinguishes deleting a remote branch from publishing', () => {

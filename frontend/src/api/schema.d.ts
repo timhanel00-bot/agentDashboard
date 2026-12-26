@@ -2037,8 +2037,8 @@ export interface paths {
         };
         /**
          * List Forge Tokens
-         * @description The stored tokens (of ``host`` when given), without their logins: what a repo can be
-         *     given. ``/api/forges`` tells as whom each acts.
+         * @description The stored tokens (of ``host`` when given) with the logins known so far: what a repo can
+         *     be given. ``/api/forges`` asks the forge as whom each acts.
          */
         get: operations["list_forge_tokens_api_forge_tokens_get"];
         put?: never;
@@ -7809,6 +7809,11 @@ export interface components {
         };
         /** PublishRequest */
         PublishRequest: {
+            /**
+             * Account
+             * @default
+             */
+            account: string;
             /** Attention */
             attention: string | null;
             /** Commits */
@@ -8005,6 +8010,8 @@ export interface components {
         RepoCreate: {
             /** Default Branch */
             default_branch?: string | null;
+            /** Forge Account */
+            forge_account?: string | null;
             /** Forge Token */
             forge_token?: string | null;
             /** Level */

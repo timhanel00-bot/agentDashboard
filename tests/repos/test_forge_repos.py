@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from agent_dashboard.capabilities import ControlDenied, ControlError
 from agent_dashboard.repos import forgerepos
-from agent_dashboard.repos.forges import CiError
+from agent_dashboard.repos.forges import CiError, forge_for, tokens
 from agent_dashboard.repos.forges.github import GitHub
 from agent_dashboard.repos.forges.gitlab import GitLab
+from agent_dashboard.repos.git import GitError
+from agent_dashboard.repos.models import Repo
 from agent_dashboard.testing import add_agent
 
 
@@ -18,6 +22,9 @@ class FakeForge:
     def __init__(self):
         self.repos = {"me/old": {"path": "me/old", "archived": False, "private": True, "url": "u"}}
         self.calls = []
+
+    def account_token(self):
+        return None
 
     def account_in_use(self, own):
         return "me"
@@ -158,3 +165,83 @@ def test_github_and_gitlab_requests(monkeypatch):
         ("POST", "projects/grp%2Fsub%2Fx/unarchive"),
         ("DELETE", "projects/grp%2Fsub%2Fx"),
     ]
+
+
+@pytest.fixture
+def accounts(services, monkeypatch, tmp_path):
+    """github.com with two stored accounts, ``me`` (the host's default) and ``the-bot``."""
+    logins = {"ghp-mine-token": "me", "ghp-bot-token": "The-Bot"}
+    asked, created = [], []
+
+    def login(self):
+        asked.append(self.token())
+        return logins[self.token()]
+
+    monkeypatch.setattr(GitHub, "login", login)
+    monkeypatch.setattr(GitHub, "_cli_token", lambda self, *more: "")
+    monkeypatch.setattr(GitHub, "read_repo", lambda self, path: None)
+    monkeypatch.setattr(
+        GitHub,
+        "create_repo",
+        lambda self, path, *_: created.append((path, self.token())) or f"https://github.com/{path}",
+    )
+    store = tokens.TokenStore(tmp_path)
+    monkeypatch.setattr(tokens, "_store", store)
+    store.add("github.com", "mine", "ghp-mine-token")
+    store.add("github.com", "bot", "ghp-bot-token")
+    return SimpleNamespace(store=store, asked=asked, created=created)
+
+
+def test_an_account_is_found_by_its_login_and_never_replaced_by_another(accounts):
+    assert forge_for("github.com", "the-bot").token() == "ghp-bot-token"
+    assert forge_for("github.com").token() == "ghp-mine-token"  # nobody named: the default
+    assert [t.login for t in accounts.store.all()] == ["me", "The-Bot"]
+    accounts.asked.clear()
+    assert forge_for("github.com", "the-bot").token() == "ghp-bot-token"
+    assert accounts.asked == []  # the forge is asked once per token
+
+    with pytest.raises(CiError, match="no login for someone on github.com"):
+        forge_for("github.com", "someone").account_in_use("someone/x")
+    accounts.store.update(accounts.store.all()[1].id, token="ghp-mine-token")
+    assert forge_for("github.com", "the-bot").account_token() is None  # asked again: not theirs
+
+
+async def test_a_repository_is_created_as_its_owner_or_as_the_named_account(services, accounts):
+    agent = agent_with(services, "repos.create")
+    approve = services.get("repos").forge_repos.approve
+    for args, account, token in (
+        ({"path": "the-bot/tool"}, "The-Bot", "ghp-bot-token"),
+        ({"path": "an-org/tool"}, "me", "ghp-mine-token"),
+        ({"path": "an-org/other", "account": "the-bot"}, "The-Bot", "ghp-bot-token"),
+    ):
+        answer = await ask(services, agent, "repos.forge_create", **args)
+        assert answer["account"] == account
+        assert f"as {account}" in items(services)[0].summary
+        assert (await approve(answer["request"])).status == "done"
+        assert accounts.created.pop() == (args["path"], token)
+    for account, why in (("someone", "no login for someone"), ("--x", "invalid account")):
+        with pytest.raises(ControlError, match=why):
+            await ask(services, agent, "repos.forge_create", path="an-org/x", account=account)
+
+    # The login goes away before the user approves: not created as somebody else.
+    answer = await ask(services, agent, "repos.forge_create", path="the-bot/late")
+    accounts.store.remove(accounts.store.all()[1].id)
+    done = await approve(answer["request"])
+    assert (done.status, accounts.created) == ("failed", []) and "no login" in done.error
+
+
+def test_git_over_https_logs_in_as_the_account_of_the_repo(services, accounts):
+    repos = services.get("repos")
+    repo = Repo(
+        id="r1", project_id="p", name="tool", url="https://github.com/the-bot/tool.git",
+        default_branch="main", status="ready",
+    )  # fmt: skip
+    assert repos.remote(repo)[1] is None  # nobody named: this machine's credentials
+    bot = repo.model_copy(update={"forge_account": "the-bot"})
+    assert repos.remote(bot)[1].token == "ghp-bot-token"
+    with pytest.raises(GitError, match="no login for someone"):
+        repos.remote(repo.model_copy(update={"forge_account": "someone"}))
+    # Over SSH the key decides. A push approved for one account is not made as another.
+    ssh = bot.model_copy(update={"url": "git@github.com:the-bot/tool.git"})
+    assert repos.remote(ssh)[1] is None
+    assert repos._destination_key(bot) != repos._destination_key(repo)

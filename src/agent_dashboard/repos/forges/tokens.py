@@ -3,7 +3,8 @@
 A token has an id, a label and the host it is for. Any number per host: one may be the host's
 default, and a repo may be given one of its own (``Repo.forge_token``), so one token can serve
 many repos and a repo another token than its neighbours. What a repo uses: its own token, else
-its host's default, else the forge's own places (environment, GitHub CLI).
+its host's default, else the forge's own places (environment, GitHub CLI). A token remembers the
+login it belongs to, so a repo or a request can name an account instead (``Forge.account_token``).
 
 They live in the dashboard's own state (``forge-tokens.json``, permissions 600), never in the
 database, a backup or an agent's folder, and the API never sends one back. A file of the
@@ -57,6 +58,8 @@ class StoredToken:
     host: str
     token: str
     default: bool = False
+    # The account it belongs to, as the forge told; "": not asked yet, or the token may not say.
+    login: str = ""
 
 
 _FIELDS = {f.name for f in fields(StoredToken)}
@@ -165,7 +168,7 @@ class TokenStore:
             if label is not None:
                 entry.label = check_label(label)
             if token is not None:
-                entry.token = check_token(token)
+                entry.token, entry.login = check_token(token), ""
             if default is not None:
                 if default:
                     for t in tokens:
@@ -174,6 +177,15 @@ class TokenStore:
                 entry.default = default
             self._write(tokens)
         return entry
+
+    def remember_login(self, asked: StoredToken, login: str) -> None:
+        """Keep the account the forge named for ``asked``, unless the token changed meanwhile."""
+        with self._lock:
+            tokens = self._read()
+            entry = next((t for t in tokens if t.id == asked.id), None)
+            if entry is not None and entry.token == asked.token and entry.login != login:
+                entry.login = login
+                self._write(tokens)
 
     def remove(self, token_id: str) -> StoredToken | None:
         with self._lock:
