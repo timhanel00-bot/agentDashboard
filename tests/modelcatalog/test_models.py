@@ -66,3 +66,17 @@ def test_add_provider_makes_it_available_to_model_picker(client):
     assert client.post("/api/providers", json=provider).status_code == 409
     assert provider in client.get("/api/providers").json()
     assert any(v["id"] == provider["id"] for v in client.get("/api/models").json()["vendors"])
+
+
+def test_codex_models_come_from_its_sessions_alone(client, app):
+    """No list is shipped: an old one offered models the account cannot use."""
+    models = lambda: next(  # noqa: E731
+        v for v in client.get("/api/models").json()["vendors"] if v["id"] == "codex"
+    )
+    assert (models()["name"], models()["models"]) == ("Codex", [])
+    learn = app.state.services.get("models").catalogue.learn
+    high = [ModelOption(id="high", label="High")]
+    for name in ("gpt-old", "gpt-new"):
+        option = ModelOption(id=name, label=name)
+        learn("codex", ModelReport(models=[option], current_model=name, efforts=high), None)
+    assert (models()["name"], [m["id"] for m in models()["models"]]) == ("Codex", ["gpt-new"])

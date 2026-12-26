@@ -1,5 +1,5 @@
 /** Attention list (drawer) and its header count badge. */
-import { CircleAlert, CircleHelp, FolderGit2, FolderKey, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
+import { CircleAlert, CircleArrowUp, CircleHelp, FolderGit2, FolderKey, GitPullRequestArrow, KeyRound, Network, OctagonAlert, Server, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
@@ -10,6 +10,7 @@ import { CleanupActions } from '../board/Cleanup';
 import { BridgeRequestActions } from '../bridge/BridgeRequests';
 import { FolderRequestActions } from '../bridge/FolderRequests';
 import { useCanvas } from '../canvas/canvasStore';
+import { ProgramActions } from '../programs/ProgramActions';
 import { ChangeRequestActions } from '../repos/Changes';
 import { ForgeRequestActions } from '../repos/ForgeRequests';
 import { PublishRequestActions } from '../repos/Requests';
@@ -31,6 +32,7 @@ const KINDS: Record<string, { icon: LucideIcon; label: string }> = {
   folder: { icon: FolderKey, label: 'Cluster folder' },
   cleanup: { icon: Trash2, label: 'Task done' },
   signin: { icon: KeyRound, label: 'Sign-in' },
+  update: { icon: CircleArrowUp, label: 'Update' },
 };
 
 export function relativeTime(iso: string, now = Date.now()): string {
@@ -92,15 +94,17 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
       <div className="ad-attention__body">
         <div className="ad-attention__head">
           <span className="ad-attention__kind">{kind.label}</span>
-          <button
-            type="button"
-            className="ad-attention__agent"
-            onClick={() => revealAgent(item.agent)}
-            disabled={!agent}
-            title={agent ? 'Show this agent on the canvas' : 'Agent no longer exists'}
-          >
-            {agent?.name ?? agentName ?? item.agent}
-          </button>
+          {item.kind !== 'update' && (
+            <button
+              type="button"
+              className="ad-attention__agent"
+              onClick={() => revealAgent(item.agent)}
+              disabled={!agent}
+              title={agent ? 'Show this agent on the canvas' : 'Agent no longer exists'}
+            >
+              {agent?.name ?? agentName ?? item.agent}
+            </button>
+          )}
           <span className="ad-spacer" />
           <time className="ad-attention__time" dateTime={item.created_at} title={item.created_at}>
             {relativeTime(item.created_at)}
@@ -131,10 +135,11 @@ export function AttentionRow({ item, agentName }: { item: AttentionItem; agentNa
         {item.kind === 'bridge' && <BridgeRequestActions itemId={item.id} />}
         {item.kind === 'folder' && <FolderRequestActions itemId={item.id} />}
         {item.kind === 'cleanup' && <CleanupActions itemId={item.id} />}
+        {item.kind === 'update' && <ProgramActions itemId={item.id} />}
         <ErrorText error={error} />
       </div>
-      {/* Keep answers a cleanup question: no second button for the same. */}
-      {item.kind !== 'cleanup' && (
+      {/* Keep and Discard answer these: no second button for the same. */}
+      {item.kind !== 'cleanup' && item.kind !== 'update' && (
         <Button
           size="sm"
           disabled={busy}

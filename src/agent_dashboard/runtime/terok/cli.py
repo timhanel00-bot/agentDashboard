@@ -396,10 +396,14 @@ class TerokCli:
         """argv that runs the agent's ACP wrapper in the running container (PLAN.md 9.3).
 
         ``env`` goes to that exec only; ``AGENT_DASHBOARD_BIN`` (the shared folder's ``bin/``)
-        is put first on ``PATH`` so the agent's shell finds ``anet`` without a full path.
+        is put first on ``PATH`` so the agent's shell finds ``anet`` without a full path, then
+        ``AGENT_DASHBOARD_PROGRAMS`` (current agent programs, ``programs.py``).
         """
         argv = [self.podman, "exec", "-i", "-w", "/workspace"]
         for key, value in env.items():
             argv += ["-e", f"{key}={value}"]
-        shim = 'PATH="${AGENT_DASHBOARD_BIN:-/nonexistent}:$PATH"; export PATH; exec "$0" "$@"'
+        shim = (
+            'PATH="${AGENT_DASHBOARD_BIN:-/nonexistent}:${AGENT_DASHBOARD_PROGRAMS:-/nonexistent}:'
+            '$PATH"; export PATH; exec "$0" "$@"'
+        )
         return [*argv, container, "sh", "-c", shim, wrapper, *args]

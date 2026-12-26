@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from agent_dashboard.runtime.terok import feature
+from agent_dashboard.runtime.terok import feature, ownfiles
 from agent_dashboard.runtime.terok import vault as vault_mod
 from agent_dashboard.runtime.terok.vault import TerminalUnavailable
 from agent_dashboard.testing import add_agent, wait_until
@@ -18,7 +18,7 @@ def test_provider_sign_in_uses_terok_project_and_keeps_auth_in_terminal(
     project_id = app.state.services.projects.default_id()
     launched = []
 
-    async def open_terminal(title, failure, *args):
+    async def open_terminal(title, failure, *args, done=None):
         launched.append(args)
 
     monkeypatch.setattr(feature, "open_terok_terminal", open_terminal)
@@ -33,13 +33,48 @@ def test_provider_sign_in_uses_terok_project_and_keeps_auth_in_terminal(
     assert launched == [("auth", "blablador")]
 
 
+def test_a_finished_sign_in_closes_what_asked_for_it(app, client, fake_terok, monkeypatch):
+    install(app, fake_terok)
+    services = app.state.services
+    monkeypatch.setattr(feature, "SIGN_IN_WATCH_S", 0.02)
+    windows = []
+
+    async def open_terminal(title, failure, *args, done=None):
+        windows.append(done)
+
+    monkeypatch.setattr(feature, "open_terok_terminal", open_terminal)
+    names = {"one": "claude", "two": "claude", "other": "codex"}
+    agents = {n: add_agent(services, n, runtime="terok", agent_cli=c) for n, c in names.items()}
+    for agent in agents.values():
+        services.get("attention").raise_item(agent.id, "signin", "expired")
+    asking = lambda: {i["agent"] for i in client.get("/api/attention").json()}  # noqa: E731
+    assert client.post("/api/runtimes/terok/auth/claude", json={}).status_code == 204
+    assert len(asking()) == 3  # the window is open
+    windows[0].touch()
+    wait_until(lambda: asking() == {agents["other"].id})
+    assert not windows[0].exists()
+
+
+async def test_the_window_reports_only_a_success(tmp_path, monkeypatch):
+    """The script of the window, run without the window."""
+    fake = tmp_path / "gnome-terminal"
+    fake.write_text('#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done; shift; "$@"; exit 0\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    monkeypatch.setenv("DISPLAY", ":0")
+    for command, ok in (("true", True), ("false", False)):
+        done = tmp_path / command
+        await vault_mod.open_command_terminal("Sign in", "failed.", command, done=done)
+        assert done.exists() is ok
+
+
 def test_opencode_sign_in_opens_the_running_agents_task(app, client, fake_terok, monkeypatch):
     runtime = install(app, fake_terok)
     services = app.state.services
     agent = add_agent(services, "Reviewer", runtime="terok")
     launched = []
 
-    async def open_terminal(title, failure, *command):
+    async def open_terminal(title, failure, *command, done=None):
         launched.append(command)
 
     monkeypatch.setattr(feature, "open_command_terminal", open_terminal)
@@ -117,7 +152,7 @@ def test_a_terminal_opens_in_the_agents_workspace(app, client, fake_terok, monke
     agent = add_agent(app.state.services, "Worker", runtime="terok")
     launched = []
 
-    async def open_terminal(title, failure, *command):
+    async def open_terminal(title, failure, *command, done=None):
         launched.append((title, command))
 
     monkeypatch.setattr(feature, "open_command_terminal", open_terminal)
@@ -136,7 +171,7 @@ def test_terok_setup_opens_in_a_terminal(app, client, fake_terok, monkeypatch):
     install(app, fake_terok)
     launched = []
 
-    async def open_terminal(title, failure, *args):
+    async def open_terminal(title, failure, *args, done=None):
         launched.append(args)
 
     monkeypatch.setattr(feature, "open_terok_terminal", open_terminal)
@@ -167,28 +202,51 @@ async def test_an_expired_sign_in_needs_attention_until_a_turn_works(services):
     assert await turn("") == []
 
 
-async def test_agent_programs_are_updated_in_every_image(app, client, fake_terok):
+async def test_images_are_rebuilt_and_picked_agents_move(app, client, fake_terok, monkeypatch):
     runtime = install(app, fake_terok, adopt=None)
     services = app.state.services
     url = "/api/runtimes/terok/update"
     r = client.post(url, json={})
     assert r.status_code == 409 and "No project has a container image" in r.text
-    agent = add_agent(services, "worker", runtime="terok")
-    assert client.post(f"/api/agents/{agent.id}/start").status_code == 200
+    agent, other = (add_agent(services, n, runtime="terok") for n in ("worker", "other"))
+    for a in (agent, other):
+        assert client.post(f"/api/agents/{a.id}/start").status_code == 200
     fake_terok.calls.clear()
     target = services.projects.binding(services.projects.default_id()).target
+    name = lambda a: runtime._state(services.graph.get_agent(a.id))["container"]  # noqa: E731
+
+    async def podman(*args):
+        if args[0] == "image":
+            tag = f"localhost/{target}:l2-cli"
+            return 0, f"new 2026-12-24T18:14:56Z {tag}\nold 2026-12-17T10:00:00Z \n", ""
+        if args[0] == "diff":
+            return 0, "A /home/dev/work\n", ""
+        assert args[0] == "inspect"
+        return 125, f"{name(agent)} old exited\n/{name(other)} new running\n", "no such object"
+
+    monkeypatch.setattr(ownfiles, "podman", podman)
+    containers = lambda: {  # noqa: E731
+        c["name"]: c for c in client.get("/api/runtimes/terok/containers").json()
+    }
+    assert containers()["worker"]["outdated"] and not containers()["worker"]["running"]
+    assert containers()["worker"]["image_from"].startswith("2026-12-17")
+    assert containers()["other"]["running"] and not containers()["other"]["outdated"]
+    marked = lambda: [n for n, c in containers().items() if c["marked"]]  # noqa: E731
+
     assert client.post(url, json={}).json()["state"] == "running"
     wait_until(lambda: client.get(url).json()["state"] == "done")
     assert [c for c in fake_terok.calls if c[0] == "build-image"] == [("build-image", target, "1")]
-    state = lambda: runtime._state(services.graph.get_agent(agent.id))  # noqa: E731
-    assert client.get(url).json()["moved"] == 0 and not state()["recreate"]
-    client.post(url, json={"move": True})
+    assert client.get(url).json()["moved"] == 0 and marked() == []
+    client.post(url, json={"agents": [agent.id]})
     wait_until(lambda: client.get(url).json()["state"] == "done")
-    assert client.get(url).json()["moved"] == 1 and state()["recreate"]
+    assert client.get(url).json()["moved"] == 1 and marked() == ["worker"]
+    never = add_agent(services, "never started", runtime="terok")
+    r = client.post(url, json={"agents": [never.id]})
+    assert r.status_code == 409 and "never started" in r.text
     fake_terok.fail["build-image"] = "no network"
-    client.post(url, json={})
+    client.post(url, json={"agents": [other.id]})
     wait_until(lambda: client.get(url).json()["state"] == "failed")
-    assert "no network" in client.get(url).json()["detail"]
+    assert "no network" in client.get(url).json()["detail"] and marked() == ["worker"]
 
 
 def test_a_missing_sign_in_service_needs_attention(app, client, fake_terok):

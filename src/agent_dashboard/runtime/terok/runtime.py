@@ -42,6 +42,7 @@ from agent_dashboard.runtime.terok import ownfiles
 from agent_dashboard.runtime.terok.cli import TerokCli, TerokError
 from agent_dashboard.runtime.terok.container import ContainerFiles, candidates
 from agent_dashboard.runtime.terok.session import TerokSession
+from agent_dashboard.runtime.terok.updates import TaskContainer
 from agent_dashboard.shared.folder import CONTAINER_PATH, SharedFolder, SharedFolders, link_slot
 
 CONTAINER_HOME = "/home/dev"
@@ -472,9 +473,70 @@ class TerokRuntime(AgentRuntime):
         except TerokError as exc:
             raise RuntimeFailure(explain_terok_error("build-image", str(exc))) from exc
 
-    def move_tasks(self, target: str) -> int:
-        """Existing tasks of a terok project use its newest image from their next start on."""
-        return len(self._mark_tasks(target))
+    async def containers(self, agents: list[AgentNode]) -> dict[str, TaskContainer]:
+        """The containers of ``agents`` that the dashboard provisioned, by agent id: what
+        their image is and whether the project has a newer one."""
+        states = {a.id: self._load_state(a) or {} for a in agents}
+        names = {
+            i: s["container"]
+            for i, s in states.items()
+            if s.get("container") and s.get("project", "").startswith(PROVISION_PREFIX)
+        }
+        if not names:
+            return {}
+        shown = "{{.Name}} {{.Image}} {{.State.Status}}"
+        # A container that is gone is only missing from the answer.
+        _, out, _ = await ownfiles.podman("inspect", "--type=container", "--format", shown,
+                                          *sorted(set(names.values())))  # fmt: skip
+        found = {p[0].lstrip("/"): p for p in map(str.split, out.splitlines()) if len(p) == 3}
+        tags = {n: f"localhost/{states[i]['project']}:l2-cli" for i, n in names.items()}
+        images = sorted({p[1] for p in found.values()} | set(tags.values()))
+        built: dict[str, tuple[str, str]] = {}
+        if found:
+            _, out, _ = await ownfiles.podman(
+                "image", "inspect", "--format",
+                '{{.Id}} {{.Created.Format "2006-01-02T15:04:05Z07:00"}} {{join .RepoTags ","}}',
+                *images,
+            )  # fmt: skip
+            for line in out.splitlines():
+                image, created, *names_of = line.split()
+                for key in (image, *",".join(names_of).split(",")):
+                    built[key] = (image, created)
+        result = {}
+        for agent_id, name in names.items():
+            if name not in found:
+                continue
+            _, image, status = found[name]
+            newest = built.get(tags[name])
+            result[agent_id] = TaskContainer(
+                running=status == "running",
+                image_from=built.get(image, ("", None))[1],
+                outdated=newest is not None and newest[0] != image,
+                marked=bool(states[agent_id].get("recreate")),
+            )
+        return result
+
+    async def any_image(self) -> str:
+        """An image of the dashboard's projects, which has what installing a program needs."""
+        shown = ["images", "--format", "{{.Repository}}:{{.Tag}}", "--sort", "created"]
+        _, out, _ = await ownfiles.podman(*shown)
+        for tag in out.split():
+            name = tag.removeprefix("localhost/")
+            if name.startswith(PROVISION_PREFIX) and name.endswith(":l2-cli"):
+                return tag
+        raise RuntimeFailure(
+            "No project has a container image yet. The first start of an agent builds one with "
+            "the current programs."
+        )
+
+    async def own_files(self, agent: AgentNode) -> list[str]:
+        """What is copied into the agent's workspace before it gets a fresh container."""
+        return await ownfiles.own_files(self._state(agent)["container"])
+
+    async def _sees_shared(self, container: str) -> bool:
+        """Whether the container has the dashboard's shared folder (older ones may not)."""
+        code, out, _ = await ownfiles.podman("inspect", "--format", ownfiles.MOUNTS, container)
+        return code == 0 and SHARED_TARGET in out.split()
 
     def mark_recreate(self, agent: AgentNode) -> None:
         """Give the agent's task a fresh container at its next start (changed mounts)."""
@@ -1125,6 +1187,12 @@ class TerokRuntime(AgentRuntime):
         self._ensure_mailbox(state)
         servers_of = getattr(self, "mcp_servers_of", None)
         servers = await servers_of(agent) if servers_of else []
+        programs_of = getattr(self, "programs_of", None)
+        programs, programs_env = "", {}
+        if programs_of and await self._sees_shared(state["container"]):
+            programs, programs_env = await programs_of(
+                provider, self.shared_for(agent).root, SHARED_TARGET
+            )
         if provider == "claude-api":
             code, _, _ = await cli.exec(state["container"], ["sh", "-c", CHECK_ROUTE], user="dev")
             if code:
@@ -1155,6 +1223,7 @@ class TerokRuntime(AgentRuntime):
                     resume=resumable,
                     mcp_servers=servers,
                     plan=plan,
+                    programs=programs,
                 ),
                 log_path=self.root / "logs" / f"{agent.id}.claude-api.log",
                 on_session_id=(
@@ -1170,6 +1239,8 @@ class TerokRuntime(AgentRuntime):
             "AGENT_DASHBOARD_BIN": f"{SHARED_TARGET}/bin",
             "TEROK_UNRESTRICTED": "1" if agent.unrestricted else "0",
         }
+        if programs:
+            env |= {"AGENT_DASHBOARD_PROGRAMS": programs, **programs_env}
         meta: dict[str, Any] = {}
         if provider == "claude":
             # terok shares one ~/.claude across all tasks: no auto memory and no user or

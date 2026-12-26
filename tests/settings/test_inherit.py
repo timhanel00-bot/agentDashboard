@@ -1,5 +1,8 @@
 """Provider and model, and thinking level, inherited from dashboard, project and groups."""
 
+import pytest
+
+from agent_dashboard.runtime.base import ModelOption, ModelReport
 from agent_dashboard.testing import create_agent
 
 
@@ -27,6 +30,17 @@ def _group(client, name="team", **fields):
     response = client.post("/api/nodes", json={"kind": "group", "name": name, **fields})
     assert response.status_code == 201, response.text
     return response.json()
+
+
+@pytest.fixture(autouse=True)
+def codex_reported(app, client):
+    """What a Codex session said about its models; the dashboard ships no list of them."""
+    stages = [
+        ModelOption(id=s, label=s) for s in ("low", "medium", "high", "xhigh", "max", "ultra")
+    ]
+    model = ModelOption(id="gpt-6.2-astra", label="Astra")
+    report = ModelReport(models=[model], current_model=model.id, efforts=stages)
+    app.state.services.get("models").catalogue.learn("codex", report, model.id)
 
 
 def test_agents_follow_dashboard_project_and_group_until_they_set_their_own(client):

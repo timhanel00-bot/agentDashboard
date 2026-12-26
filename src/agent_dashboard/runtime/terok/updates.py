@@ -1,8 +1,9 @@
-"""Newer agent programs (Claude Code, Codex, ...) in the images of the dashboard's terok projects.
+"""New container images for the dashboard's terok projects.
 
-They are part of each project's container image, so an update is a build: the first project
-fetches the current releases, the others share what it built. A task uses the image its container
-was made from; with ``move`` the existing ones get a fresh container at their next start.
+Agents get current agent programs without this (``programs.py``); an image also brings terok's
+own scripts and the system packages up to date. The first project fetches the current releases,
+the others share what it built. A task uses the image its container was made from; the agents the
+user picks get a fresh container at their next start.
 
 Events: ``terok.update`` (an ``UpdateStatus``) whenever it moves on.
 """
@@ -20,6 +21,23 @@ from agent_dashboard.runtime.base import RuntimeFailure
 log = logging.getLogger(__name__)
 
 EVENT = "terok.update"
+
+
+class TaskContainer(DomainModel):
+    """The container of an agent, and whether a newer image exists for it."""
+
+    running: bool
+    # When its image was built.
+    image_from: str | None = None
+    outdated: bool = False
+    # It gets a fresh container at its next start.
+    marked: bool = False
+
+
+class AgentContainer(TaskContainer):
+    agent: str
+    name: str
+    project: str
 
 
 class UpdateStatus(DomainModel):
@@ -43,8 +61,8 @@ class UpdateService:
         self.current = self.current.model_copy(update=values)
         self.services.bus.publish(EVENT, self.current)
 
-    def start(self, runtime: Any, move: bool) -> UpdateStatus:
-        """Begin an update; one that runs already is kept."""
+    def start(self, runtime: Any, agents: list[Any]) -> UpdateStatus:
+        """Build the images, then have ``agents`` move to them; a build that runs is kept."""
         if self._task is None or self._task.done():
             targets = [
                 (p.name, p.runtime_binding.target)
@@ -58,10 +76,10 @@ class UpdateService:
                 )
             self.current = UpdateStatus()
             self._set(state="running", detail="starting")
-            self._task = asyncio.get_running_loop().create_task(self._run(runtime, targets, move))
+            self._task = asyncio.get_running_loop().create_task(self._run(runtime, targets, agents))
         return self.current
 
-    async def _run(self, runtime: Any, targets: list[tuple[str, str]], move: bool) -> None:
+    async def _run(self, runtime: Any, targets: list[tuple[str, str]], agents: list[Any]) -> None:
         name = ""
         try:
             for n, (name, target) in enumerate(targets):
@@ -72,9 +90,10 @@ class UpdateService:
                     refresh=n == 0,
                     progress=lambda line, head=head: self._set(detail=f"{head}: {line[:300]}"),
                 )
-                moved = runtime.move_tasks(target) if move else 0
-                self._set(projects=[*self.current.projects, name], moved=self.current.moved + moved)
-            self._set(state="done", detail="", finished_at=now_iso())
+                self._set(projects=[*self.current.projects, name])
+            for agent in agents:
+                runtime.mark_recreate(agent)
+            self._set(moved=len(agents), state="done", detail="", finished_at=now_iso())
         except Exception as exc:  # noqa: BLE001 - shown to the user
             log.warning("updating the agent programs of %s failed: %s", name, exc)
             self._set(state="failed", detail=f"{name}: {exc}"[:2000], finished_at=now_iso())

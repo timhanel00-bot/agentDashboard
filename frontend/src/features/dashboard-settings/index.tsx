@@ -3,14 +3,15 @@ import { useEffect, useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import { isAgent, type Schemas } from '../../api/types';
 import { registerView } from '../../app/registry';
-import { onEvent, useDashboard } from '../../app/store';
-import { Button, Checkbox, ErrorText, Field, Select, Stack, TextInput, Topic } from '../../ui';
+import { useDashboard } from '../../app/store';
+import { Button, ErrorText, Field, Select, Stack, TextInput, Topic } from '../../ui';
 import { loadModels } from '../models/catalogue';
 import { BackupSection } from '../backup/BackupSection';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { ClaudeApiSettings } from '../claude-api/ClaudeApiSettings';
 import { ForgeTokens } from '../repos/ForgeTokens';
+import { AgentContainers, AgentPrograms } from '../programs/AgentPrograms';
 import { CliConfigEditor } from '../settings/CliConfigEditor';
 
 /** OpenCode with a provider of terok's (key in terok's vault, `terok auth <id>`). */
@@ -190,60 +191,6 @@ function Providers() {
   );
 }
 
-type UpdateStatus = Schemas['UpdateStatus'];
-
-/** Claude Code, Codex and the others inside the containers of the dashboard's terok projects. */
-function AgentPrograms() {
-  const available = useDashboard((state) => state.runtimes.some((runtime) => runtime.name === 'terok' && runtime.available));
-  const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [move, setMove] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  useEffect(() => {
-    if (!available) return;
-    void unwrap(api.GET('/api/runtimes/terok/update')).then(setStatus, setError);
-    const off = onEvent('terok.update', (event) => setStatus(event.data as UpdateStatus));
-    return () => void off();
-  }, [available]);
-  if (!available) return null;
-  const running = status?.state === 'running';
-  const update = async () => {
-    setError(null);
-    try {
-      setStatus(await unwrap(api.POST('/api/runtimes/terok/update', { body: { move } })));
-    } catch (err) {
-      setError(err);
-    }
-  };
-  return (
-    <Topic title="Agent programs">
-      <p>
-        Builds the container images of all projects with the newest Claude Code, Codex and other agent programs. New agents use them;
-        this takes several minutes, and agents go on working meanwhile.
-      </p>
-      <Checkbox
-        label="Existing agents too, at their next start. They get a fresh container: /workspace and the chat stay, and the agent's own files elsewhere are copied into its workspace. Packages an agent installed are lost."
-        checked={move}
-        disabled={running}
-        onChange={setMove}
-      />
-      <div className="ad-row">
-        <Button size="sm" disabled={running} onClick={() => void update()}>
-          {running ? 'Updating…' : 'Update agent programs'}
-        </Button>
-      </div>
-      {running && <p role="status">{status.detail}</p>}
-      {status?.state === 'done' && (
-        <p role="status">
-          Updated: {status.projects.join(', ')}.
-          {status.moved > 0 && ` ${status.moved} existing agent${status.moved === 1 ? '' : 's'} move${status.moved === 1 ? 's' : ''} to it at the next start.`}
-        </p>
-      )}
-      {status?.state === 'failed' && <ErrorText error={status.detail} />}
-      <ErrorText error={error} />
-    </Topic>
-  );
-}
-
 export function DashboardSettings() {
   return (
     <Stack>
@@ -253,6 +200,7 @@ export function DashboardSettings() {
       </Topic>
       <Providers />
       <AgentPrograms />
+      <AgentContainers />
       <ForgeTokens />
       <BackupSection />
     </Stack>

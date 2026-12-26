@@ -52,23 +52,30 @@ describe('repairs in a terminal', () => {
 });
 
 describe('dashboard settings', () => {
-  it('start with the default provider and update the agent programs', async () => {
+  it('start with the default provider and rebuild the images', async () => {
     const sent = serve({
       'GET /api/providers': [
         { id: 'codex', name: 'Codex' },
         { id: 'claude', name: 'Claude Code' },
       ],
       'GET /api/settings': { agent_cli: 'claude' },
+      'GET /api/runtimes/terok/programs': [],
+      'GET /api/runtimes/terok/containers': [
+        { agent: 'a1', name: 'Worker', project: 'p1', running: true, image_from: '2026-12-17T10:00:00Z', outdated: true, marked: false },
+      ],
+      'GET /api/runtimes/terok/containers/a1/files': ['/home/dev/work'],
       'GET /api/runtimes/terok/update': { state: 'idle', detail: '', projects: [], moved: 0, finished_at: null },
       'POST /api/runtimes/terok/update': { state: 'running', detail: 'demo (1 of 2)', projects: [], moved: 0, finished_at: null },
     });
-    useDashboard.setState({ runtimes: [{ name: 'terok', available: true }] as never });
+    useDashboard.setState({ runtimes: [{ name: 'terok', available: true }], projects: [{ id: 'p1', name: 'demo', settings: {}, runtime_binding: {} }] } as never);
     render(<DashboardSettings />);
-    const button = await screen.findByRole('button', { name: 'Update agent programs' });
+    fireEvent.click(await screen.findByLabelText(/^Worker: .*there is a newer one/));
+    await screen.findByText('Copied into its workspace first: /home/dev/work');
+    const button = screen.getByRole('button', { name: 'Rebuild images, fresh container for 1' });
     await waitFor(() => expect(screen.getAllByDisplayValue('Claude Code').length).toBeGreaterThan(0));
     fireEvent.click(button);
     await screen.findByText('demo (1 of 2)');
-    expect(JSON.parse(sent.find((s) => s.method === 'POST')!.body)).toEqual({ move: false });
+    expect(JSON.parse(sent.find((s) => s.method === 'POST')!.body)).toEqual({ agents: ['a1'] });
   });
 });
 
