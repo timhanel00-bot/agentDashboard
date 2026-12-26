@@ -163,7 +163,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   A top-level agent with "Reaches other projects" may also message agents of other projects
   (off by default; such agents carry a "cross-project" marker).
 - **Repos.** Check the push, MR/PR and CI projects together. Mark network entries as **Fork**
-  or **Owned** to allow agent push requests. **Upstream** and **Unclassified** block agent pushes
+  or **Owned** to allow agent push requests; when an agent wants to push to an entry you have not
+  marked, Attention asks whose repository it is. **Upstream** and **Unclassified** block agent pushes
   and branch deletions. Rename keeps the mirror, submitted branches and clone path.
   Update any saved commands and bundles that refer to the entry by its old name.
   Give the agent that publishes `repos.manage` and `repos.publish`: the orchestrator itself, or a

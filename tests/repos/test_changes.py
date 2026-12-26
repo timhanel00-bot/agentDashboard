@@ -241,6 +241,8 @@ async def test_refused_when_it_changed_after_the_request(
         setattr(forge if name in ("head", "account") else forge.pull, name, value)
     result = await services.get("repos").changes.approve(request)
     assert result.status == "failed" and error in result.error and not forge.calls
+    [shown] = items(services, "error")
+    assert "failed after your approval" in shown.summary and error in shown.summary
 
 
 async def test_invalid_requests_never_reach_the_user(services, repo, forge):

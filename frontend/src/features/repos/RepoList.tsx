@@ -6,6 +6,7 @@ import { Badge, Button, Checkbox, confirmAction, EmptyState, ErrorText, Row, Sec
 import { andReload, defaultTarget, reposApi, useRepos } from './api';
 import { localApi } from '../localdev/api';
 import { LinkedText } from './Requests';
+import { RoleSelect } from './RepoRole';
 import { RepoShares } from './Shares';
 import { isSshUrl, SSH_HELP, SshKeyPicker } from './SshKeyPicker';
 import { chooseToken, forgeHost, TokenPicker, useHostTokens } from './TokenPicker';
@@ -494,13 +495,9 @@ function RepoRow({ repo }: { repo: Repo }) {
         <TextInput aria-label={`Entry name of ${repo.name}`} value={name} onChange={(e) => setName(e.target.value)} />
         <Button size="sm" disabled={busy || !name.trim() || name.trim() === repo.name}
           onClick={() => void run(() => reposApi.update(repo.id, { name: name.trim() }))}>Rename</Button>
-        <select aria-label={`Repository role of ${repo.name}`} value={repo.role} disabled={busy}
-          onChange={(e) => void run(() => reposApi.update(repo.id, { role: e.target.value as Repo['role'] }))}>
-          <option value="unclassified">Unclassified</option>
-          <option value="owned">Owned</option>
-          <option value="fork">Fork</option>
-          <option value="upstream">Upstream</option>
-        </select>
+      </Row>
+      <Row className="rp-role">
+        <RoleSelect repo={repo} busy={busy} save={(role) => void run(() => reposApi.update(repo.id, { role }))} />
         {(repo.role === 'upstream' || (repo.role === 'unclassified' && repo.push_project)) &&
           <Badge tone="warning">Agent pushes and deletions blocked</Badge>}
       </Row>

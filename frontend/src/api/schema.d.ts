@@ -4289,7 +4289,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "fanout" | "bridge" | "folder" | "cleanup" | "signin" | "update";
+            kind: "blocker" | "question" | "permission" | "error" | "publish" | "change" | "forge" | "option" | "role" | "fanout" | "bridge" | "folder" | "cleanup" | "signin" | "update";
             /**
              * Project
              * @default

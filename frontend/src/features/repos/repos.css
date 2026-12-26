@@ -109,3 +109,12 @@
   align-items: center;
   gap: var(--space-2, 0.5rem);
 }
+
+/* The label and the choice share a line in the narrow drawer; the warning goes below them. */
+.rp-role {
+  flex-wrap: wrap;
+}
+.rp-role > .ad-input {
+  flex: 1 1 14rem;
+  width: auto;
+}
