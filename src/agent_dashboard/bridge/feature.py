@@ -69,7 +69,7 @@ from agent_dashboard.bridge.models import (
 from agent_dashboard.bridge.requests import BridgeRequests, Refused, RequestConflict
 from agent_dashboard.bridge.service import POLL_S, BridgeService
 from agent_dashboard.domain.graph import AgentNode
-from agent_dashboard.runtime.terok.vault import TerminalUnavailable, open_command_terminal
+from agent_dashboard.runtime.terok.terminal import TerminalUnavailable, open_command_terminal
 from agent_dashboard.services import Services, ServicesDep
 
 log = logging.getLogger(__name__)
