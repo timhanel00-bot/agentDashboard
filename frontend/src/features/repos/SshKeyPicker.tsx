@@ -24,10 +24,8 @@ function keyName(line: string): string {
 }
 
 export const SSH_HELP =
-  'Over SSH git logs in with an SSH key of this machine, never with a token. Without a chosen key, ssh offers the keys ' +
-  'of your SSH agent in order and the forge takes the first one it knows: its account then needs access to the repo. ' +
-  'Choose a key to fix the account, e.g. a bot account’s key. The dashboard keeps only the public half; the private ' +
-  'key stays in your SSH agent.';
+  'Decides who pushes. Without a choice, ssh offers the keys of your SSH agent in order and the forge takes the first one ' +
+  'it knows. The private key stays in your SSH agent.';
 
 /** The key choice: “Find keys” asks the URL's host which account each key of the agent logs in as. */
 export function SshKeyPicker({ url, value, onChange, label }: {

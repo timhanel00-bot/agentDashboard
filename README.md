@@ -181,12 +181,12 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
     This leaves the entry defaults unchanged. Every change request needs separate approval.
   - After fetching, `anet repo delete-branch my-fork fix --reason "Merged"` asks to delete
     that branch on the forge. `anet repo drop` only removes a submitted mirror branch.
-  - Several accounts per forge: add a token for each under **Dashboard settings → Forge tokens** (on
-    GitHub, accounts of the GitHub CLI work too). **Act as** in a repo's settings, or
-    `anet repo set my-fork --account the-bot`, chooses one for CI, pull requests and, with an https
-    URL, pushes. Over SSH the key decides who pushes. `anet repo forge create the-bot/tool` creates
-    a repository as its owner; `--account` names another one. Without a login for the account
-    nothing is sent.
+  - Several accounts per forge: **Dashboard settings → Forge accounts** lists the accounts of each
+    host, from stored tokens and, on GitHub, the logins of the GitHub CLI, and sets the **Default
+    account**. **Account** in a repo's settings, or `anet repo set my-fork --account the-bot`,
+    chooses another one for CI, pull requests and, with an https URL, pushes. Over SSH the key
+    decides who pushes. `anet repo forge create the-bot/tool` creates a repository as its owner;
+    `--account` names another one. Without a login for the account nothing is sent.
 - **Tasks.** The automatic mode on top of the canvas. Write a to-do, drag it onto a project
   (or use its menu) and a group is made for it; drop presets on the card and the work starts:
   the highest-ranking member leads and gets the brief. Cards grow with the work, a side sheet

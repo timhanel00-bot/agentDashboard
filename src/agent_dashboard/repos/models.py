@@ -348,8 +348,8 @@ class PublishRequest(DomainModel):
     overwrites: list[PublishCommit] = Field(default_factory=list)
     # ``owner/name`` of the repo's URL on its forge, "" when it has none (a local path).
     forge_project: str = ""
-    # The login the push is made as (``Repo.forge_account``), "" when an SSH key or this
-    # machine's git credentials decide.
+    # The login the push is made as (the repo's account or the one of its token), "" when it is
+    # not known or an SSH key or this machine's git credentials decide.
     account: str = ""
 
 
@@ -374,6 +374,8 @@ class RepoAccess(DomainModel):
     project_id: str
     # Its own token (``Repo.forge_token``); null: it takes the host's.
     token: str | None = None
+    # Its own account (``Repo.forge_account``); null: the one its token belongs to.
+    account: str | None = None
     # "dashboard token NAME", "dashboard token NAME (host default)", "environment (VAR)",
     # "GitHub CLI"; null: none found.
     source: str | None = None
@@ -391,6 +393,10 @@ class ForgeStatus(DomainModel):
     token_set: bool = False
     tokens: list[ForgeTokenInfo] = Field(default_factory=list)
     access: list[RepoAccess] = Field(default_factory=list)
+    # Logins of this machine a repo or the host's default can act as (GitHub CLI accounts).
+    accounts: list[str] = Field(default_factory=list)
+    # The host's default when it is one of ``accounts`` and not a token.
+    default_account: str | None = None
     # Without dashboard tokens: where the token would come from, and its login.
     fallback_source: str | None = None
     fallback_login: str | None = None
@@ -401,6 +407,19 @@ class ForgeStatus(DomainModel):
     login: str | None = None
     # What does not work, in one line; null: nothing found.
     problem: str | None = None
+
+
+class ForgeAccounts(DomainModel):
+    """What a repo on a host can act as, without asking the forge."""
+
+    host: str
+    # The stored tokens, with the logins known so far.
+    tokens: list[ForgeTokenInfo] = Field(default_factory=list)
+    # Logins of this machine (GitHub CLI accounts).
+    accounts: list[str] = Field(default_factory=list)
+    default_account: str | None = None
+    # Whom a repo without a choice of its own acts as; null: not known without asking.
+    default_login: str | None = None
 
 
 class SshKeyInfo(DomainModel):
@@ -431,6 +450,16 @@ class ForgeToken(BaseModel):
 
     # Empty: remove the token entered for this host.
     token: str = Field(max_length=400)
+
+
+class ForgeDefault(BaseModel):
+    """The host's default: a stored token, an account of this machine, or (neither) whatever
+    the machine has."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str | None = None
+    account: str | None = Field(default=None, max_length=100)
 
 
 class ForgeTokenCreate(BaseModel):

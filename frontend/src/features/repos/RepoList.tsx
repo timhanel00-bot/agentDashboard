@@ -1,16 +1,15 @@
 /** The repos of the project, grouped by level, with their branches and the publish form. */
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { GraphNode } from '../../api/types';
 import { useDashboard } from '../../app/store';
 import { Badge, Button, Checkbox, confirmAction, EmptyState, ErrorText, Row, Section, Spinner, Stack, TextInput } from '../../ui';
 import { andReload, defaultTarget, reposApi, useRepos } from './api';
 import { localApi } from '../localdev/api';
+import { RepoAccount } from './RepoAccount';
 import { LinkedText } from './Requests';
 import { RoleSelect } from './RepoRole';
 import { RepoShares } from './Shares';
 import { isSshUrl, SSH_HELP, SshKeyPicker } from './SshKeyPicker';
-import { chooseToken, forgeHost, TokenPicker, useHostTokens } from './TokenPicker';
-import type { TokenBody } from './TokenPicker';
 import type { Branch, Branches, PublishRequest, Repo } from './types';
 
 function when(iso: string | null): string {
@@ -248,76 +247,6 @@ function ProjectEditor({ repo, field, label, placeholder, save, busy }: {
   );
 }
 
-/** Whom the host acts as for this repo; the logins of the stored tokens are offered. */
-function AccountEditor({ repo, save, busy }: { repo: Repo; save: (account: string | null) => void; busy: boolean }) {
-  const list = useId();
-  const tokens = useHostTokens(forgeHost(repo.url), repo.forge_account);
-  const logins = [...new Set(tokens.flatMap((t) => t.login ?? []))];
-  const [draft, setDraft] = useState(repo.forge_account ?? '');
-  useEffect(() => setDraft(repo.forge_account ?? ''), [repo.forge_account]);
-  return (
-    <Row>
-      <span className="sh-muted">Act as:</span>
-      <TextInput
-        aria-label={`Account of ${repo.name}`}
-        list={list}
-        title={
-          isSshUrl(repo.url)
-            ? 'For CI and pull requests. Over SSH the key decides who pushes; use an https URL to push as this account too.'
-            : 'For pushes, CI and pull requests.'
-        }
-        placeholder={`account on the forge (empty: ${tokens.find((t) => t.default)?.login ?? 'the default one'})`}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && save(draft.trim() || null)}
-      />
-      <datalist id={list}>
-        {logins.map((login) => (
-          <option key={login} value={login} />
-        ))}
-      </datalist>
-      <Button size="sm" variant="ghost" disabled={busy || draft.trim() === (repo.forge_account ?? '')} onClick={() => save(draft.trim() || null)}>
-        Save
-      </Button>
-    </Row>
-  );
-}
-
-function TokenEditor({ repo, save, busy }: { repo: Repo; save: (body: TokenBody) => Promise<boolean>; busy: boolean }) {
-  const host = forgeHost(repo.url);
-  const tokens = useHostTokens(host, repo.forge_token);
-  const current = tokens.find((t) => t.id === repo.forge_token)?.label ?? '';
-  const [draft, setDraft] = useState({ name: current, secret: '' });
-  useEffect(() => setDraft({ name: current, secret: '' }), [current]);
-  if (!host) return null;
-  const choice = chooseToken(tokens, draft);
-  const same = (choice.body.forge_token ?? null) === (repo.forge_token ?? null) && !choice.body.new_token;
-  const submit = () => {
-    if (busy || same || choice.incomplete) return;
-    void save(choice.body);
-  };
-  return (
-    <Stack gap={1}>
-      <Row>
-        <span className="sh-muted">Token:</span>
-        <form className="rp-token" onSubmit={(e) => (e.preventDefault(), submit())}>
-          <TokenPicker host={host} tokens={tokens} draft={draft} onChange={setDraft} label={`Token of ${repo.name}`} />
-          <Button size="sm" variant="ghost" type="submit" disabled={busy || same || choice.incomplete}>
-            Save
-          </Button>
-        </form>
-        {repo.forge_token && !current && tokens.length > 0 && <span className="sh-muted">its token was removed</span>}
-      </Row>
-      <span className="sh-muted">
-        {isSshUrl(repo.url)
-          ? 'For CI and pull requests. This URL is SSH: git fetches and pushes with an SSH key (below), NOT with this token.'
-          : 'For git over https, CI and pull requests. Empty: the token of the account below, else the host’s default token for CI and pull requests and this machine’s credentials for git.'}{' '}
-        Stored tokens are offered as you type; a new name asks for its secret and lands under Forge tokens.
-      </span>
-    </Stack>
-  );
-}
-
 function UrlEditor({ repo, save, busy }: { repo: Repo; save: (url: string) => Promise<boolean>; busy: boolean }) {
   const [draft, setDraft] = useState(repo.url);
   useEffect(() => setDraft(repo.url), [repo.url]);
@@ -519,6 +448,7 @@ function RepoRow({ repo }: { repo: Repo }) {
         </Stack>
       )}
       <UrlEditor repo={repo} busy={busy} save={(url) => run(() => reposApi.update(repo.id, { url }))} />
+      <RepoAccount repo={repo} busy={busy} save={(body) => run(() => reposApi.update(repo.id, body))} />
       <SshKeyEditor repo={repo} busy={busy} save={(key) => run(() => reposApi.update(repo.id, { ssh_key: key }))} />
       <ProtectedEditor repo={repo} save={(p) => void run(() => reposApi.update(repo.id, { protected: p }))} />
       <LocalPathEditor repo={repo} busy={busy} save={(p) => void run(() => reposApi.update(repo.id, { local_path: p }))} />
@@ -528,8 +458,6 @@ function RepoRow({ repo }: { repo: Repo }) {
       <ProjectEditor repo={repo} busy={busy} field="change_project" label="Merge requests in"
         placeholder="owner/name where merge or pull requests are opened (empty: the CI project)"
         save={(p) => void run(() => reposApi.update(repo.id, { change_project: p }))} />
-      <TokenEditor repo={repo} busy={busy} save={(body) => run(() => reposApi.update(repo.id, body))} />
-      <AccountEditor repo={repo} busy={busy} save={(a) => void run(() => reposApi.update(repo.id, { forge_account: a }))} />
       <RepoShares repo={repo} />
       <ErrorText error={error} />
       {open && <BranchList repo={repo} />}

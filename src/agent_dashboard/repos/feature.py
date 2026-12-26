@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -13,7 +14,7 @@ from fastapi.routing import APIRoute
 
 from agent_dashboard.repos import operations  # noqa: F401 - registers the control operations
 from agent_dashboard.repos.ci import forge_project
-from agent_dashboard.repos.forges import CiError, forge_for
+from agent_dashboard.repos.forges import CiError, check_account, forge_for
 from agent_dashboard.repos.forges import tokens as forge_tokens
 from agent_dashboard.repos.forges.base import FALLBACK_ONLY
 from agent_dashboard.repos.git import GitError
@@ -21,6 +22,8 @@ from agent_dashboard.repos.models import (
     ApprovalScope,
     Branches,
     ChangeRequest,
+    ForgeAccounts,
+    ForgeDefault,
     ForgeRepoRequest,
     ForgeStatus,
     ForgeToken,
@@ -156,17 +159,32 @@ def _forge_status(
 ) -> ForgeStatus:
     """Blocking: the host's tokens with their logins, and what each repo uses."""
     mine = [t for t in stored if t.host == host]
+    store = forge_tokens.store()
+    chosen = store.default_account(host) if store is not None else None
+    ids = {t.id for t in mine}
+    # Every account is asked for once, however many repos act as it, and all at the same time.
+    wanted: set[tuple[str | None, str | None]] = {(t.id, None) for t in mine}
+    wanted |= {(FALLBACK_ONLY, None)} | ({(None, None)} if chosen else set())
+    wanted |= {
+        (None, r.forge_account) for r in found if r.forge_account and r.forge_token not in ids
+    }
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        machine = pool.submit(forge_for(host).machine_accounts)
+        asked = {key: pool.submit(_who, host, *key) for key in wanted}
+    who = {key: answer.result() for key, answer in asked.items()}
     status = ForgeStatus(
         host=host,
         kind=forge_for(host).kind,
         repos=sorted(r.name for r in found),
         token_set=any(t.default for t in mine),
+        accounts=machine.result().logins,
+        default_account=chosen,
     )
     logins: dict[str, str | None] = {}
     for token in mine:
-        _, login, problem = _who(host, token.id)
+        _, login, problem = who[token.id, None]
         logins[token.id] = login
-        if login and login != token.login and (store := forge_tokens.store()) is not None:
+        if login and login != token.login and store is not None:
             store.remember_login(token, login)
         status.tokens.append(
             ForgeTokenInfo(
@@ -174,35 +192,34 @@ def _forge_status(
                 login=login, problem=problem,
             )
         )  # fmt: skip
-    status.fallback_source, status.fallback_login, fallback_problem = _who(host, FALLBACK_ONLY)
+    status.fallback_source, status.fallback_login, fallback_problem = who[FALLBACK_ONLY, None]
     default = next((t for t in mine if t.default), None)
-    for repo in sorted(found, key=lambda r: r.name):
-        own = next((t for t in mine if t.id == repo.forge_token), None)
-        access = RepoAccess(
-            repo_id=repo.id, name=repo.name, project_id=repo.project_id,
-            token=own.id if own else None,
-        )  # fmt: skip
-        if own is not None:
-            access.source, access.login = f"dashboard token {own.label}", logins[own.id]
-        elif repo.forge_account:
-            access.source, access.login, _ = _who(host, None, repo.forge_account)
-            if access.login and access.login.lower() != repo.forge_account.lower():
-                access.source, access.login = f"no login for {repo.forge_account}", None
-        elif default is not None:
-            access.source = f"dashboard token {default.label} (host default)"
-            access.login = logins[default.id]
-        else:
-            access.source, access.login = status.fallback_source, status.fallback_login
-        status.access.append(access)
-    # The problem of what the host's repos without a token of their own use.
+    # What the host's repos without a choice of their own use, and what is wrong with it.
     if default is not None:
         status.source = f"dashboard token {default.label} (host default)"
         status.login = logins[default.id]
         status.problem = next(t.problem for t in status.tokens if t.id == default.id)
+    elif chosen:
+        status.source, status.login, status.problem = who[None, None]
     else:
         status.source, status.login, status.problem = (
             status.fallback_source, status.fallback_login, fallback_problem,
         )  # fmt: skip
+    for repo in sorted(found, key=lambda r: r.name):
+        own = next((t for t in mine if t.id == repo.forge_token), None)
+        access = RepoAccess(
+            repo_id=repo.id, name=repo.name, project_id=repo.project_id,
+            token=own.id if own else None, account=repo.forge_account,
+        )  # fmt: skip
+        if own is not None:
+            access.source, access.login = f"dashboard token {own.label}", logins[own.id]
+        elif repo.forge_account:
+            access.source, access.login, _ = who[None, repo.forge_account]
+            if access.login and access.login.lower() != repo.forge_account.lower():
+                access.source, access.login = f"no login for {repo.forge_account}", None
+        else:
+            access.source, access.login = status.source, status.login
+        status.access.append(access)
     return status
 
 
@@ -241,6 +258,42 @@ async def put_forge_token(host: str, body: ForgeToken, services: ServicesDep) ->
     if host not in _forge_repos(services, None):
         raise HTTPException(404, f"no repo is on {host}")
     await asyncio.to_thread(_store(services).set, host, body.token)
+    return await _one(services, host)
+
+
+@router.get("/api/forges/{host}/accounts", response_model=ForgeAccounts)
+async def list_forge_accounts(host: str, services: ServicesDep) -> ForgeAccounts:
+    """What a repo on ``host`` can act as: the stored tokens and this machine's logins. The host
+    may be one no repo is on yet (a URL being typed), so nothing is sent to it."""
+    host = forge_tokens.check_host(host)
+    store = _store(services)
+    machine = await asyncio.to_thread(forge_for(host).machine_accounts)
+    tokens = await list_forge_tokens(services, host)
+    chosen = await asyncio.to_thread(store.default_account, host)
+    default = next((t for t in tokens if t.default), None)
+    return ForgeAccounts(
+        host=host, tokens=tokens, accounts=machine.logins, default_account=chosen,
+        default_login=default.login if default else chosen or machine.active,
+    )  # fmt: skip
+
+
+@router.put("/api/forges/{host}/default", response_model=ForgeStatus)
+async def put_forge_default(host: str, body: ForgeDefault, services: ServicesDep) -> ForgeStatus:
+    """Whom the host's repos without a choice of their own act as."""
+    host = forge_tokens.check_host(host)
+    if host not in _forge_repos(services, None):
+        raise HTTPException(404, f"no repo is on {host}")
+    account = check_account(body.account)
+    if body.token and account:
+        raise HTTPException(400, "choose a token or an account, not both")
+    if account and await asyncio.to_thread(forge_for(host).machine_token, account) is None:
+        raise HTTPException(400, f"this machine is not logged in to {host} as {account}")
+    try:
+        await asyncio.to_thread(
+            _store(services).set_default, host, token_id=body.token, account=account
+        )
+    except KeyError:
+        raise HTTPException(404, f"no forge token {body.token!r} for {host}") from None
     return await _one(services, host)
 
 

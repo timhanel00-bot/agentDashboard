@@ -1,14 +1,15 @@
 import { Settings } from 'lucide-react';
 import { registerView } from '../../app/registry';
+import type { ViewParams } from '../../app/store';
 import { Stack, Topic } from '../../ui';
 import { BackupSection } from '../backup/BackupSection';
 import { ScopeBridges } from '../bridge/ScopeBridges';
 import { AgentContainers, AgentPrograms } from '../programs/AgentPrograms';
-import { ForgeTokens } from '../repos/ForgeTokens';
+import { ForgeAccounts } from '../repos/ForgeAccounts';
 import { GeneralSettings } from '../settings/GeneralSettings';
 import { ProviderSetup } from '../settings/ProviderSetup';
 
-export function DashboardSettings() {
+export function DashboardSettings({ params }: { params?: ViewParams }) {
   return (
     <Stack>
       <Topic title="Agents">
@@ -20,7 +21,7 @@ export function DashboardSettings() {
       </Topic>
       <AgentPrograms />
       <AgentContainers />
-      <ForgeTokens />
+      <ForgeAccounts key={params?.section} open={params?.section === 'forge-accounts'} />
       <BackupSection />
     </Stack>
   );

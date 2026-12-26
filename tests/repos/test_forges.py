@@ -1,5 +1,7 @@
 """Forge selection and the forge-neutral pieces of CI reading (no network)."""
 
+import pytest
+
 from agent_dashboard.repos.ci import forge_project
 from agent_dashboard.repos.forges import forge_for, kind_of
 from agent_dashboard.repos.forges.github import GitHub
@@ -142,6 +144,7 @@ def test_named_tokens_serve_the_repos_they_are_given_and_the_rest_take_the_defau
     for name in ("AGENT_DASHBOARD_GITHUB_TOKEN", "GITHUB_TOKEN", "GH_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(GitHub, "fallback_token", lambda self: ("ghp-from-cli", "GitHub CLI"))
+    monkeypatch.setenv("GH_CONFIG_DIR", "/nonexistent")
     logins = {
         "ghp-bot-token": "the-bot",
         "ghp-mine-token": "me",
@@ -212,6 +215,108 @@ def test_named_tokens_serve_the_repos_they_are_given_and_the_rest_take_the_defau
     assert services.get("repos").get(lib.id).forge_token is None
     assert {a["name"]: a["source"] for a in status["access"]}["lib"] == "GitHub CLI"
     assert client.delete(f"/api/forge-tokens/{mine['id']}").status_code == 404
+
+
+GH_HOSTS = """github.com:
+    git_protocol: ssh
+    users:
+        me:
+        the-bot:
+    user: me
+"""
+
+
+@pytest.fixture
+def github_cli(monkeypatch, tmp_path):
+    """A GitHub CLI logged in as ``me`` (active) and ``the-bot``."""
+    from agent_dashboard.repos.forges import github  # noqa: PLC0415
+
+    for name in github.TOKEN_ENV:
+        monkeypatch.delenv(name, raising=False)
+    (tmp_path / "gh").mkdir()
+    (tmp_path / "gh" / "hosts.yml").write_text(GH_HOSTS)
+    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "gh"))
+    monkeypatch.setattr(github.shutil, "which", lambda name: f"/usr/bin/{name}")
+    logins = {"me": "gho-me-token", "the-bot": "gho-bot-token"}
+    monkeypatch.setattr(
+        GitHub, "_cli_token", lambda self, *more: logins.get(more[-1] if more else "me", "")
+    )
+    owners = {"gho-me-token": "me", "gho-bot-token": "the-bot", "ghp-stored-token": "stored"}
+    monkeypatch.setattr(GitHub, "login", lambda self: owners[self.token()])
+    return logins
+
+
+def test_the_accounts_of_the_github_cli_can_be_chosen_without_entering_a_token(
+    client, github_cli, monkeypatch
+):
+    app = _repo(client, "app", "https://github.com/me/app.git")
+    _repo(client, "lib", "https://github.com/me/lib.git")
+
+    found = client.get("/api/forges/github.com/accounts").json()
+    assert found["accounts"] == ["me", "the-bot"]
+    assert found["tokens"] == [] and found["default_login"] == "me"
+
+    # The bot becomes the host's default; a repo with its own account keeps it.
+    client.patch(f"/api/repos/{app.id}", json={"forge_account": "me"})
+    answer = client.put("/api/forges/github.com/default", json={"account": "the-bot"})
+    status = answer.json()
+    assert status["default_account"] == status["login"] == "the-bot"
+    assert {a["name"]: a["login"] for a in status["access"]} == {"app": "me", "lib": "the-bot"}
+    assert "gho-" not in answer.text
+
+    # An account is asked for once, however many repos act as it.
+    for name in ("one", "two", "three"):
+        more = _repo(client, name, f"https://github.com/me/{name}.git")
+        client.patch(f"/api/repos/{more.id}", json={"forge_account": "the-bot"})
+    asked = []
+    who = GitHub.login
+    monkeypatch.setattr(GitHub, "login", lambda self: asked.append(1) or who(self))
+    (status,) = client.get("/api/forges").json()
+    # me, the-bot, the default, and what the machine has without a default.
+    assert len(status["access"]) == 5 and len(asked) == 4
+    assert client.get("/api/forges/github.com/accounts").json()["default_login"] == "the-bot"
+
+    # One default per host: a token takes the place of the account and the other way round.
+    status = client.post(
+        "/api/forges/github.com/tokens", json={"label": "stored", "token": "ghp-stored-token"}
+    ).json()
+    (token,) = status["tokens"]
+    assert not token["default"] and status["login"] == "the-bot"  # the user's choice stays
+    status = client.put("/api/forges/github.com/default", json={"token": token["id"]}).json()
+    assert status["default_account"] is None and status["login"] == "stored"
+    status = client.put("/api/forges/github.com/default", json={}).json()
+    assert not status["token_set"] and status["login"] == "me"
+
+    for body, code in (
+        ({"account": "stranger"}, 400),
+        ({"token": "nope00"}, 404),
+        ({"token": token["id"], "account": "me"}, 400),
+    ):
+        assert client.put("/api/forges/github.com/default", json=body).status_code == code
+
+
+def test_a_default_account_that_logged_out_is_not_replaced_by_another(
+    client, github_cli, monkeypatch
+):
+    from agent_dashboard.repos.forges import CiError, forge_for  # noqa: PLC0415
+
+    _repo(client, "app", "https://github.com/me/app.git")
+    client.put("/api/forges/github.com/default", json={"account": "the-bot"})
+    assert forge_for("github.com").token() == "gho-bot-token"
+    del github_cli["the-bot"]
+    with pytest.raises(CiError, match="no longer logged in to github.com as the-bot"):
+        forge_for("github.com").token()
+    (status,) = client.get("/api/forges").json()
+    assert status["login"] is None and "the-bot" in status["problem"]
+
+
+def test_a_host_being_typed_is_never_contacted(client, monkeypatch):
+    from agent_dashboard.repos.forges.base import Http  # noqa: PLC0415
+
+    monkeypatch.setenv("GITLAB_TOKEN", "glpat-environment")
+    monkeypatch.setattr(Http, "request", lambda *a, **k: pytest.fail("the host was contacted"))
+    found = client.get("/api/forges/git.example.or/accounts").json()
+    assert found["accounts"] == found["tokens"] == [] and found["default_login"] is None
 
 
 def test_an_older_token_file_reads_as_host_defaults(tmp_path):
