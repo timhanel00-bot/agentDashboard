@@ -45,6 +45,9 @@ forge. Wait for a decision via the repos message before reporting success.
 - With `repos.configure`, use `add`, `set` and `remove` for dashboard entries.
   `set REPO --name NAME` keeps the mirror. Removal destroys unpublished branches.
   Only the user marks an entry as fork, owned or upstream.
-- `anet repo forge create|archive|delete OWNER/NAME` affects the whole forge repository.
+- `anet repo forge create|archive|delete OWNER/NAME` affects the whole forge repository. It acts as
+  OWNER when the user has that account logged in; name another one with `--account LOGIN`.
+- `anet repo add URL --account LOGIN` and `anet repo set REPO --account LOGIN` choose the account for
+  CI, pull requests and, with an https URL, pushes. Over SSH the key decides who pushes.
 - `anet repo share|unshare REPO [--at NODE]` hands over a checkout or mirror at your
   level or below. `anet repo bundle BUNDLE REPO` adds it to an agent-managed bundle.

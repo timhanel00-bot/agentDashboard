@@ -9714,6 +9714,11 @@
       },
       "PublishRequest": {
         "properties": {
+          "account": {
+            "default": "",
+            "title": "Account",
+            "type": "string"
+          },
           "attention": {
             "anyOf": [
               {
@@ -9911,7 +9916,8 @@
           "decided_at",
           "push",
           "overwrites",
-          "forge_project"
+          "forge_project",
+          "account"
         ],
         "title": "PublishRequest",
         "type": "object"
@@ -10278,6 +10284,18 @@
               }
             ],
             "title": "Default Branch"
+          },
+          "forge_account": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forge Account"
           },
           "forge_token": {
             "anyOf": [
@@ -19894,7 +19912,7 @@
     },
     "/api/forge-tokens": {
       "get": {
-        "description": "The stored tokens (of ``host`` when given), without their logins: what a repo can be\ngiven. ``/api/forges`` tells as whom each acts.",
+        "description": "The stored tokens (of ``host`` when given) with the logins known so far: what a repo can\nbe given. ``/api/forges`` asks the forge as whom each acts.",
         "operationId": "list_forge_tokens_api_forge_tokens_get",
         "parameters": [
           {

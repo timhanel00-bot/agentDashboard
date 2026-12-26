@@ -100,6 +100,7 @@ export function PublishDetails({ request }: { request: PublishRequest }) {
             </>
           )}
         </dd>
+        {request.account && <><dt>As</dt><dd><strong>{request.account}</strong></dd></>}
         {request.sha && <><dt>Commit</dt><dd><code>{request.sha.slice(0, 12)}</code></dd></>}
         {request.expected_sha && !request.delete && (
           <><dt>Expected tip</dt><dd><code>{request.expected_sha.slice(0, 12)}</code></dd></>

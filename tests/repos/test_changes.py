@@ -334,7 +334,7 @@ def test_another_account_than_the_one_set_is_refused(monkeypatch):
         if ok:
             assert gh.account_in_use("me/lib") == "Bot"
         else:
-            with pytest.raises(CiError, match="set to act as bot"):
+            with pytest.raises(CiError, match="no login for bot"):
                 gh.account_in_use("me/lib")
 
 
@@ -391,7 +391,15 @@ async def test_repos_manage_reaches_the_forge_of_every_repo_in_the_project(
     read = []
 
     def failed_jobs(
-        url, out, number, branch, project, default_branch, change_project, token_id=None
+        url,
+        out,
+        number,
+        branch,
+        project,
+        default_branch,
+        change_project,
+        token_id=None,
+        account=None,
     ):
         read.append(number)
         return {"forge": "github", "project": project, "contexts": [], "errors": []}

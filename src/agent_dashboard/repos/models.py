@@ -111,8 +111,9 @@ class Repo(DomainModel):
     # from. Null: ``ci_project``, else the project of ``url``. A fork whose changes stay in the
     # fork sets it to its own project.
     change_project: str | None = None
-    # Login the host uses for pull and merge requests; null: whichever the token on this
-    # machine belongs to. A different login is refused.
+    # Login the host acts as: for CI, pull and merge requests, and for git over https; null:
+    # whichever the token below belongs to. Writes as another login are refused. Never for git
+    # over SSH, where the key decides.
     forge_account: str | None = None
     # The dashboard token this repo uses (``forges.tokens``), for the forge's API and for git
     # over https; null: the host's default token for the API, the host's git credentials.
@@ -154,6 +155,8 @@ class RepoCreate(BaseModel):
     new_token: RepoNewToken | None = None
     # For an SSH URL: the public half of the key to log in with; null: the agent's keys in order.
     ssh_key: str | None = Field(default=None, max_length=2000)
+    # The login to act as (``Repo.forge_account``); null: the one its token belongs to.
+    forge_account: str | None = Field(default=None, max_length=100)
 
 
 class RepoPatch(BaseModel):
@@ -345,6 +348,9 @@ class PublishRequest(DomainModel):
     overwrites: list[PublishCommit] = Field(default_factory=list)
     # ``owner/name`` of the repo's URL on its forge, "" when it has none (a local path).
     forge_project: str = ""
+    # The login the push is made as (``Repo.forge_account``), "" when an SSH key or this
+    # machine's git credentials decide.
+    account: str = ""
 
 
 class ForgeTokenInfo(DomainModel):

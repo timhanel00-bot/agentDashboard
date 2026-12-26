@@ -900,11 +900,13 @@ def _print_repo(result: dict) -> None:
             print(f"  {label}: {result[key]}")
     if result.get("protected"):
         print("  protected: " + ", ".join(result["protected"]))
+    if result.get("note"):
+        print("  note: " + result["note"])
 
 
 def cmd_repo_add(box: str, args: argparse.Namespace) -> int:
     params = {"url": args.url}
-    for key in ("name", "default_branch"):
+    for key in ("name", "default_branch", "forge_account"):
         if getattr(args, key):
             params[key] = getattr(args, key)
     if args.protected is not None:
@@ -935,6 +937,8 @@ def cmd_repo_forge(box: str, args: argparse.Namespace) -> int:
     params = {"path": args.path, "host": args.host}
     if args.reason:
         params["reason"] = args.reason
+    if args.account:
+        params["account"] = args.account
     action = args.forge_action
     if action == "create":
         params["public"] = bool(args.public)
@@ -1266,6 +1270,9 @@ def build_parser(cross_project: bool = False) -> argparse.ArgumentParser:
     p = add_repo("add", "repos.configure (dashboard internal): add a repo entry", cmd_repo_add)
     p.add_argument("url", help="https://, ssh:// or user@host:path")
     p.add_argument("--name", help="repo name (default: from the URL)")
+    p.add_argument(
+        "--account", dest="forge_account", help="login to act as, over https also to push"
+    )
     p.add_argument("--default-branch", dest="default_branch", help="default: the remote's HEAD")
     p.add_argument(
         "--protected", nargs="*", metavar="GLOB", help="protected branches (default: the default)"
@@ -1288,9 +1295,7 @@ def build_parser(cross_project: bool = False) -> argparse.ArgumentParser:
     p.add_argument(
         "--ci-from", dest="ci_project", metavar="OWNER/NAME", help="project whose CI is read"
     )
-    p.add_argument(
-        "--account", dest="forge_account", help='login for pull or merge requests ("": any)'
-    )
+    p.add_argument("--account", dest="forge_account", help='login to act as ("": the default one)')
     p = add_repo(
         "remove",
         "repos.configure (dashboard internal): remove an entry, not the forge repo",
@@ -1314,6 +1319,9 @@ def build_parser(cross_project: bool = False) -> argparse.ArgumentParser:
         p.add_argument("path", help="owner/name (GitLab: group/subgroup/name)")
         p.add_argument("--host", default="github.com", help="forge host (default %(default)s)")
         p.add_argument("--reason", help="why, shown to the user")
+        p.add_argument(
+            "--account", help="login to act as (default: the owner when the user logged it in)"
+        )
         p.add_argument("--timeout", type=float, default=120.0, help=argparse.SUPPRESS)
         if name == "create":
             p.add_argument("--public", action="store_true", help="public instead of private")

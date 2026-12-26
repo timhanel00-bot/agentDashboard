@@ -260,6 +260,7 @@ class RepoService:
         if body.protected is None and default:
             protected = [default]
         ssh_key = self._check_ssh_key(url, body.ssh_key)
+        account = self._check_account(body.forge_account)
         token, added = self._token_for(url, body.forge_token, body.new_token)
         repo = Repo(
             id=new_id(),
@@ -270,6 +271,7 @@ class RepoService:
             default_branch=default,
             level=body.level,
             protected=protected,
+            forge_account=account,
             forge_token=token,
             ssh_key=ssh_key,
             status="cloning",
@@ -320,10 +322,7 @@ class RepoService:
                 except CiError as exc:
                     raise GraphError(str(exc)) from None
         if "forge_account" in given:
-            account = (patch.forge_account or "").strip()
-            if account and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", account):
-                raise GraphError(f"invalid account {account!r}")
-            fields["forge_account"] = account or None
+            fields["forge_account"] = self._check_account(patch.forge_account)
         url = repo.url
         if patch.url is not None and patch.url.strip() and patch.url.strip() != repo.url:
             try:
@@ -344,7 +343,7 @@ class RepoService:
         added = None
         if "forge_token" in given or patch.new_token is not None:
             fields["forge_token"], added = self._token_for(url, patch.forge_token, patch.new_token)
-        before = (repo.url, repo.forge_token, repo.ssh_key)
+        before = (repo.url, repo.forge_account, repo.forge_token, repo.ssh_key)
         try:
             async with self.lock(repo_id):
                 current = self.get(repo_id)
@@ -367,11 +366,21 @@ class RepoService:
         except Exception:
             self._forget_token(added)
             raise
-        if repo.status == "error" and (repo.url, repo.forge_token, repo.ssh_key) != before:
+        now = (repo.url, repo.forge_account, repo.forge_token, repo.ssh_key)
+        if repo.status == "error" and now != before:
             # Cloning failed, perhaps for want of this way in: try again with it.
             repo = self._update(repo_id, status="cloning", error=None)
             self.spawn(self._clone(repo_id, protect_default=not repo.protected))
         return repo
+
+    @staticmethod
+    def _check_account(account: str | None) -> str | None:
+        from agent_dashboard.repos.forges import check_account  # noqa: PLC0415
+
+        try:
+            return check_account(account)
+        except ValueError as exc:
+            raise GraphError(str(exc)) from None
 
     @staticmethod
     def _check_ssh_key(url: str, line: str | None) -> str | None:
@@ -409,6 +418,8 @@ class RepoService:
                 "first key the forge knows decides the account. Choose the key in the repo's "
                 "settings, or use an https URL with a token"
             )
+        if repo.forge_account and not repo.forge_token:
+            return f". Git logged in as {repo.forge_account}: does that account have access?"
         if repo.url.startswith("https://") and self.remote(repo)[1] is None:
             return (
                 ". Over https git used this machine's credential helper: give the repo a token "
@@ -547,7 +558,9 @@ class RepoService:
             tmp = parent / f".{repo.name}.{secrets.token_hex(4)}.tmp"
             try:
                 await git.run(["init", "--quiet", "--bare", "--shared=0644", str(tmp)])
-                default = repo.default_branch or await self._remote_head(*self.remote(repo))
+                default = repo.default_branch or await self._remote_head(
+                    *await asyncio.to_thread(self.remote, repo)
+                )
                 await self._fetch_into(repo, tmp)
                 if final.exists():
                     shutil.rmtree(final)
@@ -576,19 +589,29 @@ class RepoService:
     def remote(self, repo: Repo) -> tuple[str, git.HttpsToken | git.SshKey | None]:
         """The repo's URL, as given, and what git logs in with. Over SSH: the repo's SSH key,
         else what plain ssh offers (the agent's keys in order); never a token. Over https: the
-        repo's own dashboard token, else this machine's credential helper (the host's default
-        token serves the forge's API only, not git)."""
+        repo's own dashboard token, else the one of the account it acts as (never another's),
+        else this machine's credential helper (the host's default token serves the forge's API
+        only, not git). Blocking: the account's token may have to be looked up."""
         if sshkeys.ssh_target(repo.url) is not None:
             if not repo.ssh_key:
                 return repo.url, None
             state = self.services.config.state_dir
             return repo.url, git.SshKey(sshkeys.key_file(state, repo.ssh_key))
-        if not repo.forge_token or not repo.url.startswith("https://"):
+        if not (repo.forge_token or repo.forge_account) or not repo.url.startswith("https://"):
             return repo.url, None
-        from agent_dashboard.repos.forges import kind_of, tokens  # noqa: PLC0415
+        from agent_dashboard.repos.forges import forge_for, kind_of, tokens  # noqa: PLC0415
 
         host = (urlsplit(repo.url).hostname or "").lower()
-        token = tokens.stored(host, repo.forge_token)
+        if repo.forge_token:
+            token = tokens.stored(host, repo.forge_token)
+        else:
+            named = forge_for(host, repo.forge_account).account_token()
+            if named is None:
+                raise GitError(
+                    f"this machine has no login for {repo.forge_account} on {host}: add its "
+                    "token in the dashboard's settings (Forge tokens)"
+                )
+            token = named[0]
         if token is None:
             return repo.url, None
         user = "x-access-token" if kind_of(host) == "github" else "oauth2"
@@ -636,7 +659,7 @@ class RepoService:
     async def _fetch_into(self, repo: Repo, git_dir: Path) -> dict[str, tuple[str, str]]:
         """Fetch from the forge into ``refs/upstream``, then copy to the normal names.
         Returns the upstream branches that moved: name -> (old sha, new sha)."""
-        url, auth = self.remote(repo)
+        url, auth = await asyncio.to_thread(self.remote, repo)
         await git.run(
             [
                 "fetch",
@@ -787,6 +810,7 @@ class RepoService:
                     repo.ssh_key,
                     repo.default_branch,
                     repo.protected,
+                    *([repo.forge_account] if repo.forge_account else []),
                 )
             ).encode()
         ).hexdigest()
@@ -862,6 +886,7 @@ class RepoService:
             push=push,
             overwrites=overwrites,
             forge_project=project,
+            account=(repo.forge_account or "") if repo.url.startswith("https://") else "",
         )
 
     async def publish_as_user(
@@ -903,7 +928,7 @@ class RepoService:
             try:
                 if req.push == "diverged":
                     raise GitError("not a fast-forward: fetch, rebase and submit again")
-                url, auth = self.remote(repo)
+                url, auth = await asyncio.to_thread(self.remote, repo)
                 source = "" if req.delete else req.sha
                 result = await git.run(
                     [*args, "--", url, f"{source}:refs/heads/{req.target}"],

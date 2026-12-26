@@ -127,9 +127,11 @@ def _store(services: Services) -> forge_tokens.TokenStore:
     return forge_tokens.store() or forge_tokens.TokenStore(services.config.state_dir)
 
 
-def _who(host: str, token_id: str) -> tuple[str | None, str | None, str | None]:
+def _who(
+    host: str, token_id: str | None, account: str | None = None
+) -> tuple[str | None, str | None, str | None]:
     """Blocking: ``(source, login, problem)`` of the token a forge would use."""
-    forge = forge_for(host, token_id=token_id)
+    forge = forge_for(host, account, token_id)
     try:
         _, source = forge.token_and_source()
     except CiError as exc:
@@ -164,6 +166,8 @@ def _forge_status(
     for token in mine:
         _, login, problem = _who(host, token.id)
         logins[token.id] = login
+        if login and login != token.login and (store := forge_tokens.store()) is not None:
+            store.remember_login(token, login)
         status.tokens.append(
             ForgeTokenInfo(
                 id=token.id, label=token.label, host=host, default=token.default,
@@ -180,6 +184,10 @@ def _forge_status(
         )  # fmt: skip
         if own is not None:
             access.source, access.login = f"dashboard token {own.label}", logins[own.id]
+        elif repo.forge_account:
+            access.source, access.login, _ = _who(host, None, repo.forge_account)
+            if access.login and access.login.lower() != repo.forge_account.lower():
+                access.source, access.login = f"no login for {repo.forge_account}", None
         elif default is not None:
             access.source = f"dashboard token {default.label} (host default)"
             access.login = logins[default.id]
@@ -260,12 +268,14 @@ async def add_forge_token(host: str, body: ForgeTokenCreate, services: ServicesD
 
 @router.get("/api/forge-tokens", response_model=list[ForgeTokenInfo])
 async def list_forge_tokens(services: ServicesDep, host: str | None = None) -> list[ForgeTokenInfo]:
-    """The stored tokens (of ``host`` when given), without their logins: what a repo can be
-    given. ``/api/forges`` tells as whom each acts."""
+    """The stored tokens (of ``host`` when given) with the logins known so far: what a repo can
+    be given. ``/api/forges`` asks the forge as whom each acts."""
     wanted = forge_tokens.check_host(host) if host else None
     stored = await asyncio.to_thread(_store(services).all)
     return [
-        ForgeTokenInfo(id=t.id, label=t.label, host=t.host, default=t.default)
+        ForgeTokenInfo(
+            id=t.id, label=t.label, host=t.host, default=t.default, login=t.login or None
+        )
         for t in sorted(stored, key=lambda t: (t.host, t.label.lower()))
         if wanted is None or t.host == wanted
     ]
