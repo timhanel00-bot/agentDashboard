@@ -17,7 +17,6 @@ from agent_dashboard.capabilities.registry import (
     ControlDenied,
     ControlError,
     effective_capabilities,
-    is_orchestrator,
 )
 from agent_dashboard.domain.base import DomainModel
 from agent_dashboard.events import now_iso
@@ -85,8 +84,6 @@ class ControlService:
             )
         op = OPERATIONS[operation]
         if op.capability is not None and op.capability not in effective_capabilities(caller):
-            if op.capability == "repos.publish" and is_orchestrator(caller):
-                raise ControlDenied("top-level managers cannot publish; ask the RepoController")
             if caller.options.role == "coordinator" and op.capability in CHANGE_CAPABILITIES:
                 raise ControlDenied(
                     f"{operation} changes the network, and you are a coordinator: you may "

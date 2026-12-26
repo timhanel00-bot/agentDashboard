@@ -366,7 +366,6 @@ function AgentForm({ node }: { node: AgentNode }) {
 
         <Topic title="Capabilities">
           <CapabilityPicker
-            topLevel={node.parent === null}
             value={draft.capabilities}
             role={role}
             onChange={(capabilities) => update({ capabilities })}

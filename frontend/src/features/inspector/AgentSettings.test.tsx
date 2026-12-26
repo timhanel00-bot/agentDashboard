@@ -101,11 +101,11 @@ describe('agent settings roles', () => {
     try {
       setup(me, []);
       const publish = screen.getByRole('checkbox', { name: /repos\.publish/ }) as HTMLInputElement;
-      expect(publish.disabled && !publish.checked).toBe(true);
+      expect(!publish.disabled && publish.checked).toBe(true);
       fireEvent.click(screen.getByRole('button', { name: 'Add missing preset skills · repo-control' }));
       expect(screen.queryByText(/Add missing preset/)).toBeNull();
       expect(screen.getByRole('button', { name: 'Save' })).not.toHaveProperty('disabled', true);
-      expect(publish.disabled && !publish.checked).toBe(true);
+      expect(!publish.disabled && publish.checked).toBe(true);
     } finally {
       usePresets.setState(previous);
     }

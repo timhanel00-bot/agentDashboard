@@ -167,8 +167,6 @@ CHANGE_CAPABILITIES: frozenset[str] = frozenset(
 def effective_capabilities(agent: AgentNode) -> set[str]:
     """The capabilities an agent can use: its own, adjusted by its role (module docstring)."""
     held = set(agent.capabilities)
-    if is_orchestrator(agent):
-        held.discard("repos.publish")
     held -= {option for option, base in OPTION_OF.items() if base not in held}
     held -= {cap for cap, base in REQUIRES.items() if base not in held}
     if agent.options.manager:

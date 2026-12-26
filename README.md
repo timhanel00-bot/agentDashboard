@@ -166,7 +166,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   or **Owned** to allow agent push requests. **Upstream** and **Unclassified** block agent pushes
   and branch deletions. Rename keeps the mirror, submitted branches and clone path.
   Update any saved commands and bundles that refer to the entry by its old name.
-  Top-level managers delegate publishing. Give the publisher `repos.manage` and `repos.publish`.
+  Give the agent that publishes `repos.manage` and `repos.publish`: the orchestrator itself, or a
+  RepoController it hands the work to.
   - For a fork, check `anet repo list`, then use
     `anet repo publish my-fork agents/dev/fix --project me/lib --to fix`.
     **Approve once** covers only this push. **Approve this route** also allows later
