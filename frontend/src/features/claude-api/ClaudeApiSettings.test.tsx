@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DashboardSettings } from '../dashboard-settings';
 
@@ -28,8 +28,8 @@ describe('ClaudeApiSettings', () => {
       render(<DashboardSettings />);
     });
     expect(screen.queryByLabelText('API key')).toBeNull();
-    const provider = screen.getByLabelText('Provider');
-    fireEvent.change(provider, { target: { value: 'claude-api' } });
+    const line = await screen.findByText('Claude API');
+    fireEvent.click(line);
     expect(await screen.findByText(/No key set/)).toBeTruthy();
     const input = screen.getByLabelText('API key') as HTMLInputElement;
     expect(screen.queryByLabelText('Key delivery')).toBeNull();
@@ -43,7 +43,7 @@ describe('ClaudeApiSettings', () => {
     expect(await screen.findByText(/Key set\./)).toBeTruthy();
     expect(input.value).toBe('');
     expect(screen.getByText('Remove key')).toBeTruthy();
-    fireEvent.change(provider, { target: { value: 'claude' } });
-    expect(screen.queryByLabelText('API key')).toBeNull();
+    fireEvent.click(line);
+    await waitFor(() => expect(screen.queryByLabelText('API key')).toBeNull());
   });
 });
