@@ -189,3 +189,13 @@ def net(client, tmp_path):
 @pytest.fixture
 def managed_net(client, tmp_path):
     return Managed(client, tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def no_login(monkeypatch):
+    """Saving a storage folder asks the machine for its real path: never a real one."""
+
+    async def unknown(files, cfg, path):
+        return ""
+
+    monkeypatch.setattr("agent_dashboard.bridge.cluster.real_path", unknown)

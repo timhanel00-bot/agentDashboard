@@ -358,6 +358,11 @@ export async function saveJobKinds(machine: string, body: JobKindsUpdate): Promi
   return kinds;
 }
 
+/** Why a job waits or never started; Slurm is asked over the open login. */
+export function loadJobWhy(id: string) {
+  return unwrap(api.GET('/api/compute/jobs/{job_id}/why', { params: { path: { job_id: id } } }));
+}
+
 /** The machine's partitions, read on its login host (up to half a minute). */
 export function loadPartitions(machine: string) {
   return unwrap(api.GET('/api/bridges/{machine}/partitions', machinePath(machine)));

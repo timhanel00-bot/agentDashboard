@@ -152,7 +152,7 @@ def terok_command(python: Path | None = None) -> str:
 
 SETUP_HINT = (
     " terok's own setup is out of date (after a terok update, or when another terok ran its "
-    "setup): run `{command} setup` in a terminal, then press Start again."
+    "setup): press Set up terok, or run `{command} setup` in a terminal, then press Start again."
 )
 
 

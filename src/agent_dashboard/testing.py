@@ -146,6 +146,8 @@ class FakeComputeGateway:
         self._sync_routes()
         self.clients_: dict[str, dict] = {}
         self.jobs_: list[dict] = []
+        # What Slurm says about a waiting job.
+        self.diagnosis: dict = {"reason": "Resources", "unavailable": False}
         self.calls: list[tuple] = []
         self.up = True
         self.connect_error: str | None = None
@@ -226,6 +228,14 @@ class FakeComputeGateway:
         for name, other in units.items():
             if cfg and cfg.multijob and other.gateway_target == cfg.gateway_target:
                 self.routes[name].update(values)
+
+    async def job(self, job_id: str) -> dict | None:
+        self._check()
+        return next((dict(j) for j in self.jobs_ if j["job_id"] == job_id), None)
+
+    async def diagnose(self, job_id: str) -> dict:
+        self._check()
+        return dict(self.diagnosis)
 
     async def connect(self, target: str, factor: str | None = None) -> dict:
         """One login per machine: an environment joins a connected sibling without a factor."""

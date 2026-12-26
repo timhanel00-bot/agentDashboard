@@ -83,6 +83,10 @@ function hash(text: string): number {
 /** One colour per kind, the same on its lane, its chips and its panel. */
 export const kindColour = (name: string) => `hsl(${(hash(name) % 12) * 30 + 15} 58% 58%)`;
 
+/** The environments of a GPU kind whose containers do not see the GPUs Slurm gives the job. */
+export const blind = (kind: Pick<JobKind, 'node_gpus' | 'units'>, units: Record<string, { gpus: string[] } | undefined>): string[] =>
+  hasGpus(kind) ? kind.units.filter((u) => units[u] && !units[u]?.gpus.length) : [];
+
 export const hasGpus = (kind: Pick<JobKind, 'node_gpus'>) => kind.node_gpus > 0;
 
 /** The job kinds of a unit's machine; null for a machine without Slurm jobs. */
@@ -128,7 +132,7 @@ export function nodeOf(partition: Partition, gpu: boolean | null): Shape | null 
 /** Whether a preset can run on the partition, and how well: 2 fits, 1 runs, 0 cannot. */
 export function fit(partition: Partition, preset: KindPreset): 0 | 1 | 2 {
   const node = nodeOf(partition, preset.gpu);
-  if (!partition.up || !node || node.cpus < 1 || node.memory_mib < 1) return 0;
+  if (!partition.up || !partition.allowed || !node || node.cpus < 1 || node.memory_mib < 1) return 0;
   if (preset.gpu === true) return node.gpus > 0 ? 2 : 0;
   if (partition.time_limit !== null && partition.time_limit !== undefined && partition.time_limit < preset.start) return 1;
   // A job without GPUs on nodes that have them takes CPUs away from GPU jobs.
@@ -174,7 +178,7 @@ export function draft(partition: Partition, preset: KindPreset, taken: string[],
   };
   const base = {
     partition: partition.name,
-    account: '',
+    account: partition.account,
     qos: '',
     units: [unit],
     default_unit: unit,

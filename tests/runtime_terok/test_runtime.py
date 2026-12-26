@@ -279,3 +279,33 @@ async def test_older_image_of_an_adopted_project_names_the_build_command(
     with pytest.raises(RuntimeFailure, match="terok project build agent-dashboard-test"):
         await runtime.start(agent)
     assert fake_terok.builds == []
+
+
+async def test_a_fresh_container_keeps_the_agents_own_files(runtime, make_agent, fake_terok):
+    agent = await created(runtime, make_agent)
+    await runtime.start(agent)
+    work = fake_terok.container_root / "home/dev/work"
+    work.mkdir(parents=True)
+    (work / "notes.md").write_text("only here")
+    fake_terok.diff = (
+        "C /home/dev\nA /home/dev/work\nA /home/dev/work/notes.md\nA /home/dev/.cache\n"
+        "A /tmp/.terok\nA /tmp/terok-vault.sock\nA /opt/agentdash-compute\nD /tmp/old\n"
+    )
+    recreated = lambda: any(c[0] == "recreate" for c in fake_terok.calls)  # noqa: E731
+    runtime.mark_recreate(agent)
+    await runtime.start(agent)
+    assert recreated()
+    (saved,) = runtime.workspace_dir(agent).glob("from-old-container-*")
+    assert (saved / "home/dev/work/notes.md").read_text() == "only here"
+    assert sorted(p.name for p in saved.iterdir()) == [".gitignore", "home"]
+    assert any(saved.name in line for _, line in runtime.progress_log)
+
+    # What cannot be copied is not thrown away: the old container stays, and the mark too.
+    fake_terok.calls.clear()
+    fake_terok.diff += "A /tmp/gone\n"
+    runtime.mark_recreate(agent)
+    with pytest.raises(RuntimeFailure, match="/tmp/gone"):
+        await runtime.start(agent)
+    assert not recreated() and runtime._load_state(agent)["recreate"]
+    assert len(list(runtime.workspace_dir(agent).glob("from-old-container-*"))) == 1
+    assert not list(Path(runtime._load_state(agent)["task_dir"]).glob("saving-*"))

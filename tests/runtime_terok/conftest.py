@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import sys
 import tarfile
 import tempfile
@@ -16,6 +17,7 @@ import pytest
 from agent_dashboard import safefs
 from agent_dashboard.config import load_config
 from agent_dashboard.domain.graph import AgentNode
+from agent_dashboard.runtime.terok import ownfiles
 from agent_dashboard.runtime.terok.cli import TerokError
 from agent_dashboard.runtime.terok.runtime import TerokRuntime
 
@@ -37,6 +39,11 @@ class FakeTerok:
         # member lists of the archives streamed into containers
         self.archives: list[list[tarfile.TarInfo]] = []
         self.fail: dict[str, str] = {}
+        # What ``podman diff`` prints for every container, and where ``podman cp`` copies from.
+        self.diff = ""
+        self.container_root = root / "container"
+        # terok's own services that did not come up for a container.
+        self.supervision: dict[str, Any] = {"missing": [], "why": "", "log": ""}
         self.projects: dict[str, dict[str, Any]] = {}
         self.tasks: dict[tuple[str, str], dict[str, Any]] = {}
         for name in ("agent-dashboard-test", "new"):
@@ -90,6 +97,8 @@ class FakeTerok:
                 self.images.add(name)
                 image = f"tagged from {source}"
             return {**self.projects[name], "image": image}
+        if command == "supervision":
+            return self.supervision
         if command == "build-image":
             self.builds.append(args[0])
             self.images.add(args[0])
@@ -261,8 +270,23 @@ class FakeTerok:
 
 
 @pytest.fixture
-def fake_terok(tmp_path) -> FakeTerok:
-    return FakeTerok(tmp_path / "terok")
+def fake_terok(tmp_path, monkeypatch) -> FakeTerok:
+    fake = FakeTerok(tmp_path / "terok")
+
+    async def podman(*args: str) -> tuple[int, str, str]:
+        if args[0] == "diff":
+            return 0, fake.diff, ""
+        if args[0] == "inspect":
+            return 0, "/workspace\n/opt/agentdash-compute\n", ""
+        assert args[0] == "cp"
+        source = fake.container_root / args[1].partition(":")[2].lstrip("/")
+        if not source.exists():
+            return 125, "", "no such file"
+        shutil.copytree(source, args[2])
+        return 0, "", ""
+
+    monkeypatch.setattr(ownfiles, "podman", podman)
+    return fake
 
 
 @pytest.fixture

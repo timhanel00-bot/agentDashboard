@@ -539,7 +539,9 @@ is marked at the control it is about.
 
 **Jobs on the Map.** A unit that runs in Slurm has a lane with its jobs: the shared one in the
 unit's colour, private ones in the colour of their task, with a line to it. Click one for its
-details and **Cancel job**.
+details and **Cancel job**. The details of a waiting job show Slurm's reason, when Slurm expects to
+start it, and what to change when its account may not use the partition. When the container could not
+be prepared, they say whether the storage folder is behind a link.
 
 | State | Meaning |
 | --- | --- |
@@ -567,7 +569,9 @@ click it with the environment selected):
 
 - You pick a partition. The dashboard reads the list over SSH (`sinfo`) and shows per partition the
   nodes, how many are idle and how long a job may run; the ones that fit the kind come first. A
-  partition that is not listed can be typed, also where the login asks for a one-time code.
+  partition that is not listed can be typed, also where the login asks for a one-time code. When a
+  partition does not take your default Slurm account, the kind gets one of your accounts that it
+  takes; a partition that takes none of them cannot be picked.
 - A kind the machine has already is placed on another environment with one click.
 
 Each environment shows one lane per kind with the jobs of that kind. A click on a kind opens its
@@ -590,6 +594,8 @@ What to know:
   on the others submit their own jobs.
 - A job that names no kind is of the machine's default kind. A task on an environment without the
   default kind names the kind it wants.
+- An environment without GPU access hides the GPU of its jobs. The panel of a GPU kind names the
+  environments where that is so.
 - A kind with GPUs starts a job with one GPU; a kind without starts it with all of its CPUs and
   memory.
 - All tasks together run at most the number of jobs set for the machine.
@@ -648,7 +654,8 @@ The update converts the old files, checks the result with the new version and sa
 accepts it; each old file is kept as `<name>.before-v2`. Tokens stay valid. Two things change:
 `docker-args` goes, because computeMCP does not have it, and a Slurm machine starts without a job
 kind, so its jobs need a kind first. For a converted Slurm machine with a storage folder below `$HOME`
-the dashboard asks the machine for the full path.
+the dashboard asks the machine for the full path, without links: computeMCP refuses a storage folder
+that is reached through one, as `/home` is on some clusters.
 
 A gateway that the dashboard did not install is never changed: the card shows the `pip` command to run by hand.
 

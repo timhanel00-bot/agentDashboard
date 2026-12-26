@@ -38,6 +38,7 @@ from agent_dashboard.runtime.claude_api.runtime import (
 )
 from agent_dashboard.runtime.claude_api.session import ClaudeApiSession
 from agent_dashboard.runtime.providers import OPENCODE_PROVIDERS, Providers
+from agent_dashboard.runtime.terok import ownfiles
 from agent_dashboard.runtime.terok.cli import TerokCli, TerokError
 from agent_dashboard.runtime.terok.container import ContainerFiles, candidates
 from agent_dashboard.runtime.terok.session import TerokSession
@@ -444,18 +445,36 @@ class TerokRuntime(AgentRuntime):
                 self._bridge_specs()  # fail now, not at the first start
             return False, []  # provisioning applies the switch
         changed = await self._apply_bridge(target, enabled)
+        return changed, self._mark_tasks(target) if changed else []
+
+    def _mark_tasks(self, target: str) -> list[str]:
+        """Give every task of a terok project a fresh container at its next start; their
+        agents' ids."""
         marked: list[str] = []
-        if changed:
-            for path in sorted((self.root / "tasks").glob("*.json")):
-                try:
-                    state = json.loads(path.read_text())
-                except (OSError, json.JSONDecodeError):
-                    continue
-                if state.get("project") == target:
-                    state["recreate"] = True
-                    self._save_state(path.stem, state)
-                    marked.append(path.stem)
-        return changed, marked
+        for path in sorted((self.root / "tasks").glob("*.json")):
+            try:
+                state = json.loads(path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            if state.get("project") == target:
+                state["recreate"] = True
+                self._save_state(path.stem, state)
+                marked.append(path.stem)
+        return marked
+
+    async def build_image(self, target: str, refresh: bool, progress: Any) -> None:
+        """Build the image of a project the dashboard provisioned; ``refresh`` fetches the
+        current releases of the agent programs."""
+        args = [target, "1"] if refresh else [target]
+        try:
+            async with self._lock(f"image:{target}"):
+                await self._require_cli().call("build-image", *args, progress=progress)
+        except TerokError as exc:
+            raise RuntimeFailure(explain_terok_error("build-image", str(exc))) from exc
+
+    def move_tasks(self, target: str) -> int:
+        """Existing tasks of a terok project use its newest image from their next start on."""
+        return len(self._mark_tasks(target))
 
     def mark_recreate(self, agent: AgentNode) -> None:
         """Give the agent's task a fresh container at its next start (changed mounts)."""
@@ -597,6 +616,7 @@ class TerokRuntime(AgentRuntime):
         if state.get("recreate"):
             status = await self._call(agent, "status", state["project"], state["task_id"])
             if status.get("container_state"):
+                await self._save_own_files(agent, state)
                 await self._call(agent, "recreate", state["project"], state["task_id"])
             else:
                 await self._start(agent, state)
@@ -604,6 +624,22 @@ class TerokRuntime(AgentRuntime):
             self._save_state(agent.id, state)
         else:
             await self._start(agent, state)
+
+    async def _save_own_files(self, agent: AgentNode, state: dict[str, Any]) -> None:
+        """A fresh container has none of the files the agent keeps outside its mounts: copy
+        them into its workspace first. When that fails, the old container stays."""
+        container = state["container"]
+        paths = await ownfiles.own_files(container)
+        if not paths:
+            return
+        self._report(agent.id, f"copying {', '.join(paths)} into the workspace")
+        task_dir = Path(state["task_dir"])
+        name = await ownfiles.save(container, paths, task_dir, self.workspace_dir(agent))
+        self._report(agent.id, f"the files of the old container are in /workspace/{name}")
+
+    async def missing_services(self, agent: AgentNode) -> dict[str, Any]:
+        """terok's own services that did not come up for the agent's container, and why."""
+        return await self._call(agent, "supervision", self._state(agent)["container"]) or {}
 
     async def _rebuild_and_recreate(self, agent: AgentNode, state: dict[str, Any]) -> None:
         """The project's images predate this terok (no task-input protocol label): build

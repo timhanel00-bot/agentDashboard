@@ -403,7 +403,7 @@ function EnvironmentEditor({ unit, machine, gateway }: { unit: Unit; machine: Un
       const result = await changeEnvironment(unit.id, {
         image: image !== unit.image ? image || null : null,
         gpus: gpus as ('nvidia' | 'amd' | 'intel')[],
-        idle_stop: Number(idle),
+        idle_stop: machine.jobs ? null : Number(idle),
         ...options,
       });
       setNote(result.note || 'Saved.');
@@ -442,9 +442,11 @@ function EnvironmentEditor({ unit, machine, gateway }: { unit: Unit; machine: Un
         disabled={busy}
         onChange={(v) => setOwn({ ...own, ...v })}
       />
-      <Field label="Stop the container">
-        {(id) => <Select id={id} options={idleOptions} value={idle} disabled={busy} onChange={(e) => setIdle(e.target.value)} />}
-      </Field>
+      {!machine.jobs && (
+        <Field label="Stop the container">
+          {(id) => <Select id={id} options={idleOptions} value={idle} disabled={busy} onChange={(e) => setIdle(e.target.value)} />}
+        </Field>
+      )}
       <Advanced
         key={unit.id}
         open={unit.own.host_home !== null || unit.own.auto_connect === true || unit.own.sandbox !== null || unit.own.build_location !== null}
