@@ -90,3 +90,12 @@ describe('capability options', () => {
     expect(toggleCapability(['transcripts.read', 'tasks.observe'], 'tasks.observe', false)).toEqual(['transcripts.read']);
   });
 });
+
+it('lets every manager get repos.publish, a top-level one too', () => {
+  const onChange = vi.fn();
+  render(<CapabilityPicker value={['repos.manage']} role="manager" onChange={onChange} />);
+  const box = screen.getByRole('checkbox', { name: /^repos\.publish/ }) as HTMLInputElement;
+  expect(box.disabled).toBe(false);
+  fireEvent.click(box);
+  expect(onChange).toHaveBeenCalledWith(['repos.manage', 'repos.publish']);
+});

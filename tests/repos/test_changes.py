@@ -8,7 +8,7 @@ import asyncio
 import pytest
 
 from agent_dashboard.capabilities import ControlDenied, ControlError
-from agent_dashboard.capabilities.registry import OPTION_OF, effective_capabilities
+from agent_dashboard.capabilities.registry import OPTION_OF, effective_capabilities, may_hand_out
 from agent_dashboard.domain.graph import AgentOptions
 from agent_dashboard.repos import changes
 from agent_dashboard.repos.forges import CiError
@@ -467,11 +467,16 @@ async def test_cross_project_is_hidden_and_enforced_even_for_configured_routes(
     assert listed["ci_project"] == listed["change_project"] == "up/lib"
 
 
-def test_orchestrator_cannot_publish_with_legacy_grant(services):
+def test_an_orchestrator_publishes_only_when_the_user_switched_it_on(services):
     agent = add_agent(
         services,
         "boss",
         options=AgentOptions(manager=True),
         capabilities=["repos.manage", "repos.publish"],
     )
-    assert "repos.publish" not in effective_capabilities(agent)
+    assert "repos.publish" in effective_capabilities(agent)
+    without = add_agent(
+        services, "lead", options=AgentOptions(manager=True), capabilities=["repos.manage"]
+    )
+    assert "repos.publish" not in effective_capabilities(without)
+    assert not may_hand_out(without, "repos.publish")
