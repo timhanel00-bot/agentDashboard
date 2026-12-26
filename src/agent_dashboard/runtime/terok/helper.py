@@ -11,6 +11,7 @@ writes exactly one JSON object to the original stdout: ``{"ok": true, "result": 
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import os
@@ -54,8 +55,8 @@ def cmd_new(project: str, name: str = "") -> dict:
     return {"task_id": str(task_new(project, name=name or None))}
 
 
-def clear_stale_mountpoints(mounts_base, credential_paths) -> list[str]:
-    """Remove empty credential files that a container left owned by another uid.
+def replace_stale_mountpoints(mounts_base, credential_paths) -> list[str]:
+    """Replace empty credential files that a container left owned by another uid.
 
     terok-executor 0.5.x bind-mounts a read-only credential snapshot over a file
     inside a shared, writable mount folder. When the file is missing, the runtime
@@ -63,11 +64,14 @@ def clear_stale_mountpoints(mounts_base, credential_paths) -> list[str]:
     on the host). The next start then fails, because terok tightens that file's
     permissions and may not chmod a file it does not own
     (``PermissionError: [Errno 1] Operation not permitted``). An empty file holds
-    no credential, so removing it is safe; the folder belongs to the user.
+    no credential, so replacing it is safe; the folder belongs to the user. The
+    user's own empty file takes its place: were the file missing, the next container
+    would leave another one, which breaks agents that start at the same moment.
     """
     import stat
+    import tempfile
 
-    removed = []
+    replaced = []
     for relative in credential_paths:
         path = mounts_base / relative
         try:
@@ -76,12 +80,18 @@ def clear_stale_mountpoints(mounts_base, credential_paths) -> list[str]:
             continue
         if stat.S_ISREG(info.st_mode) and info.st_size == 0 and info.st_uid != os.getuid():
             with contextlib.suppress(OSError):
-                os.unlink(path)
-                removed.append(str(path))
-    return removed
+                handle, own = tempfile.mkstemp(dir=path.parent)  # mode 0600
+                os.close(handle)
+                try:
+                    os.replace(own, path)
+                except OSError:
+                    os.unlink(own)
+                    raise
+                replaced.append(str(path))
+    return replaced
 
 
-def _clear_stale_credential_mountpoints(project: str) -> None:
+def _replace_stale_credential_mountpoints(project: str) -> None:
     """Workaround for the terok-executor mount point bug, before a container starts."""
     try:
         from terok.lib.api import load_project
@@ -94,24 +104,39 @@ def _clear_stale_credential_mountpoints(project: str) -> None:
         ]
     except Exception:  # noqa: BLE001 - a workaround must never block a start
         return
-    for path in clear_stale_mountpoints(mounts_base, paths):
-        print(f"removed stale empty mount point {path}", file=sys.stderr)
+    for path in replace_stale_mountpoints(mounts_base, paths):
+        print(f"replaced stale empty mount point {path}", file=sys.stderr)
+
+
+def _launch(project: str, start) -> None:
+    """Run ``start`` with usable credential files. Another agent's container can leave a stale
+    one between the check and terok's own look at it, so a refused start gets another try."""
+    for last in (False, False, True):
+        _replace_stale_credential_mountpoints(project)
+        try:
+            start()
+            return
+        except PermissionError as exc:
+            if last or exc.errno != errno.EPERM:
+                raise
+            print("a credential file belonged to a container; trying again", file=sys.stderr)
 
 
 def cmd_start(project: str, task_id: str, unrestricted: str = "") -> dict:
     from terok.lib.api import ensure_task_running
 
-    _clear_stale_credential_mountpoints(project)
     flag = {"1": True, "0": False}.get(unrestricted)
-    ensure_task_running(project, task_id, mode=TASK_MODE, unrestricted=flag)
+    _launch(
+        project,
+        lambda: ensure_task_running(project, task_id, mode=TASK_MODE, unrestricted=flag),
+    )
     return cmd_status(project, task_id)
 
 
 def cmd_restart(project: str, task_id: str) -> dict:
     from terok.lib.api import task_restart
 
-    _clear_stale_credential_mountpoints(project)
-    task_restart(project, task_id)
+    _launch(project, lambda: task_restart(project, task_id))
     return cmd_status(project, task_id)
 
 
@@ -119,8 +144,7 @@ def cmd_recreate(project: str, task_id: str) -> dict:
     """Restart with a fresh container, so changed ``run.podman_args`` apply."""
     from terok.lib.api import task_restart
 
-    _clear_stale_credential_mountpoints(project)
-    task_restart(project, task_id, fresh=True)
+    _launch(project, lambda: task_restart(project, task_id, fresh=True))
     return cmd_status(project, task_id)
 
 
