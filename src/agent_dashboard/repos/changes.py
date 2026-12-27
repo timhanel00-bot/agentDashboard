@@ -105,6 +105,13 @@ class RepoChanges:
         project = repo.change_project or repo.ci_project or own
         return forge_for(host, repo.forge_account, repo.forge_token), project, own
 
+    @staticmethod
+    def other_target(repo: Repo, project: str) -> str:
+        return (
+            f"changes of {repo.name} go to {project}; another target needs the user's option "
+            "'Reaches other projects'"
+        )
+
     async def show(self, repo: Repo, number: int | None) -> dict[str, Any]:
         """Read only: one change, or the numbers of the open ones."""
 
@@ -141,13 +148,15 @@ class RepoChanges:
 
         def read() -> ChangeRequest:
             forge, project, own = self._forge(repo)
-            if target_project is not None:
+            # The project the entry names is the user's choice; only another one needs more.
+            override = target_project not in (None, project)
+            if override:
+                if not agent.options.cross_project:
+                    raise CiError(self.other_target(repo, project))
                 project = target_project
-            if action == "open" and project != own and not agent.options.cross_project:
-                raise CiError("opening across projects requires a cross-project role")
             req = ChangeRequest(
                 host=repo.destination[0],
-                target_override=target_project is not None,
+                target_override=override,
                 id=new_id(),
                 repo_id=repo.id,
                 requested_by=agent.id,
@@ -294,11 +303,11 @@ class RepoChanges:
         if req.action == "open" and (req.target_override or project != own):
             agent = self.repos.services.graph.get_agent(req.requested_by)
             if (
-                not agent.options.cross_project
+                (req.target_override and not agent.options.cross_project)
                 or agent.project != repo.project_id
                 or "repos.pr" not in effective_capabilities(agent)
             ):
-                raise CiError("cross-project permission was revoked")
+                raise CiError("the agent may no longer open this; ask again")
         if (project, own) != (req.project, req.source_project):
             raise CiError("the repo's settings name another project now; ask again")
         account = forge.account_in_use(own)

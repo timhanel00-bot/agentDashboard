@@ -448,9 +448,31 @@ async def test_repos_manage_reaches_the_forge_of_every_repo_in_the_project(
     assert read == [244, 244]
 
 
-async def test_cross_project_is_hidden_and_enforced_even_for_configured_routes(
-    services, repo, forge
-):
+async def test_a_fork_opens_changes_in_the_upstream_its_entry_names(services, repo, forge):
+    plain = add_agent(services, "plain", capabilities=["repos.manage", "repos.pr"])
+    repos = services.get("repos")
+    for named in ({}, {"target_project": "up/lib"}):
+        req = await ask(services, plain, "repos.pr_open", **OPEN, **named)
+        assert req["project"] == "up/lib"
+        [item] = items(services, "change")
+        assert "up/lib" in item.summary  # the user sees where it goes before approving
+        assert (await repos.changes.approve(req["request"])).status == "done"
+        assert forge.calls[-1][1:3] == ("up/lib", "me/lib")
+    # The entry changed after the request: what the user saw no longer holds.
+    req = await ask(services, plain, "repos.pr_open", **OPEN)
+    repos._update(repo.id, change_project="else/lib")
+    done = await repos.changes.approve(req["request"])
+    assert done.status == "failed" and "another project" in done.error
+    # Without the capability nothing is sent, although the user approved.
+    repos._update(repo.id, change_project=None)
+    req = await ask(services, plain, "repos.pr_open", **OPEN)
+    services.graph.update_agent(plain.id, capabilities=["repos.manage"])
+    done = await repos.changes.approve(req["request"])
+    assert done.status == "failed" and "may no longer" in done.error
+    assert len(forge.calls) == 2
+
+
+async def test_a_target_the_entry_does_not_name_needs_cross_project(services, repo, forge):
     from agent_dashboard.capabilities.feature import control_instructions
 
     plain = add_agent(services, "plain", capabilities=["repos.manage", "repos.pr"])
@@ -460,10 +482,9 @@ async def test_cross_project_is_hidden_and_enforced_even_for_configured_routes(
         op = next(o for o in ops if o["operation"] == "repos.pr_open")
         assert ("target_project" in op["args"]) == enabled
         assert ("target_project" in control_instructions(agent)) == enabled
-    with pytest.raises(ControlDenied):
+    with pytest.raises(ControlError, match="go to up/lib; another target needs"):
         await ask(services, plain, "repos.pr_open", **OPEN, target_project="another/lib")
-    with pytest.raises(ControlError, match="cross-project"):
-        await ask(services, plain, "repos.pr_open", **OPEN)
+    assert not items(services, "change")
     with pytest.raises(ControlError, match="invalid project"):
         await ask(services, cross, "repos.pr_open", **OPEN, target_project="https://other/repo")
     req = await ask(services, cross, "repos.pr_open", **OPEN, target_project="team/sub/lib")

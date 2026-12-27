@@ -166,8 +166,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   A top-level agent with "Reaches other projects" may also message agents of other projects
   (off by default; such agents carry a "cross-project" marker).
 - **Repos.** Check the push, MR/PR and CI projects together. Mark network entries as **Fork**
-  or **Owned** to allow agent push requests; when an agent wants to push to an entry you have not
-  marked, Attention asks whose repository it is. **Upstream** and **Unclassified** block agent pushes.
+  or **Owned** to allow agent push requests; when an agent wants to push to an entry without a
+  role, Attention asks for it. **Upstream** and **Unclassified** block agent pushes.
   Branch deletion requests on those entries appear in Attention with an extra warning.
   Rename keeps the mirror, submitted branches and clone path.
   Update any saved commands and bundles that refer to the entry by its old name.
@@ -179,10 +179,11 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
     fast-forwards from the same agent and source to that branch until revoked in Repos.
     Editing the entry or fetching a different target tip clears the approval.
     Force pushes, protected branches, recreations and deletions always need a new decision.
-  - To open a change from the published fork branch, a top-level agent with **Reaches other
-    projects** and `repos.pr` can use
-    `anet repo pr open my-fork fix --target-project team/lib --to main --title "Fix parsing"`.
-    This leaves the entry defaults unchanged. Every change request needs separate approval.
+  - `anet repo pr open my-fork fix --to main --title "Fix parsing"` opens a change from the
+    published fork branch in the project the entry names under **Merge requests in**, usually the
+    upstream. The agent needs `repos.pr`, and every change request needs your approval. A
+    top-level agent with **Reaches other projects** can name another project for one request
+    with `--target-project team/lib`.
   - After fetching, `anet repo delete-branch my-fork fix --reason "Merged"` asks to delete
     that branch on the forge. Each deletion requires one-time approval. The dashboard refuses
     requests for the default branch and branches matching its protection rules before they

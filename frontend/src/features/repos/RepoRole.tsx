@@ -1,6 +1,6 @@
 /**
- * Whose repository a repo is. Agents push only to the user's own repositories and forks, and only
- * the user says which these are: in the Repos view, or on the attention item (kind `role`) an
+ * The role of a repo. Agents push only to owned repositories and forks, and only the user says
+ * which these are: in the Repos view, or on the attention item (kind `role`) an
  * agent's push to a repo without an answer raises.
  */
 import { useState } from 'react';
@@ -11,16 +11,16 @@ import type { Repo } from './types';
 type Role = Repo['role'];
 
 const OPTIONS: { value: Role; label: string }[] = [
-  { value: 'unclassified', label: 'Not said yet (agents cannot push)' },
-  { value: 'owned', label: 'Mine (agents may ask to push)' },
-  { value: 'fork', label: 'My fork (agents may ask to push)' },
-  { value: 'upstream', label: 'Someone else\u2019s (agents never push)' },
+  { value: 'unclassified', label: 'Unclassified (agents cannot push)' },
+  { value: 'owned', label: 'Owned (agents may ask to push)' },
+  { value: 'fork', label: 'Fork (agents may ask to push)' },
+  { value: 'upstream', label: 'Upstream (agents never push)' },
 ];
 
 export function RoleSelect({ repo, busy, save }: { repo: Repo; busy: boolean; save: (role: Role) => void }) {
   return (
     <>
-      <span className="sh-muted">Whose repository:</span>
+      <span className="sh-muted">Role:</span>
       <Select
         aria-label={`Repository role of ${repo.name}`}
         options={OPTIONS}
@@ -56,13 +56,13 @@ export function RoleActions({ summary }: { summary: string }) {
     <div>
       <Row>
         <Button size="sm" variant="primary" disabled={busy} onClick={() => void answer('owned')}>
-          It is mine
+          Owned
         </Button>
         <Button size="sm" disabled={busy} onClick={() => void answer('fork')}>
-          It is my fork
+          Fork
         </Button>
         <Button size="sm" variant="ghost" disabled={busy} onClick={() => void answer('upstream')}>
-          Someone else&apos;s: never push
+          Upstream: never push
         </Button>
       </Row>
       <span className="ad-muted">Each push still waits for your approval.</span>
