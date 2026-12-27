@@ -428,7 +428,7 @@ function RepoRow({ repo }: { repo: Repo }) {
       <Row className="rp-role">
         <RoleSelect repo={repo} busy={busy} save={(role) => void run(() => reposApi.update(repo.id, { role }))} />
         {(repo.role === 'upstream' || (repo.role === 'unclassified' && repo.push_project)) &&
-          <Badge tone="warning">Agent pushes and deletions blocked</Badge>}
+          <Badge tone="warning">Agent pushes blocked · Branch deletion needs one-time approval</Badge>}
       </Row>
       {repo.push_project && (
         <Row>

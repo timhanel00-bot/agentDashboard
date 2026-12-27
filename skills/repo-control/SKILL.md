@@ -24,7 +24,8 @@ switch the push destination or change the entry's defaults as a workaround.
 - If the branch moved, fetch, inspect, rebase and submit again. Only use
   `--force --reason WHY` for an explicitly requested rewrite. The host checks a lease.
 - `anet repo delete-branch REPO BRANCH --reason WHY` asks the user to delete that exact
-  fetched branch on the forge. Default and protected branches are excluded.
+  fetched branch on the forge. Default and protected branches are excluded. Upstream and
+  unclassified entries show a warning in Attention. Each deletion needs one-time approval.
 - `anet repo drop REPO agents/SLUG/TOPIC` removes only the handed-in mirror branch.
 
 ## Review and CI

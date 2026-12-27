@@ -1,9 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useDashboard } from '../../app/store';
-import { defaultTarget } from './api';
+import { defaultTarget, useRepos } from './api';
 import { ReposView } from './ReposView';
-import { PublishDetails } from './Requests';
+import { PublishDetails, PublishRequestActions } from './Requests';
 import type { PublishRequest, Repo } from './types';
 
 const json = (body: unknown) =>
@@ -79,6 +79,30 @@ describe('repos view', () => {
     rerender(<PublishDetails request={pending} />);
     expect(screen.queryByText('As')).toBeNull(); // an SSH key decides
   });
+
+  it.each(['upstream', 'unclassified', 'owned', 'fork'] as const)(
+    'shows a one-time deletion decision in Attention for a %s entry',
+    (role) => {
+      const previous = useRepos.getState();
+      const request = { ...pending, role, delete: true, expected_sha: pending.sha };
+      useRepos.setState({ loaded: true, repos: [{ ...repo, role }], requests: [request] });
+      try {
+        render(<PublishRequestActions itemId="att1" summary="fallback" />);
+        expect(screen.getByText('github.com/acme/webapp:fix-login')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Delete branch once' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Approve this route' })).toBeNull();
+        if (role === 'upstream' || role === 'unclassified') {
+          const warning = screen.getByRole('alert').textContent ?? '';
+          expect(warning.toLowerCase()).toContain(role);
+          expect(warning).toContain('for everyone');
+        } else {
+          expect(screen.queryByRole('alert')).toBeNull();
+        }
+      } finally {
+        useRepos.setState(previous);
+      }
+    },
+  );
 
   it('distinguishes deleting a remote branch from publishing', () => {
     render(<PublishDetails request={{ ...pending, delete: true, expected_sha: pending.sha }} />);
