@@ -35,6 +35,7 @@ class ModelService:
             return
         try:
             self.catalogue.learn(agent.agent_cli, report, agent.model)
+            self.services.bus.publish("models.updated", {"provider": agent.agent_cli})
         except OSError:
             log.exception("could not remember the models of %s", agent.agent_cli)
 

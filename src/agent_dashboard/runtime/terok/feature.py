@@ -24,7 +24,7 @@ from agent_dashboard import features as features_mod
 from agent_dashboard.domain.graph import AgentNode
 from agent_dashboard.runtime.base import RuntimeFailure
 from agent_dashboard.runtime.terok.cli import TerokCli, find_terok_python, terok_command
-from agent_dashboard.runtime.terok.programs import CHECK_S, ProgramService, ProgramStatus
+from agent_dashboard.runtime.terok.programs import ProgramService, ProgramStatus
 from agent_dashboard.runtime.terok.runtime import TerokRuntime
 from agent_dashboard.runtime.terok.updates import AgentContainer, UpdateService, UpdateStatus
 from agent_dashboard.runtime.terok.vault import POLL_S as VAULT_POLL_S
@@ -144,7 +144,10 @@ def register(services: Services) -> None:
     services.sessions.on_start_failed.append(on_start_failed)
     services.sessions.on_turn_result.append(on_turn_result)
     services.provide("terok_updates", UpdateService(services))
-    services.provide("terok_programs", ProgramService(services))
+    programs = ProgramService(services)
+    services.provide("terok_programs", programs)
+    for kind in ("node.created", "node.updated", "node.deleted"):
+        services.bus.subscribe(kind, programs.on_node)
     services.provide("terok_sign_in", SignInWatch(services))
     runtime = build_runtime(services)
     if runtime is None:
@@ -193,16 +196,15 @@ async def poll_vault(services: Services) -> None:
 
 
 async def look_for_programs(services: Services) -> None:
-    """At the dashboard's start and then once a day."""
-    while True:
-        if _runtime(services) is not None:
-            try:
-                await services.get("terok_programs").check()
-            except RuntimeFailure as exc:
-                log.warning("%s", exc)
-            except Exception:
-                log.exception("looking for new agent programs failed")
-        await asyncio.sleep(CHECK_S)
+    """Check once at startup without delaying the dashboard."""
+    if _runtime(services) is None:
+        return
+    try:
+        await services.get("terok_programs").check()
+    except RuntimeFailure as exc:
+        log.warning("%s", exc)
+    except Exception:
+        log.exception("looking for new agent programs failed")
 
 
 async def shutdown(services: Services) -> None:

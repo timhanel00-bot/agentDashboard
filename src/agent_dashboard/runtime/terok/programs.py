@@ -1,6 +1,6 @@
 """Current agent programs (Claude Code, Codex, ...) without a new container image.
 
-At the dashboard's start, and once a day, the newest releases are looked up. A new one raises
+At dashboard startup or on request, the newest releases are looked up. A new one raises
 an attention item; the user updates or discards it. An update goes to
 ``<state>/programs/<provider>/<release>`` and is tried in a container before it counts. An agent
 gets it at its next start: it appears in the shared folder its container has mounted anyway, and
@@ -30,6 +30,7 @@ import yaml
 from pydantic import Field, TypeAdapter
 
 from agent_dashboard.domain.base import DomainModel
+from agent_dashboard.events import Event
 from agent_dashboard.runtime.base import RuntimeFailure
 
 log = logging.getLogger(__name__)
@@ -39,7 +40,6 @@ KIND = "update"  # the attention kind
 BUILTIN_FILE = Path(__file__).with_name("programs.yml")
 REGISTRY = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json"
 NPM = "https://registry.npmjs.org"
-CHECK_S = 24 * 3600
 INSTALL_S = 900
 TRY_S = 60
 AUTH_REQUIRED = -32000  # ACP: sign in first
@@ -295,6 +295,7 @@ class ProgramService:
         self.file = self.root / "programs.json"
         self.recipes = load_recipes(services.config.config_dir / "programs.yml")
         self.latest: dict[str, Release] = {}
+        self._agent_programs: dict[str, str] = {}
         self.errors: dict[str, str] = {}
         self._running: dict[str, str] = {}
         self._tasks: set[asyncio.Task] = set()
@@ -373,13 +374,17 @@ class ProgramService:
         serves = (name for name, recipe in self.recipes.items() if provider in recipe.providers)
         return provider if provider in self.recipes else next(serves, provider)
 
-    def _used(self) -> set[str]:
-        """Programs of the agents there are; nobody needs to hear about the others."""
-        used = set()
-        for node in self.services.graph.load().nodes.values():
-            if getattr(node, "kind", "") == "agent" and node.runtime == "terok":
-                used.add(self.program_of(node.agent_cli))
-        return used
+    def on_node(self, event: Event) -> None:
+        """Reuse the startup lookup when a Terok agent changes programs."""
+        if not self.latest:
+            return
+        data = event.data
+        program = None
+        if data.get("kind") == "agent" and data.get("runtime") == "terok":
+            program = self.program_of(data["agent_cli"])
+        if self._agent_programs.get(data["id"]) != program:
+            self._ask()
+            self._publish()
 
     async def fetch(self, url: str) -> Any:
         async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
@@ -421,7 +426,12 @@ class ProgramService:
                 self.services.get("attention").resolve(item.id)
 
     def _ask(self) -> None:
-        used = self._used()
+        self._agent_programs = {
+            agent.id: self.program_of(agent.agent_cli)
+            for agent in self.services.graph.agents()
+            if agent.runtime == "terok"
+        }
+        used = set(self._agent_programs.values())
         for provider, recipe in self.recipes.items():
             latest, have = self.latest.get(provider), self.installed.get(provider, Installed())
             if latest is None:

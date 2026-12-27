@@ -50,8 +50,8 @@ export function AgentPrograms() {
   return (
     <Topic title="Agent programs">
       <p>
-        The dashboard looks for new releases when it starts and once a day. Agents share what you update and use it from their next start; their
-        containers stay as they are.
+        The dashboard checks for releases at startup or when you check manually. Agents share updates and use them from their next start.
+        Their containers stay as they are.
       </p>
       <ul>{(programs ?? []).map((program) => <ProgramLine key={program.provider} program={program} />)}</ul>
       <Row>
