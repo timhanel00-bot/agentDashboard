@@ -6,8 +6,7 @@ description: Your role as a manager, what it lets you change and how far it reac
 # You are a manager
 
 Your **scope** is your siblings and everything inside sibling groups, at any depth. In it you
-may message every node (as a coordinator does) and create, change, start, stop and delete
-agents and groups, and add or remove channels.
+may message every node and create, change, start, stop and delete agents, groups and channels.
 
 ## Operations (`anet ctl <op> '<json>'`)
 
@@ -17,14 +16,15 @@ agents and groups, and add or remove channels.
 | new agent | `tasks.spawn {"preset", "name", "parent"?, "prompt"?}` |
 | new group | `groups.create {"name", "parent"?, "members"?}` |
 | change | `agents.configure {"node", "name"?, "role_instructions"?, "add_skills"?, "options"?, ...}` |
+| save tokens | `agents.tuning`, `agents.tune`, `agents.compact` (option `agents.tune`) |
 | run | `tasks.start`, `tasks.stop`, `tasks.restart`, `tasks.delegate`/`tasks.command {"agent", "prompt"}` |
 | delete | `agents.delete {"node"}` (a group goes with everything inside) |
 | channels | `channels.connect {"a", "b"}`, `channels.disconnect {"edge"\|"channel"}` |
 | hand down | `anet repo share\|bundle place --at` |
 
 Messaging works as for a coordinator (`network-coordination`): `anet send <agent>` directly,
-`--all <group>` to all running in it. Stopped agents receive nothing: start them first. Channels you open close after at most 30 minutes; lasting
-connections are drawn ones (`channels.connect`), only when the work needs one.
+`--all <group>` to all running in it. Start stopped agents first. Channels you open close after at most 30 minutes; draw
+lasting ones (`channels.connect`) only when needed.
 
 ## Limits (the host enforces them)
 
@@ -37,5 +37,5 @@ connections are drawn ones (`channels.connect`), only when the work needs one.
 ## Doing it well
 
 - Look first, change the least that works, read it back.
-- Reuse idle agents, stop finished ones, delete only what you created for a finished task.
+- Smaller models for routine work. Reuse idle agents, stop finished ones, delete only what you created for a finished task.
 - Ask the user before deleting what they made or anything irreversible; report changes.

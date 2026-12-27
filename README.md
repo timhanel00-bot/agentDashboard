@@ -159,6 +159,8 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   start, stop and restart agents and groups in its
   scope and add or remove channels there; it never changes itself or a manager at its own
   level, and makes managers only below its level. The orchestrator is the top-level manager.
+  With the option `agents.tune` (**Capabilities → Agents**) it also chooses the model and thinking
+  level of those agents, sees how full their context is and compacts it; the provider stays yours.
   Managers (and a RepoController for its repos) hand repos and file bundles over to their own
   level and below (`anet repo share --at`, `anet bundle place --at`), never above it.
   A top-level agent with "Reaches other projects" may also message agents of other projects

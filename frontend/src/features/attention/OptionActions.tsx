@@ -4,6 +4,7 @@ import { api, unwrap } from '../../api/client';
 import type { GraphNode } from '../../api/types';
 import { Button, ErrorText } from '../../ui';
 import { toggleCapability } from '../inspector/CapabilityPicker';
+import { MANAGER_CAPABILITIES } from '../inspector/settings';
 
 export const optionIn = (summary: string): string | null => /\[option ([a-z.]+)\]$/.exec(summary)?.[1] ?? null;
 
@@ -12,6 +13,7 @@ export function OptionActions({ agent: node, summary }: { agent: GraphNode | und
   const [error, setError] = useState<unknown>(null);
   const option = optionIn(summary);
   if (!option || node?.kind !== 'agent') return null;
+  const held = node.options.manager ? MANAGER_CAPABILITIES : [];
   const switchOn = async () => {
     setBusy(true);
     setError(null);
@@ -19,7 +21,7 @@ export function OptionActions({ agent: node, summary }: { agent: GraphNode | und
       await unwrap(
         api.PATCH('/api/nodes/{node_id}', {
           params: { path: { node_id: node.id } },
-          body: { capabilities: toggleCapability(node.capabilities, option, true).sort() },
+          body: { capabilities: toggleCapability(node.capabilities, option, true, held).sort() },
         }),
       );
     } catch (err) {

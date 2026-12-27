@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 
 from agent_dashboard.domain.base import DomainModel
 from agent_dashboard.domain.graph import AgentNode
+from agent_dashboard.modelcatalog import operations  # noqa: F401 - registers the operations
 from agent_dashboard.modelcatalog.catalogue import Catalogue, ModelCatalogue, Vendor
 from agent_dashboard.runtime.providers import Provider, Providers
 from agent_dashboard.services import Services, ServicesDep

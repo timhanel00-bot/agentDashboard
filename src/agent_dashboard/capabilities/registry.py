@@ -44,6 +44,11 @@ CAPABILITIES: dict[str, str] = {
         "Change another agent's options, instructions, skills and capabilities "
         "(never its own, and never granting a capability the caller lacks)."
     ),
+    "agents.tune": (
+        "Choose the model and thinking level of the agents in your scope, see how full their "
+        "context is and compact it (agents.tuning, agents.tune, agents.compact). The provider "
+        "stays the user's."
+    ),
     "agents.delete": (
         "Delete agents and groups (a group with everything inside); never yourself or a node "
         "that holds more than you."
@@ -113,6 +118,7 @@ CAPABILITIES: dict[str, str] = {
 
 # Options and the capability each one widens (module docstring).
 OPTION_OF: dict[str, str] = {
+    "agents.tune": "agents.configure",
     "repos.configure": "repos.manage",
     "repos.publish": "repos.manage",
     "repos.create": "repos.manage",
@@ -160,14 +166,16 @@ MANAGER_CAPABILITIES: frozenset[str] = COORDINATOR_CAPABILITIES | {
 # them. ``skills.write`` is not one of them: it edits the skill repository (with history), so a
 # coordinator that also runs skill upkeep keeps it when it is granted explicitly.
 CHANGE_CAPABILITIES: frozenset[str] = frozenset(
-    {"tasks.spawn", "agents.configure", "agents.delete", "channels.manage"}
+    {"tasks.spawn", "agents.configure", "agents.tune", "agents.delete", "channels.manage"}
 )
 
 
 def effective_capabilities(agent: AgentNode) -> set[str]:
     """The capabilities an agent can use: its own, adjusted by its role (module docstring)."""
     held = set(agent.capabilities)
-    held -= {option for option, base in OPTION_OF.items() if base not in held}
+    # A manager holds the base of an option by its role.
+    bases = held | MANAGER_CAPABILITIES if agent.options.manager else held
+    held -= {option for option, base in OPTION_OF.items() if base not in bases}
     held -= {cap for cap, base in REQUIRES.items() if base not in held}
     if agent.options.manager:
         return held | MANAGER_CAPABILITIES
