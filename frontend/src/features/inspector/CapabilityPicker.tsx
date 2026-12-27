@@ -19,12 +19,12 @@ import {
 
 /**
  * Tick or untick one capability: an option (or a capability that requires another) brings its
- * base along, a base takes its options and dependents with it.
+ * base along unless the role holds it (`granted`), a base takes its options and dependents with it.
  */
-export function toggleCapability(value: string[], id: string, on: boolean): string[] {
+export function toggleCapability(value: string[], id: string, on: boolean, granted: string[] = []): string[] {
   const known = CAPABILITIES.find((c) => c.id === id);
   const base = known?.optionOf ?? known?.requires;
-  if (on) return [...new Set([...value, ...(base ? [base] : []), id])];
+  if (on) return [...new Set([...value, ...(base && !granted.includes(base) ? [base] : []), id])];
   const gone = [id, ...dependentsOf(id).map((c) => c.id)];
   return value.filter((c) => !gone.includes(c));
 }
@@ -80,7 +80,7 @@ export function CapabilityPicker({
         }
         checked={isOn(id)}
         disabled={isGranted(id) || isUnused(id)}
-        onChange={(on) => onChange(toggleCapability(value, id, on))}
+        onChange={(on) => onChange(toggleCapability(value, id, on, granted))}
       />
       {without && (
         <div className="ad-settings__option ad-settings__note ad-muted">

@@ -41,6 +41,12 @@ export const CAPABILITY_GROUPS: { label: string; capabilities: Capability[] }[] 
     capabilities: [
       { id: 'tasks.spawn', label: 'Spawn and delegate to agents' },
       { id: 'agents.configure', label: 'Configure other agents' },
+      {
+        id: 'agents.tune',
+        label:
+          'Choose the model and thinking level of the agents in its scope, see their context use and compact them. A stronger model costs more. The provider stays yours',
+        optionOf: 'agents.configure',
+      },
       { id: 'agents.delete', label: 'Delete agents and groups' },
     ],
   },
@@ -183,7 +189,7 @@ export const RANKS: { value: string; label: string }[] = [
 export const COORDINATOR_CAPABILITIES = ['messages.scope'];
 export const MANAGER_CAPABILITIES = [...COORDINATOR_CAPABILITIES, 'network.read', 'tasks.spawn', 'agents.configure', 'agents.delete', 'channels.manage'];
 /** Capabilities that change the network: a coordinator never uses them (skills.write it keeps). */
-export const CHANGE_CAPABILITIES = ['tasks.spawn', 'agents.configure', 'agents.delete', 'channels.manage'];
+export const CHANGE_CAPABILITIES = ['tasks.spawn', 'agents.configure', 'agents.tune', 'agents.delete', 'channels.manage'];
 
 export type Role = 'plain' | 'coordinator' | 'manager';
 

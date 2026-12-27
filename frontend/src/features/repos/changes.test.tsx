@@ -55,10 +55,14 @@ describe('change requests', () => {
     await waitFor(() => expect(calls[0]).toEqual({ path: 'PATCH /api/repos/r1', body: { role: 'owned' } }));
   });
 
-  it('switches a missing option on from the attention item', async () => {
-    const agent = { id: 'a1', kind: 'agent', name: 'x', capabilities: ['repos.manage'] } as never;
-    render(<OptionActions agent={agent} summary="x needs an option that is switched off: Open. [option repos.pr]" />);
-    fireEvent.click(screen.getByRole('button', { name: 'Switch on repos.pr' }));
-    await waitFor(() => expect(calls[0]).toEqual({ path: 'PATCH /api/nodes/a1', body: { capabilities: ['repos.manage', 'repos.pr'] } }));
+  it.each([
+    ['repos.pr', false, ['repos.manage'], ['repos.manage', 'repos.pr']],
+    ['agents.tune', false, [], ['agents.configure', 'agents.tune']],
+    ['agents.tune', true, [], ['agents.tune']], // its role holds agents.configure
+  ])('switches %s on from the attention item (manager: %s)', async (option, manager, before, after) => {
+    const agent = { id: 'a1', kind: 'agent', name: 'x', capabilities: before, options: { manager } } as never;
+    render(<OptionActions agent={agent} summary={`x needs an option that is switched off: Open. [option ${option}]`} />);
+    fireEvent.click(screen.getByRole('button', { name: `Switch on ${option}` }));
+    await waitFor(() => expect(calls[0]).toEqual({ path: 'PATCH /api/nodes/a1', body: { capabilities: after } }));
   });
 });

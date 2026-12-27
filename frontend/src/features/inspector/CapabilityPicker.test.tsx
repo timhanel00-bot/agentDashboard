@@ -10,7 +10,7 @@ describe('capability options', () => {
       [...container.querySelectorAll('details')].map((d) => [d.querySelector('summary')!.textContent, d.open]);
     expect(groups()).toEqual([
       ['Network 0 of 5 on', false],
-      ['Agents 0 of 3 on', false],
+      ['Agents 0 of 4 on', false],
       ['Presets 0 of 1 on', false],
       ['Skills 1 of 2 on', true],
       ['Repositories 0 of 12 on', false],
@@ -21,7 +21,7 @@ describe('capability options', () => {
     rerender(<CapabilityPicker value={[]} role="manager" onChange={vi.fn()} />);
     expect(groups()).toEqual([
       ['Network 3 of 5 on', true],
-      ['Agents 3 of 3 on', true],
+      ['Agents 3 of 4 on', true],
       ['Presets 0 of 1 on', false],
       ['Skills 0 of 2 on', true],
       ['Repositories 0 of 12 on', false],
@@ -36,6 +36,19 @@ describe('capability options', () => {
     expect(screen.getByText(/from the coordinator role/)).toBeTruthy();
     rerender(<CapabilityPicker value={[]} role="plain" onChange={vi.fn()} />);
     expect([box().checked, box().disabled]).toEqual([false, false]);
+  });
+
+  it('offers agents.tune below agents.configure, which a manager holds by its role', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<CapabilityPicker value={[]} role="manager" onChange={onChange} />);
+    const box = () => screen.getByRole('checkbox', { name: /agents\.tune/ }) as HTMLInputElement;
+    expect([box().checked, box().disabled]).toEqual([false, false]);
+    expect(box().closest('details')?.querySelector('summary')?.textContent).toBe('Agents 3 of 4 on');
+    fireEvent.click(box());
+    expect(onChange).toHaveBeenLastCalledWith(['agents.tune']); // the role's own is not added
+    rerender(<CapabilityPicker value={[]} role="plain" onChange={onChange} />);
+    fireEvent.click(box());
+    expect(onChange).toHaveBeenLastCalledWith(['agents.configure', 'agents.tune']);
   });
 
   it('shows the repo options below repos.manage, each with its own box and off by default', () => {

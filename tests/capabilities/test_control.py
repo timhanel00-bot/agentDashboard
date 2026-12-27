@@ -8,6 +8,8 @@ import pytest
 
 from agent_dashboard.capabilities import CAPABILITIES, ControlDenied, ControlError
 from agent_dashboard.capabilities.operations import OPERATIONS
+from agent_dashboard.capabilities.registry import OPTION_OF
+from agent_dashboard.modelcatalog import operations  # noqa: F401 - registers agents.tune
 from agent_dashboard.testing import add_agent, await_until, shared_root
 
 ALL = sorted(CAPABILITIES)
@@ -26,6 +28,9 @@ VALID_CALLS: dict[str, dict] = {
     "channels.disconnect": {"channel": "@channel"},
     "channels.configure": {"channel": "@channel", "direction": "one_way"},
     "agents.configure": {"node": "target", "add_skills": ["network-messaging"]},
+    "agents.tuning": {},
+    "agents.tune": {"agent": "target", "thinking": "low"},
+    "agents.compact": {"agent": "target"},
     "agents.delete": {"node": "target"},
     "groups.create": {"name": "team"},
     "skills.list": {},
@@ -97,8 +102,9 @@ def test_every_operation_has_a_case():
 async def test_operation_allowed_with_capability(services, net, op):
     control = services.get("control")
     cap = OPERATIONS[op].capability
-    caller = add_agent(services, "caller", capabilities=[cap])
-    if op in ("tasks.delegate", "tasks.command"):
+    base = [OPTION_OF[cap]] if cap in OPTION_OF else []
+    caller = add_agent(services, "caller", capabilities=[*base, cap])
+    if op in ("tasks.delegate", "tasks.command", "agents.compact"):
         await services.sessions.start_agent(net["target"].id)
     result = await control.handle(caller.id, op, _args(op, net))
     assert isinstance(result, dict)
