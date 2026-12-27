@@ -97,8 +97,12 @@ def publish_summary(agent: str, repo: str, req: PublishRequest, protected: bool)
         f"{repo} ({req.forge_host}/{req.forge_project}, {req.role})" if req.forge_project else repo
     )
     if req.delete:
+        warning = ""
+        if req.role in ("upstream", "unclassified"):
+            warning = f"WARNING: {req.role} repository. This affects other users of the forge. "
         return (
-            f"{agent} asks to DELETE forge branch {where}:{req.target} at {req.expected_sha}. "
+            f"{warning}{agent} asks to DELETE forge branch {where}:{req.target} "
+            f"at {req.expected_sha}. One-time approval only. "
             f"Reason: {req.reason} [request {req.id}]"
         )
     subjects = "; ".join(c.subject for c in req.commits[:5]) or "no new commits"
@@ -821,12 +825,15 @@ class RepoService:
     @staticmethod
     def _check_write(repo: Repo, target: str, delete: bool) -> None:
         local = repo.url.startswith(("/", "file://"))
-        if repo.role == "upstream" or (
-            not local and (repo.role == "unclassified" or not repo.destination[0])
-        ):
-            raise RepoConflict("agent writes require a user-marked fork or owned repository")
-        if delete and RepoService._protected(repo, target):
-            raise RepoConflict("cannot delete a default or protected branch")
+        if not local and not repo.destination[0]:
+            raise RepoConflict("cannot identify the destination on the forge")
+        if delete:
+            if RepoService._protected(repo, target):
+                raise RepoConflict("cannot delete a default or protected branch")
+            # Deletion always requires a separate, one-time decision, even on a fork.
+            return
+        if repo.role == "upstream" or (not local and repo.role == "unclassified"):
+            raise RepoConflict("agent pushes require a user-marked fork or owned repository")
 
     @staticmethod
     def _protected(repo: Repo, target: str) -> bool:
@@ -1060,7 +1067,8 @@ class RepoService:
             if req.output:
                 note += "\nThe forge said:\n" + req.output
         else:
-            note = f"publishing {req.source} to {repo.name}:{req.target} failed: {req.error}"
+            action = "deleting" if req.delete else f"publishing {req.source} to"
+            note = f"{action} {req.forge_project or repo.name}:{req.target} failed: {req.error}"
         self._tell_requester(req, repo, note)
         if req.status == "failed":
             what = "Deleting" if req.delete else f"Pushing {branch_name(req.source)} to"
@@ -1082,8 +1090,11 @@ class RepoService:
         self._resolve_attention(req)
         try:
             repo = self.get(req.repo_id)
+            action = "deleting" if req.delete else f"publishing {req.source} to"
             self._tell_requester(
-                req, repo, f"the user rejected publishing {req.source} to {repo.name}:{req.target}"
+                req,
+                repo,
+                f"the user rejected {action} {req.forge_project or repo.name}:{req.target}",
             )
         except NotFound:
             pass

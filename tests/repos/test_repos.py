@@ -570,6 +570,64 @@ async def test_rename_keeps_mirror_and_rejects_case_collisions(services, forge):
     assert repos.list(repo.project_id)[0].name == "my-fork"
 
 
+@pytest.mark.parametrize("role", ["upstream", "unclassified", "fork", "owned"])
+async def test_delete_attention_and_protection_by_role(services, forge, monkeypatch, role):
+    from agent_dashboard.repos.service import RepoConflict
+
+    bare, work = forge
+    git(work, "push", "origin", "main:topic", "main:release/1")
+    repo = await add_repo(services, bare, protected=["release/*"])
+    repos = services.get("repos")
+    repo = repos._update(repo.id, url="git@example.org:team/forge.git", role=role)
+    monkeypatch.setattr(repos, "remote", lambda repo: (str(bare), None))
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+    control = services.get("control")
+    attention = services.get("attention")
+    args = {"repo": repo.name, "branch": "topic", "reason": "merged"}
+    for branch in ("main", "release/1"):
+        with pytest.raises(ControlError, match="protected"):
+            await control.handle(ctl.id, "repos.delete_branch", {**args, "branch": branch})
+    warn = role in ("upstream", "unclassified")
+    if warn:
+        with pytest.raises(ControlError, match="agent pushes|agents cannot push"):
+            await control.handle(
+                ctl.id, "repos.publish", {"repo": repo.name, "branch": "main", "target": "topic"}
+            )
+    assert not repos.requests(repo.project_id)
+    assert not any(item.kind == "publish" for item in attention.list())
+
+    result = await control.handle(ctl.id, "repos.delete_branch", args)
+    req = repos.request(result["request"])
+    assert req.status == "pending" and req.delete and req.role == role
+    item = attention.get(req.attention)
+    assert item.kind == "publish"
+    assert ("WARNING" in item.summary) == warn
+    assert "example.org/team/forge" in item.summary and "topic" in item.summary
+    assert "merged" in item.summary
+    with pytest.raises(RepoConflict, match="ordinary pushes"):
+        await repos.approve(req.id, "route")
+    assert git(bare, "rev-parse", "topic") == req.expected_sha
+    assert (await repos.approve(req.id)).status == "published"
+    assert not git(bare, "branch", "--list", "topic")
+    assert not repos.get(repo.id).routes
+
+
+async def test_new_protection_blocks_pending_deletion(services, forge):
+    from agent_dashboard.repos.models import RepoPatch
+    from agent_dashboard.repos.service import RepoConflict
+
+    bare, work = forge
+    git(work, "push", "origin", "main:topic")
+    repo = await add_repo(services, bare, role="upstream")
+    repos = services.get("repos")
+    ctl = add_agent(services, "ctl", capabilities=["repos.manage", "repos.publish"])
+    req = await repos.request_publish(ctl, repo, "topic", "topic", False, "merged", delete=True)
+    await repos.update(repo.id, RepoPatch(protected=["topic"]))
+    with pytest.raises(RepoConflict, match="policy changed|protected"):
+        await repos.approve(req.id)
+    assert git(bare, "rev-parse", "topic") == req.expected_sha
+
+
 async def test_delete_is_separate_and_updates_never_recreate_a_deleted_branch(services, forge):
     from agent_dashboard.repos.service import RepoConflict
 

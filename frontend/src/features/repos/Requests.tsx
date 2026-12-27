@@ -74,6 +74,12 @@ export function PublishDetails({ request }: { request: PublishRequest }) {
   const pending = request.status === 'pending';
   return (
     <div className="rp-publish" data-testid={`publish-${request.id}`}>
+      {pending && request.delete && (request.role === 'upstream' || request.role === 'unclassified') && (
+        <div className="ad-error" role="alert">
+          <strong>{request.role === 'upstream' ? 'Upstream repository' : 'Unclassified repository'}</strong>
+          {' · '}Approving deletes this branch on the forge for everyone. Verify the project and branch below.
+        </div>
+      )}
       <dl className="rp-publish__facts">
         <dt>Repo</dt>
         <dd>
@@ -110,12 +116,14 @@ export function PublishDetails({ request }: { request: PublishRequest }) {
         <dt>Action</dt>
         <dd className="rp-publish__kind">
           <PushBadge request={request} />
-          <Badge title="Publishing only pushes the branch; a pull or merge request is a separate request">
-            No pull request is opened
-          </Badge>
+          {!request.delete && (
+            <Badge title="Publishing only pushes the branch; a pull or merge request is a separate request">
+              No pull request is opened
+            </Badge>
+          )}
         </dd>
       </dl>
-      {pending && request.commits.length > 0 && (
+      {pending && !request.delete && request.commits.length > 0 && (
         <>
           <div className="rp-subtitle">Pushes {count(request.commits.length)}</div>
           <ul className="rp-commits">

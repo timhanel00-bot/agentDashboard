@@ -165,8 +165,9 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
   (off by default; such agents carry a "cross-project" marker).
 - **Repos.** Check the push, MR/PR and CI projects together. Mark network entries as **Fork**
   or **Owned** to allow agent push requests; when an agent wants to push to an entry you have not
-  marked, Attention asks whose repository it is. **Upstream** and **Unclassified** block agent pushes
-  and branch deletions. Rename keeps the mirror, submitted branches and clone path.
+  marked, Attention asks whose repository it is. **Upstream** and **Unclassified** block agent pushes.
+  Branch deletion requests on those entries appear in Attention with an extra warning.
+  Rename keeps the mirror, submitted branches and clone path.
   Update any saved commands and bundles that refer to the entry by its old name.
   Give the agent that publishes `repos.manage` and `repos.publish`: the orchestrator itself, or a
   RepoController it hands the work to.
@@ -181,7 +182,9 @@ progress). If terok's credential vault is locked, the card says so: run `terok v
     `anet repo pr open my-fork fix --target-project team/lib --to main --title "Fix parsing"`.
     This leaves the entry defaults unchanged. Every change request needs separate approval.
   - After fetching, `anet repo delete-branch my-fork fix --reason "Merged"` asks to delete
-    that branch on the forge. `anet repo drop` only removes a submitted mirror branch.
+    that branch on the forge. Each deletion requires one-time approval. The dashboard refuses
+    requests for the default branch and branches matching its protection rules before they
+    reach Attention. `anet repo drop` only removes a submitted mirror branch.
   - Several accounts per forge: **Dashboard settings → Forge accounts** lists the accounts of each
     host, from stored tokens and, on GitHub, the logins of the GitHub CLI, and sets the **Default
     account**. **Account** in a repo's settings, or `anet repo set my-fork --account the-bot`,
