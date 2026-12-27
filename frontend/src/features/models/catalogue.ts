@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { api, unwrap } from '../../api/client';
 import type { Schemas } from '../../api/types';
+import { onEvent } from '../../app/store';
 
 export type ModelCatalogue = Schemas['ModelCatalogue'];
 export type Vendor = Schemas['Vendor'];
@@ -36,13 +37,20 @@ export function loadModels(fresh = false): Promise<ModelCatalogue> {
   return pending;
 }
 
+// The session reports its models after it starts, including after an agent restart.
+onEvent('models.updated', () => {
+  pending = null;
+  if (listeners.size) void loadModels().catch(() => undefined);
+});
+
 export function useModelCatalogue(): ModelCatalogue | null {
   const [catalogue, setCatalogue] = useState<ModelCatalogue | null>(null);
   useEffect(() => {
     let live = true;
     listeners.add(setCatalogue);
-    loadModels().then(
-      (c) => live && setCatalogue(c),
+    const request = loadModels();
+    request.then(
+      (c) => live && pending === request && setCatalogue(c),
       () => undefined, // the pickers fall back to the known vendors and free text
     );
     return () => {

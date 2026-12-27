@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { dispatchEvent } from '../../app/store';
 import type { ModelCatalogue } from './catalogue';
 import { ModelPicker, type ModelChoice } from './ModelPicker';
 
@@ -48,6 +49,24 @@ const options = (label: string) =>
 const hint = () => screen.getByLabelText('Thinking level').closest('.ad-field')?.textContent ?? '';
 
 describe('model picker', () => {
+  it('refreshes an open picker when a restarted session reports its models', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...catalogue, vendors: [{ ...catalogue.vendors[1], models: [
+        { id: 'old', label: 'Old', efforts: [], source: 'session' },
+      ] }] }))
+      .mockResolvedValueOnce(Response.json(catalogue));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      render(<ModelPicker value={{ agent_cli: 'codex', model: null, thinking: null }} onChange={() => {}} />);
+      expect(await screen.findByRole('option', { name: 'Old' })).toBeTruthy();
+      expect(options('Model')).not.toContain('GPT-X');
+      act(() => dispatchEvent({ type: 'models.updated', ts: '', data: { provider: 'codex' } }));
+      expect(await screen.findByRole('option', { name: 'GPT-X' })).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('keeps the thinking level across vendors and names the stage each model gets', () => {
     render(<Harness />);
     expect(options('Model')).toEqual(['CLI default', 'Opus', 'Tiny', 'Other…']);

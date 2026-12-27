@@ -80,3 +80,18 @@ def test_codex_models_come_from_its_sessions_alone(client, app):
         option = ModelOption(id=name, label=name)
         learn("codex", ModelReport(models=[option], current_model=name, efforts=high), None)
     assert (models()["name"], [m["id"] for m in models()["models"]]) == ("Codex", ["gpt-new"])
+
+
+def test_start_announces_models_after_the_catalogue_is_saved(client, app, monkeypatch):
+    from agent_dashboard.runtime.fake import FakeSession
+
+    report = ModelReport(models=[ModelOption(id="new", label="New")])
+    monkeypatch.setattr(FakeSession, "model_report", lambda self: report)
+    services = app.state.services
+    updates = []
+    services.bus.subscribe("models.updated", lambda event: updates.append(event.data))
+    agent = create_agent(client, "worker", agent_cli="codex")
+    assert client.post(f"/api/agents/{agent['id']}/start").status_code == 200
+    assert updates == [{"provider": "codex"}]
+    vendors = {v["id"]: v for v in client.get("/api/models").json()["vendors"]}
+    assert [m["id"] for m in vendors["codex"]["models"]] == ["new"]

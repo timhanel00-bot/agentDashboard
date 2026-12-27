@@ -43,7 +43,8 @@ setup does not fit (after a terok update, or when another terok install ran `ter
 does not start and asks for `agentDashboard --setup`. When that happens while the dashboard runs, the
 failed start offers **Set up terok**, which opens a terminal with `terok setup`.
 
-When the dashboard starts, and once a day, it looks for new releases of Claude Code, Codex and OpenCode.
+The dashboard checks for new releases of Claude Code, Codex and OpenCode at startup or on request.
+Switching providers refreshes **Attention** using the last check.
 A new one appears in **Attention** with **Update** and **Discard**. An update is downloaded once for all
 agents and has to start a conversation before it counts; an agent uses it from its next start on, without
 a new container. **Dashboard settings → Agent programs** shows the versions and switches back to the one

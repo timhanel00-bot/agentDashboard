@@ -15,7 +15,7 @@ import httpx
 import pytest
 
 from agent_dashboard.runtime import RuntimeFailure
-from agent_dashboard.runtime.terok import ownfiles, programs
+from agent_dashboard.runtime.terok import feature, ownfiles, programs
 from agent_dashboard.runtime.terok.programs import (
     NPM,
     REGISTRY,
@@ -155,6 +155,37 @@ def test_a_new_release_is_asked_about_until_updated_or_discarded(app, client, te
     assert (back["current"], back["previous"]) == ("2.2.0", "2.3.0")
     assert questions(client) == []  # it was just turned down
     assert client.post(f"{URL}/nope/update").status_code == 409
+
+
+async def test_lookup_runs_once_at_startup(app, terok, net):
+    import asyncio
+
+    services = app.state.services
+    await asyncio.wait_for(feature.look_for_programs(services), timeout=1)
+    assert "codex" in services.get("terok_programs").latest
+
+
+def test_update_attention_follows_provider_changes_between_checks(app, client, terok, net):
+    services = app.state.services
+    worker = add_agent(services, "worker", runtime="terok")
+    assert client.post(f"{URL}/check").status_code == 200
+    assert shown(client)["claude"]["attention"]
+    assert not shown(client)["codex"]["attention"]
+
+    services.graph.update_agent(worker.id, agent_cli="codex")
+    (question,) = questions(client)
+    assert question.startswith("Codex 0.180.0 is available.")
+    item = shown(client)["codex"]["attention"]
+    assert item and not shown(client)["claude"]["attention"]
+
+    other = add_agent(services, "other", runtime="terok", agent_cli="codex")
+    services.graph.update_agent(worker.id, agent_cli="claude")
+    assert shown(client)["codex"]["attention"] == item
+    assert len(questions(client)) == 2
+    assert client.post(f"{URL}/codex/discard").status_code == 200
+    services.graph.update_agent(other.id, agent_cli="claude")
+    services.graph.update_agent(other.id, agent_cli="codex")
+    assert not shown(client)["codex"]["attention"]
 
 
 def test_what_does_not_start_is_not_used(app, client, terok, net):
