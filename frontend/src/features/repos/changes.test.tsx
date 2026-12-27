@@ -47,11 +47,11 @@ describe('change requests', () => {
     await waitFor(() => expect(calls[0]?.path).toBe('POST /api/repos/changes/y/approve'));
   });
 
-  it('says whose repository it is from the attention item', async () => {
-    const summary = 'x wants to push to lib (github.com/me/lib). Whose repository is it? [repo r1]';
-    expect(withoutRepo(summary)).toBe('x wants to push to lib (github.com/me/lib). Whose repository is it?');
+  it('sets the role of a repo from the attention item', async () => {
+    const summary = 'x wants to push to lib (github.com/me/lib). Which role does it have? [repo r1]';
+    expect(withoutRepo(summary)).toBe('x wants to push to lib (github.com/me/lib). Which role does it have?');
     render(<RoleActions summary={summary} />);
-    fireEvent.click(screen.getByRole('button', { name: 'It is mine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Owned' }));
     await waitFor(() => expect(calls[0]).toEqual({ path: 'PATCH /api/repos/r1', body: { role: 'owned' } }));
   });
 

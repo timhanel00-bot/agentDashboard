@@ -1136,7 +1136,7 @@ class RepoService:
             pass  # the agent is gone; the request keeps its error in the Repos view
 
     def _role_items(self, repo: Repo, resolve: bool = False) -> list[Any]:
-        """The open attention items that ask whose repository ``repo`` is."""
+        """The open attention items that ask for the role of ``repo``."""
         attention = self._attention()
         if attention is None:
             return []
@@ -1151,16 +1151,16 @@ class RepoService:
         return items
 
     def _ask_role(self, agent: AgentNode, repo: Repo) -> str:
-        """Ask the user whose repository ``repo`` is, which only they may say; returns what to
-        tell the agent that wants to push to it."""
-        off = f"the user has not said yet whose repository {repo.name} is, so agents cannot push"
-        by_hand = "the user sets it in the Repos view (Whose repository)"
+        """Ask the user for the role of ``repo``, which only they set; returns what to tell the
+        agent that wants to push to it."""
+        off = f"the user has not given {repo.name} a role yet, so agents cannot push"
+        by_hand = "the user sets it in the Repos view (Role)"
         attention = self._attention()
         if attention is None:
             return f"{off}; {by_hand}"
         summary = (
-            f"{agent.name} wants to push to {repo.name} ({'/'.join(repo.destination)}). Whose "
-            f"repository is it? Agents push only to your own repositories and forks. "
+            f"{agent.name} wants to push to {repo.name} ({'/'.join(repo.destination)}). Which "
+            f"role does it have? Agents push only to owned repositories and forks. "
             f"[repo {repo.id}]"
         )
         asked = [
@@ -1178,7 +1178,7 @@ class RepoService:
         )
 
     def _role_decided(self, repo: Repo) -> None:
-        """The user said whose repository it is: answer the agents that waited for it."""
+        """The user set the role: answer the agents that waited for it."""
         if repo.role == "unclassified":
             return
         text = (

@@ -562,8 +562,6 @@ async def _ask(call: Call, action: str, args: Any, **fields: Any) -> dict[str, A
 async def repos_pr_open(call: Call, args: PrOpenArgs) -> dict[str, Any]:
     project = None
     if args.target_project is not None:
-        if not call.caller.options.cross_project:
-            raise ControlDenied("this role cannot override the target project")
         try:
             project = ci.check_project(args.target_project)
         except ci.CiError as exc:
